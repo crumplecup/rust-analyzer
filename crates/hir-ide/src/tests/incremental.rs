@@ -629,6 +629,7 @@ fn main() {
                 "inherent_impls_for_crate",
                 "TraitImpls < 'db >::for_crate_and_deps_",
                 "trait_impls_for_crate",
+                "trait_impl_key",
                 "impl_trait_with_diagnostics",
                 "ImplSignature::of_",
                 "ImplSignature::with_source_map_",

@@ -18,7 +18,7 @@ use hir_def::{
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::{InherentImpls, OneTraitImpls, TraitImpls};
+use super::{InherentImpls, InherentKey, OneTraitImpls, TraitImplKey, TraitImpls};
 use crate::next_solver::{Ctor, SimplifiedType, SolverDefId};
 
 #[derive(Serialize, Deserialize)]
@@ -361,5 +361,53 @@ impl<'de, 'db> Deserialize<'de> for TraitImpls<'db> {
             })
             .collect::<Result<_, D::Error>>()?;
         Ok(Self { map })
+    }
+}
+
+impl Serialize for InherentKey<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self { self_ty } = self;
+        self_ty.as_ref().map(SavedSimplified::of::<S::Error>).transpose()?.serialize(serializer)
+    }
+}
+
+impl<'de, 'db> Deserialize<'de> for InherentKey<'db> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let self_ty = Option::<SavedSimplified>::deserialize(deserializer)?
+            .map(|self_ty| self_ty.to::<D::Error>())
+            .transpose()?;
+        Ok(Self { self_ty })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+enum SavedTraitKey {
+    Skipped,
+    Blanket(TraitId),
+    NonBlanket(TraitId, SavedSimplified),
+}
+
+impl Serialize for TraitImplKey<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Skipped => SavedTraitKey::Skipped,
+            Self::Blanket { trait_id } => SavedTraitKey::Blanket(*trait_id),
+            Self::NonBlanket { trait_id, self_ty } => {
+                SavedTraitKey::NonBlanket(*trait_id, SavedSimplified::of(self_ty)?)
+            }
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de, 'db> Deserialize<'de> for TraitImplKey<'db> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match SavedTraitKey::deserialize(deserializer)? {
+            SavedTraitKey::Skipped => Self::Skipped,
+            SavedTraitKey::Blanket(trait_id) => Self::Blanket { trait_id },
+            SavedTraitKey::NonBlanket(trait_id, self_ty) => {
+                Self::NonBlanket { trait_id, self_ty: self_ty.to::<D::Error>()? }
+            }
+        })
     }
 }

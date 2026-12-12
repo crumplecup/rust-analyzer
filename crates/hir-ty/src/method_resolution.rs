@@ -566,6 +566,31 @@ pub fn simplified_type_module(db: &dyn HirDatabase, ty: &SimplifiedType<'_>) -> 
 mod saved;
 pub mod stable;
 
+/// What the index of inherent impls holds an impl under: the simplified type it is for, or nothing
+/// if it is for one that cannot be simplified.
+#[derive(Debug, PartialEq, Eq, SalsaValue)]
+struct InherentKey<'db> {
+    // SAFETY: as for `InherentImpls::map`.
+    #[salsa_value(unsafe(prove(SolverDefId<'db>: SalsaValue)))]
+    self_ty: Option<SimplifiedType<'db>>,
+}
+
+/// The key of one inherent impl, as a query of its own and saved with the database.
+///
+/// Lowering the type of an impl reads what is not saved (the impl's signature, which is made
+/// from its syntax), so what reads it is run again when the file of the impl is edited. If the
+/// index of the crate read it, every edit to a file with an impl in it would make the index
+/// again, from every impl of the crate, though nearly every edit leaves what an impl is for as it
+/// was. Here it is run again for the impls of the file alone, and when its key comes out as it
+/// was, the index is left as it was.
+#[salsa::tracked(returns(ref), persist)]
+fn inherent_impl_key(db: &dyn HirDatabase, impl_id: ImplId) -> InherentKey<'_> {
+    let interner = DbInterner::new_no_crate(db);
+    let self_ty = db.impl_self_ty(impl_id);
+    let self_ty = self_ty.instantiate_identity().skip_norm_wip();
+    InherentKey { self_ty: simplify_type(interner, self_ty, TreatParams::InstantiateWithInfer) }
+}
+
 #[derive(Debug, PartialEq, Eq, SalsaValue)]
 pub struct InherentImpls<'db> {
     // SAFETY: necessary due to `SimplifiedType<'db>`.
@@ -624,12 +649,7 @@ impl<'db> InherentImpls<'db> {
         ) {
             for (_module_id, module_data) in def_map.modules() {
                 for impl_id in module_data.scope.inherent_impls() {
-                    let interner = DbInterner::new_no_crate(db);
-                    let self_ty = db.impl_self_ty(impl_id);
-                    let self_ty = self_ty.instantiate_identity().skip_norm_wip();
-                    if let Some(self_ty) =
-                        simplify_type(interner, self_ty, TreatParams::InstantiateWithInfer)
-                    {
+                    if let Some(self_ty) = inherent_impl_key(db, impl_id).self_ty {
                         map.entry(self_ty).or_default().push(impl_id);
                     }
                 }
@@ -690,6 +710,54 @@ impl<'db> OneTraitImplsBuilder<'db> {
         non_blanket_impls.shrink_to_fit();
         let blanket_impls = self.blanket_impls.into_boxed_slice();
         OneTraitImpls { non_blanket_impls, blanket_impls }
+    }
+}
+
+/// What the index of trait impls holds an impl under.
+#[derive(Debug, PartialEq, Eq, SalsaValue)]
+enum TraitImplKey<'db> {
+    /// The impl is not in the index: it has no trait to be found, is a reservation impl, or is for
+    /// a type that does not exist.
+    Skipped,
+    /// The impl is for every type.
+    Blanket { trait_id: TraitId },
+    NonBlanket {
+        trait_id: TraitId,
+        // SAFETY: as for `InherentImpls::map`.
+        #[salsa_value(unsafe(prove(SolverDefId<'db>: SalsaValue)))]
+        self_ty: SimplifiedType<'db>,
+    },
+}
+
+/// The key of one trait impl: a query of its own, and saved, for the reason that
+/// [`inherent_impl_key`] is.
+#[salsa::tracked(returns(ref), persist)]
+fn trait_impl_key(db: &dyn HirDatabase, impl_id: ImplId) -> TraitImplKey<'_> {
+    let trait_ref = match db.impl_trait(impl_id) {
+        Some(tr) => tr.instantiate_identity().skip_norm_wip(),
+        None => return TraitImplKey::Skipped,
+    };
+    // Reservation impls should be ignored during trait resolution, so we never need
+    // them during type analysis. See rust-lang/rust#64631 for details.
+    //
+    // FIXME: Reservation impls should be considered during coherence checks. If we are
+    // (ever) to implement coherence checks, this filtering should be done by the trait
+    // solver.
+    if AttrFlags::query(db, impl_id.into()).contains(AttrFlags::RUSTC_RESERVATION_IMPL) {
+        return TraitImplKey::Skipped;
+    }
+
+    let self_ty = trait_ref.self_ty();
+    if self_ty_has_error_constructor(self_ty) {
+        // If we see `impl Foo for NoSuchType`, just ignore it.
+        return TraitImplKey::Skipped;
+    }
+
+    let interner = DbInterner::new_no_crate(db);
+    let trait_id = trait_ref.def_id.0;
+    match simplify_type(interner, self_ty, TreatParams::InstantiateWithInfer) {
+        Some(self_ty) => TraitImplKey::NonBlanket { trait_id, self_ty },
+        None => TraitImplKey::Blanket { trait_id },
     }
 }
 
@@ -781,35 +849,19 @@ impl<'db> TraitImpls<'db> {
         ) {
             for (_module_id, module_data) in def_map.modules() {
                 for impl_id in module_data.scope.trait_impls() {
-                    let trait_ref = match db.impl_trait(impl_id) {
-                        Some(tr) => tr.instantiate_identity().skip_norm_wip(),
-                        None => continue,
-                    };
-                    // Reservation impls should be ignored during trait resolution, so we never need
-                    // them during type analysis. See rust-lang/rust#64631 for details.
-                    //
-                    // FIXME: Reservation impls should be considered during coherence checks. If we are
-                    // (ever) to implement coherence checks, this filtering should be done by the trait
-                    // solver.
-                    if AttrFlags::query(db, impl_id.into())
-                        .contains(AttrFlags::RUSTC_RESERVATION_IMPL)
-                    {
-                        continue;
-                    }
-
-                    let self_ty = trait_ref.self_ty();
-                    if self_ty_has_error_constructor(self_ty) {
-                        // If we see `impl Foo for NoSuchType`, just ignore it.
-                        continue;
-                    }
-
-                    let interner = DbInterner::new_no_crate(db);
-                    let entry = map.entry(trait_ref.def_id.0).or_default();
-                    match simplify_type(interner, self_ty, TreatParams::InstantiateWithInfer) {
-                        Some(self_ty) => {
-                            entry.non_blanket_impls.entry(self_ty).or_default().0.push(impl_id)
+                    match *trait_impl_key(db, impl_id) {
+                        TraitImplKey::Skipped => {}
+                        TraitImplKey::Blanket { trait_id } => {
+                            map.entry(trait_id).or_default().blanket_impls.push(impl_id)
                         }
-                        None => entry.blanket_impls.push(impl_id),
+                        TraitImplKey::NonBlanket { trait_id, self_ty } => map
+                            .entry(trait_id)
+                            .or_default()
+                            .non_blanket_impls
+                            .entry(self_ty)
+                            .or_default()
+                            .0
+                            .push(impl_id),
                     }
                 }
 

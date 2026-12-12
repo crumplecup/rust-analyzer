@@ -11,7 +11,7 @@
                 def: EnumVariant(
                     EnumVariant {
                         id: EnumVariantId(
-                            0e00,
+                            0e80,
                         ),
                     },
                 ),
@@ -47,7 +47,7 @@
                 def: TypeAlias(
                     TypeAlias {
                         id: TypeAliasId(
-                            0c80,
+                            0d00,
                         ),
                     },
                 ),
@@ -81,7 +81,7 @@
                 def: EnumVariant(
                     EnumVariant {
                         id: EnumVariantId(
-                            0e01,
+                            0e81,
                         ),
                     },
                 ),
@@ -117,7 +117,7 @@
                 def: Const(
                     Const {
                         id: ConstId(
-                            0b80,
+                            0c00,
                         ),
                     },
                 ),
@@ -151,7 +151,7 @@
                 def: Const(
                     Const {
                         id: ConstId(
-                            0b82,
+                            0c02,
                         ),
                     },
                 ),
@@ -186,7 +186,7 @@
                     Enum(
                         Enum {
                             id: EnumId(
-                                0900,
+                                0980,
                             ),
                         },
                     ),
@@ -222,7 +222,7 @@
                     Macro {
                         id: Macro2Id(
                             Macro2Id(
-                                0880,
+                                0900,
                             ),
                         ),
                     },
@@ -258,7 +258,7 @@
                     Macro {
                         id: Macro2Id(
                             Macro2Id(
-                                0880,
+                                0900,
                             ),
                         ),
                     },
@@ -293,7 +293,7 @@
                 def: Static(
                     Static {
                         id: StaticId(
-                            0c00,
+                            0c80,
                         ),
                     },
                 ),
@@ -328,7 +328,7 @@
                     Struct(
                         Struct {
                             id: StructId(
-                                0801,
+                                0881,
                             ),
                         },
                     ),
@@ -364,7 +364,7 @@
                     Struct(
                         Struct {
                             id: StructId(
-                                0800,
+                                0880,
                             ),
                         },
                     ),
@@ -372,7 +372,7 @@
                 loc: DeclarationLocation {
                     hir_file_id: MacroFile(
                         MacroCallId(
-                            Id(700),
+                            Id(780),
                         ),
                     ),
                     ptr: SyntaxNodePtr {
@@ -400,7 +400,7 @@
                     Struct(
                         Struct {
                             id: StructId(
-                                0805,
+                                0885,
                             ),
                         },
                     ),
@@ -438,7 +438,7 @@
                     Struct(
                         Struct {
                             id: StructId(
-                                0806,
+                                0886,
                             ),
                         },
                     ),
@@ -476,7 +476,7 @@
                     Struct(
                         Struct {
                             id: StructId(
-                                0807,
+                                0887,
                             ),
                         },
                     ),
@@ -512,7 +512,7 @@
                     Struct(
                         Struct {
                             id: StructId(
-                                0802,
+                                0882,
                             ),
                         },
                     ),
@@ -547,7 +547,7 @@
                 def: Trait(
                     Trait {
                         id: TraitId(
-                            0a80,
+                            0b00,
                         ),
                     },
                 ),
@@ -582,7 +582,7 @@
                     Macro {
                         id: Macro2Id(
                             Macro2Id(
-                                0880,
+                                0900,
                             ),
                         ),
                     },
@@ -618,7 +618,7 @@
                     Union(
                         Union {
                             id: UnionId(
-                                0980,
+                                0a00,
                             ),
                         },
                     ),
@@ -722,7 +722,7 @@
                     Macro {
                         id: MacroRulesId(
                             MacroRulesId(
-                                0681,
+                                0701,
                             ),
                         ),
                     },
@@ -757,7 +757,7 @@
                 def: Function(
                     FunctionId(
                         FunctionId(
-                            0b02,
+                            0b82,
                         ),
                     ),
                 ),
@@ -793,7 +793,7 @@
                 def: Function(
                     FunctionId(
                         FunctionId(
-                            0b01,
+                            0b81,
                         ),
                     ),
                 ),
@@ -830,7 +830,7 @@
                     Macro {
                         id: MacroRulesId(
                             MacroRulesId(
-                                0680,
+                                0700,
                             ),
                         ),
                     },
@@ -865,7 +865,7 @@
                 def: Function(
                     FunctionId(
                         FunctionId(
-                            0b00,
+                            0b80,
                         ),
                     ),
                 ),
@@ -900,7 +900,7 @@
                     Macro {
                         id: MacroRulesId(
                             MacroRulesId(
-                                0681,
+                                0701,
                             ),
                         ),
                     },
@@ -935,7 +935,7 @@
                 def: Function(
                     FunctionId(
                         FunctionId(
-                            0b03,
+                            0b83,
                         ),
                     ),
                 ),
@@ -981,7 +981,7 @@
                     Struct(
                         Struct {
                             id: StructId(
-                                0803,
+                                0883,
                             ),
                         },
                     ),
@@ -1025,7 +1025,7 @@
                 def: Trait(
                     Trait {
                         id: TraitId(
-                            0a80,
+                            0b00,
                         ),
                     },
                 ),
@@ -1060,7 +1060,7 @@
                     Macro {
                         id: Macro2Id(
                             Macro2Id(
-                                0880,
+                                0900,
                             ),
                         ),
                     },
@@ -1096,7 +1096,7 @@
                     Struct(
                         Struct {
                             id: StructId(
-                                0804,
+                                0884,
                             ),
                         },
                     ),
@@ -1132,7 +1132,7 @@
                     Macro {
                         id: Macro2Id(
                             Macro2Id(
-                                0880,
+                                0900,
                             ),
                         ),
                     },
@@ -1168,7 +1168,7 @@
                     Struct(
                         Struct {
                             id: StructId(
-                                0804,
+                                0884,
                             ),
                         },
                     ),
