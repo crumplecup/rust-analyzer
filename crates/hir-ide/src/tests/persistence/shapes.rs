@@ -255,6 +255,8 @@ shapes! {
     cfg_that_selects_impls: CFG;
     derives_that_put_impls_in_unnamed_consts: DERIVES_IN_CONSTS;
     every_kind_of_item: EVERY_KIND_OF_ITEM;
+    real_crates_of_this_repository: real_crates();
+    literals_and_unusual_syntax_in_bodies: LITERALS;
 }
 
 const MODULES_AND_GLOBS: Shape = Shape {
@@ -781,3 +783,123 @@ fn an_edit_expands_again_only_the_derives_whose_input_it_changed() {
         );
     }
 }
+
+/// The files of crates of this repository, as a fixture: code that people wrote and that has every
+/// shape of syntax in it, which what is saved of bodies and signatures has to survive and which a
+/// fixture written for a test does not. Each crate is a directory of the fixture, its root first.
+fn real_crates() -> Shape {
+    fn files_of(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
+            .map(|entry| entry.expect("an entry of a directory").path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                files_of(&path, found);
+            } else if path.extension().is_some_and(|it| it == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut fixture = String::new();
+    for (name, src) in [("stdx", "crates/stdx/src"), ("la_arena", "lib/la-arena/src")] {
+        let src = repository.join(src);
+        let mut files = Vec::new();
+        files_of(&src, &mut files);
+        let root = src.join("lib.rs");
+        files.retain(|it| *it != root);
+        files.insert(0, root);
+        for file in files {
+            let relative = file.strip_prefix(&src).expect("a file of the directory");
+            let header = if relative == std::path::Path::new("lib.rs") {
+                format!("//- /{name}/lib.rs crate:{name} edition:2024\n")
+            } else {
+                format!("//- /{name}/{}\n", relative.display())
+            };
+            fixture += &header;
+            fixture += &std::fs::read_to_string(&file)
+                .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+            fixture.push('\n');
+        }
+    }
+    Shape {
+        name: "real crates of this repository",
+        fixture: Box::leak(fixture.into_boxed_str()),
+        exercises: &["trim_indent", "Arena"],
+        edits: REAL_CRATES_EDITS,
+    }
+}
+
+const REAL_CRATES_EDITS: &[Edit] = &[
+    prepend("a comment", 0, "// a comment\n"),
+    append("an item", 0, "\npub struct Added;\n"),
+    replace(
+        "a function body",
+        0,
+        "pub fn indent_string(s: &str, indent_level: u8) -> String {",
+        "pub fn indent_string(s: &str, indent_level: u8) -> String {\n    let _unused = 1;",
+    ),
+];
+
+const LITERALS: Shape = Shape {
+    name: "literals and unusual syntax in bodies",
+    fixture: r##"
+//- /main.rs crate:main edition:2024
+pub const BIG: u128 = 0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF;
+pub const LOW: i128 = -170141183460469231731687303715884105728;
+pub const NOT_A_NUMBER: f64 = 0.0 / 0.0;
+pub static TABLE: [f32; 3] = [1e38, -0.0, f32::MAX];
+pub fn literals() {
+    let _ = (0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFFu128, -170141183460469231731687303715884105728i128);
+    let _ = (1e308f64, 1.5e-320, 0.1f32, 0b1010_1010u8, 0o777i16, 'x', '\u{1F600}', b'a', b'\xff');
+    let _ = (b"bytes\x00\xff", c"c string", r#"raw "string""#, br"raw bytes", "escapes\n\t\u{7f}");
+    let _ = (1.0f64).to_bits();
+    let tuple = ((1, 2), 3);
+    let _ = tuple.0.1;
+}
+pub fn control(x: Option<u32>) -> u32 {
+    let Some(y) = x else { return 0 };
+    let r = 'outer: loop {
+        for i in 0..y {
+            if i > 3 { break 'outer i; }
+            while let Some(_) = None::<u8> { continue 'outer; }
+        }
+        break 0;
+    };
+    let f = async move { r + 1 };
+    let g = |a: u32, b| -> u32 { a + b };
+    let _ = (f, g(1, 2), unsafe { core::mem::zeroed::<u8>() });
+    match r { 0..=9 | 100.. => 1, n @ (10 | 20) if n > 5 => 2, _ => const { 3 } }
+}
+pub struct Generic<'a, T: 'a + ?Sized, const N: usize = 3>(&'a T, [u8; N]);
+impl<'a, T: 'a + ?Sized, const N: usize> Generic<'a, T, N> {
+    pub const fn size(&self) -> usize { N + core::mem::size_of::<[u8; N]>() }
+}
+pub fn higher<F>(f: F) where F: for<'b> Fn(&'b str) -> &'b str, { let _ = f("x"); }
+pub trait Tr { type A: Default; const C: usize; fn m(&self) -> Self::A { Default::default() } }
+impl Tr for u8 { type A = [u8; 4]; const C: usize = 1 << 3; }
+pub union U { a: u32, b: f32 }
+pub extern "C" fn abi(u: U) -> u32 { unsafe { u.a } }
+pub unsafe extern "system" fn other_abi() {}
+"##,
+    exercises: &["literals", "Generic", "abi"],
+    edits: &[
+        prepend("a comment", 0, "// a comment\n"),
+        replace(
+            "a literal",
+            0,
+            "pub fn literals() {",
+            "pub fn literals() {\n    let _changed = 340282366920938463463374607431768211455u128;",
+        ),
+        replace(
+            "a signature",
+            0,
+            "pub fn control(x: Option<u32>) -> u32 {",
+            "pub fn control(x: Option<u64>) -> u32 {",
+        ),
+        replace("a generic default", 0, "const N: usize = 3>", "const N: usize = 4>"),
+    ],
+};

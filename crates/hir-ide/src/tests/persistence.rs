@@ -533,3 +533,25 @@ fn what_a_body_edit_executes_after_a_restore() {
 mod dimensions;
 mod servers;
 mod shapes;
+
+/// A text that was dropped from memory, to be read from the disk when it is next asked for, is
+/// what is saved: not nothing, and not what is not there.
+#[test]
+fn a_text_that_was_dropped_from_memory_is_saved_whole() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let on_disk = std::fs::read_to_string(&path).expect("the manifest of this crate");
+    let mut live = TestDB::with_files(FIXTURE);
+    edit(&mut live, MAIN, &on_disk);
+
+    let contents = live.file_text(FileId::from_raw(MAIN)).contents(&live);
+    assert!(contents.make_cold(path) > 0);
+    assert!(!contents.is_resident());
+
+    let restored = TestDB::restore(&live.save());
+    assert_eq!(text_of(&restored, MAIN), on_disk);
+    assert!(
+        restored.file_text(FileId::from_raw(MAIN)).contents(&restored).is_resident(),
+        "what is restored is in memory: nothing is known of where it was"
+    );
+    assert_eq!(text_of(&live, MAIN), on_disk, "the database that was saved is whole after");
+}
