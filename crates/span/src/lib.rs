@@ -213,7 +213,18 @@ impl EditionedFileId {
 
 #[cfg(not(feature = "salsa"))]
 mod salsa {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        serde::Serialize,
+        serde::Deserialize,
+    )]
     pub struct Id(u32);
 }
 

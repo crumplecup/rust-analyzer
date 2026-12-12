@@ -287,7 +287,9 @@ mod imp {
 mod imp {
     use std::{fmt, num::NonZeroU32};
 
-    #[derive(Copy, Clone, PartialEq, PartialOrd, Eq, Ord, Hash)]
+    #[derive(
+        Copy, Clone, PartialEq, PartialOrd, Eq, Ord, Hash, serde::Serialize, serde::Deserialize,
+    )]
     pub struct SyntaxContext(NonZeroU32);
 
     impl SyntaxContext {
