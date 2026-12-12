@@ -66,6 +66,8 @@ pub mod import_map;
 pub mod visibility;
 
 #[cfg(test)]
+mod id_lifetimes;
+#[cfg(test)]
 mod macro_expansion_tests;
 #[cfg(test)]
 mod test_db;

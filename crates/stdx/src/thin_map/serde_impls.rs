@@ -114,8 +114,10 @@ mod tests {
 
     type Hashing = BuildHasherDefault<DefaultHasher>;
 
-    /// Few enough to be kept inline, a few more, and enough to have outgrown that.
-    const SIZES: [u32; 7] = [0, 1, 2, 3, 8, 100, 5000];
+    /// Few enough to be kept inline, a few more, and enough to have outgrown that (past
+    /// `LEN_CUTOFF`). The last is large only where that is cheap: Miri runs it a thousand times
+    /// slower, and 100 has outgrown the inline form there as well.
+    const SIZES: [u32; 7] = [0, 1, 2, 3, 8, 100, if cfg!(miri) { 150 } else { 5000 }];
 
     fn map(n: u32) -> ThinHashMap<u32, String, Hashing> {
         let mut map = ThinHashMap::default();
