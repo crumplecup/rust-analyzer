@@ -8,7 +8,10 @@ use crate::next_solver::{
     TraitRef, Ty,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SalsaValue)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, SalsaValue, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
 pub struct StoredEarlyBinder<T>(T);
 
 impl<T> StoredEarlyBinder<T> {

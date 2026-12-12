@@ -71,11 +71,16 @@ impl TestDB {
     /// A new database holding what `saved` was made from.
     pub(crate) fn restore(saved: &SavedState) -> Self {
         let mut db = Self::bare();
-        <dyn salsa::Database>::deserialize(
-            &mut db,
-            &mut rmp_serde::Deserializer::new(saved.salsa.as_slice()),
-        )
-        .unwrap();
+        // The types that are restored are built with an interner, which is of the database that is
+        // attached: an empty one, that nothing is asked of.
+        let scratch = Self::bare();
+        crate::attach_db(&scratch, || {
+            <dyn salsa::Database>::deserialize(
+                &mut db,
+                &mut rmp_serde::Deserializer::new(saved.salsa.as_slice()),
+            )
+            .unwrap();
+        });
         db.files.restore(rmp_serde::from_slice(&saved.files).unwrap());
         db.crates_map.restore(rmp_serde::from_slice(&saved.crates).unwrap());
         db

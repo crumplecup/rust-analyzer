@@ -8,6 +8,8 @@
 use base_db::all_crates;
 use hir_def::{
     AdtId, CallableDefId, ConstId, FunctionId, ModuleDefId, StaticId, TraitId, TypeAliasId,
+    expr_store::Body,
+    hir::{ClosureKind, Expr},
     nameres::crate_def_map,
 };
 use rustc_abi::{ExternAbi, Size};
@@ -19,13 +21,21 @@ use rustc_type_ir::{
 };
 use test_fixture::WithFixture;
 
+use crate::next_solver::ImplTraitIdx;
+
 use crate::{
-    db::GeneralConstId,
+    ImplTraitId, InferBodyId,
+    db::{
+        AnonConstId, GeneralConstId, InternedClosure, InternedClosureId,
+        InternedCoroutineClosureId, InternedCoroutineId, InternedOpaqueTyId,
+        signature_anon_consts_and_diagnostics,
+    },
     next_solver::{
         AdtDef, AliasTy, AliasTyKind, Binder, BoundExistentialPredicates, BoundVarKinds,
-        BoundVariableKind, CallableIdWrapper, Const, ConstKind, Consts, DbInterner,
-        ErrorGuaranteed, ExprConst, FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper,
-        GenericArg, GenericArgs, InherentAssocTyId, LateParamRegion, Mutability, PatList, Pattern,
+        BoundVariableKind, CallableIdWrapper, ClosureIdWrapper, Const, ConstKind, Consts,
+        CoroutineClosureIdWrapper, CoroutineIdWrapper, DbInterner, ErrorGuaranteed, ExprConst,
+        FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper, GenericArg, GenericArgs,
+        InherentAssocTyId, LateParamRegion, Mutability, OpaqueTyIdWrapper, PatList, Pattern,
         PatternKind, PlaceholderConst, PlaceholderRegion, PlaceholderType, Region, RegionKind,
         ScalarInt, SolverDefId, StoredTy, TermId, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper,
         Ty, TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst,
@@ -383,4 +393,137 @@ fn constants_with_values_and_unevaluated_ones_are_restored_as_they_were_saved() 
         let types: Vec<_> = consts.iter().map(|&len| ty(TyKind::Array(u8, len))).collect();
         assert_round_trips(&types);
     });
+}
+
+const FIXTURE_IDS: &str = r#"
+//- /main.rs crate:main edition:2024
+pub fn closures() {
+    let _ = || 1;
+    let _ = async {};
+    let _ = async || {};
+}
+pub fn returns() -> impl Sized { 0u8 }
+pub fn array(_: [u8; 1 + 1]) {}
+"#;
+
+/// The ids that the solver numbers, made from what the fixture has in it.
+struct SolverIds<'db> {
+    closure: InternedClosureId<'db>,
+    coroutine: InternedCoroutineId<'db>,
+    coroutine_closure: InternedCoroutineClosureId<'db>,
+    opaque: InternedOpaqueTyId<'db>,
+    anon_const: AnonConstId<'db>,
+}
+
+fn solver_ids(db: &TestDB) -> SolverIds<'_> {
+    let mut functions = Vec::new();
+    for &krate in all_crates(db).iter() {
+        let def_map = crate_def_map(db, krate);
+        for (_, data) in def_map.modules() {
+            for (name, per_ns) in data.scope.entries() {
+                if let Some(ModuleDefId::FunctionId(it)) = per_ns.take_values() {
+                    functions.push((name.as_str().to_owned(), it));
+                }
+            }
+        }
+    }
+    let function = |name: &str| functions.iter().find(|it| it.0 == name).expect(name).1;
+
+    let closures = function("closures");
+    let owner = InferBodyId::DefWithBodyId(closures.into());
+    let body = Body::of(db, closures.into());
+    let mut closure = None;
+    let (mut coroutine, mut coroutine_closure) = (None, None);
+    for (expr, it) in body.exprs() {
+        let Expr::Closure { closure_kind, .. } = it else { continue };
+        let loc = InternedClosure { owner, expr, kind: *closure_kind };
+        match closure_kind {
+            ClosureKind::Closure => closure = Some(InternedClosureId::new(db, loc)),
+            ClosureKind::CoroutineClosure(_) => {
+                coroutine_closure = Some(InternedCoroutineClosureId::new(db, loc))
+            }
+            ClosureKind::OldCoroutine(_) | ClosureKind::Coroutine { .. } => {
+                coroutine = Some(InternedCoroutineId::new(db, loc))
+            }
+        }
+    }
+    let opaque = InternedOpaqueTyId::new(
+        db,
+        ImplTraitId::ReturnTypeImplTrait(function("returns"), ImplTraitIdx::from_raw(0u32.into())),
+    );
+    let anon_const = signature_anon_consts_and_diagnostics(db, function("array").into())
+        .iter()
+        .flat_map(|(consts, _)| consts.iter().copied())
+        .next()
+        .expect("the length of the array is an anonymous constant");
+    SolverIds {
+        closure: closure.expect("a closure"),
+        coroutine: coroutine.expect("a coroutine"),
+        coroutine_closure: coroutine_closure.expect("a coroutine closure"),
+        opaque,
+        anon_const,
+    }
+}
+
+#[test]
+fn closures_coroutines_opaque_types_and_anonymous_constants_are_restored_as_they_were_saved() {
+    let db = TestDB::with_files(FIXTURE_IDS);
+    let ids = solver_ids(&db);
+    restoring(&db, || {
+        let u8 = ty(TyKind::Uint(UintTy::U8));
+        let one = args(&[u8.into()]);
+        let unevaluated =
+            Const::new_without_interner(ConstKind::Unevaluated(UnevaluatedConst::new(
+                GeneralConstIdWrapper(GeneralConstId::AnonConstId(ids.anon_const)),
+                one,
+            )));
+        assert_round_trips(&[
+            ty(TyKind::Closure(ClosureIdWrapper(ids.closure), one)),
+            ty(TyKind::Coroutine(CoroutineIdWrapper(ids.coroutine), one)),
+            ty(TyKind::CoroutineWitness(CoroutineIdWrapper(ids.coroutine), one)),
+            ty(TyKind::CoroutineClosure(CoroutineClosureIdWrapper(ids.coroutine_closure), one)),
+            ty(TyKind::Alias(AliasTy::new_from_args(
+                DbInterner::new_no_crate(&db),
+                AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(ids.opaque) },
+                one,
+            ))),
+            ty(TyKind::Array(u8, unevaluated)),
+        ]);
+    });
+}
+
+#[test]
+fn what_the_solver_numbered_means_the_same_in_the_database_that_is_restored() {
+    let mut live = TestDB::with_files(FIXTURE_IDS);
+    // What the ids are, and what each is of, written out: they hold what they were made from.
+    let (raw, meant) = {
+        let ids = solver_ids(&live);
+        (
+            [
+                salsa::plumbing::AsId::as_id(&ids.closure),
+                salsa::plumbing::AsId::as_id(&ids.opaque),
+                salsa::plumbing::AsId::as_id(&ids.anon_const),
+            ],
+            format!(
+                "{:?} {:?} {:?}",
+                ids.closure.loc(&live),
+                ids.opaque.loc(&live),
+                ids.anon_const.loc(&live)
+            ),
+        )
+    };
+    let restored = TestDB::restore(&live.save());
+
+    let closure: InternedClosureId<'_> = salsa::plumbing::FromId::from_id(raw[0]);
+    let opaque: InternedOpaqueTyId<'_> = salsa::plumbing::FromId::from_id(raw[1]);
+    let anon_const: AnonConstId<'_> = salsa::plumbing::FromId::from_id(raw[2]);
+    assert_eq!(
+        format!(
+            "{:?} {:?} {:?}",
+            closure.loc(&restored),
+            opaque.loc(&restored),
+            anon_const.loc(&restored)
+        ),
+        meant
+    );
 }

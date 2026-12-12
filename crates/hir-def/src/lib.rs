@@ -1065,7 +1065,18 @@ impl_from!(
 /// This is used for queries that operate on expression stores generically,
 /// such as `expr_scopes`.
 // NOTE: This type cannot be `salsa::Supertype` as its variants are overlapping.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord /* !salsa::Supertype */)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord, /* !salsa::Supertype */
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum ExpressionStoreOwnerId {
     Signature(GenericDefId),
     /// A body, something with a root expression.
@@ -1252,7 +1263,18 @@ impl_from!(
 );
 
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, salsa::Supertype, salsa::SalsaValue,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    salsa::Supertype,
+    salsa::SalsaValue,
+    serde::Serialize,
+    serde::Deserialize,
 )]
 pub enum VariantId {
     EnumVariantId(EnumVariantId),

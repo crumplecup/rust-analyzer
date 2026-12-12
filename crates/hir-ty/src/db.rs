@@ -358,21 +358,23 @@ pub enum DropGlue {
     HasDropGlue,
 }
 
-#[salsa::interned(debug, revisions = usize::MAX)]
+#[salsa::interned(debug, revisions = usize::MAX, persist)]
 #[derive(PartialOrd, Ord)]
 pub struct InternedOpaqueTyId {
     #[returns(copy)]
     pub loc: ImplTraitId,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SalsaValue)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, SalsaValue, serde::Serialize, serde::Deserialize,
+)]
 pub struct InternedClosure<'db> {
     pub owner: InferBodyId<'db>,
     pub expr: ExprId,
     pub kind: ClosureKind,
 }
 
-#[salsa::interned(constructor = new_impl, debug, revisions = usize::MAX)]
+#[salsa::interned(constructor = new_impl, debug, revisions = usize::MAX, persist)]
 #[derive(PartialOrd, Ord)]
 pub struct InternedClosureId<'db> {
     #[returns(copy)]
@@ -401,7 +403,7 @@ impl<'db> InternedClosureId<'db> {
     }
 }
 
-#[salsa::interned(constructor = new_impl, debug, revisions = usize::MAX)]
+#[salsa::interned(constructor = new_impl, debug, revisions = usize::MAX, persist)]
 #[derive(PartialOrd, Ord)]
 pub struct InternedCoroutineId<'db> {
     #[returns(copy)]
@@ -431,7 +433,7 @@ impl<'db> InternedCoroutineId<'db> {
     }
 }
 
-#[salsa::interned(constructor = new_impl, debug, revisions = usize::MAX)]
+#[salsa::interned(constructor = new_impl, debug, revisions = usize::MAX, persist)]
 #[derive(PartialOrd, Ord)]
 pub struct InternedCoroutineClosureId<'db> {
     #[returns(copy)]
@@ -463,7 +465,7 @@ impl<'db> InternedCoroutineClosureId<'db> {
 /// An anonymous const expression that appears in a type position (e.g., array lengths,
 /// const generic arguments like `{ N + 1 }`, or const param defaults). Unlike named constants,
 /// these don't have their own `Body` — their expressions live in the parent's signature `ExpressionStore`.
-#[derive(Debug, Hash, PartialEq, Eq, Clone)]
+#[derive(Debug, Hash, PartialEq, Eq, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AnonConstLoc {
     /// The owner store containing this expression.
     pub owner: ExpressionStoreOwnerId,
@@ -476,7 +478,7 @@ pub struct AnonConstLoc {
     pub(crate) allow_using_generic_params: bool,
 }
 
-#[salsa::interned(debug, revisions = usize::MAX, constructor = new_)]
+#[salsa::interned(debug, revisions = usize::MAX, constructor = new_, persist)]
 #[derive(PartialOrd, Ord)]
 pub struct AnonConstId {
     #[returns(ref)]

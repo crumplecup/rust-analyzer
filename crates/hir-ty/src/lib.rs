@@ -207,7 +207,7 @@ pub fn lifetime_param_idx(db: &dyn HirDatabase, id: LifetimeParamId) -> u32 {
     generics::generics(db, id.parent).lifetime_param_idx(id, false).0
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Hash)]
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ImplTraitId {
     ReturnTypeImplTrait(hir_def::FunctionId, next_solver::ImplTraitIdx),
     TypeAliasImplTrait(hir_def::TypeAliasId, next_solver::ImplTraitIdx),
@@ -527,7 +527,18 @@ impl Span {
 
 /// A [`DefWithBodyId`], or an anon const.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, salsa::Supertype, SalsaValue,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    salsa::Supertype,
+    SalsaValue,
+    serde::Serialize,
+    serde::Deserialize,
 )]
 pub enum InferBodyId<'db> {
     DefWithBodyId(DefWithBodyId),

@@ -23,18 +23,22 @@ use rustc_type_ir::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
-    db::GeneralConstId,
+    db::{
+        AnonConstId, GeneralConstId, InternedClosureId, InternedCoroutineClosureId,
+        InternedCoroutineId, InternedOpaqueTyId,
+    },
     method_resolution::saved::{SavedDef, SavedFloat, SavedInt, SavedUint},
     next_solver::{
         AdtDef, AliasTy, AliasTyKind, Binder, BoundExistentialPredicates, BoundVarKinds,
-        BoundVariableKind, CallableIdWrapper, Const, ConstKind, Consts, DbInterner,
-        EarlyParamRegion, ErrorGuaranteed, ExistentialPredicate, ExistentialProjection,
-        ExistentialTraitRef, ExprConst, FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper,
-        GenericArg, GenericArgKind, GenericArgs, InherentAssocTyId, LateParamRegion, Mutability,
-        ParamConst, ParamTy, PatList, Pattern, PatternKind, PlaceholderConst, PlaceholderRegion,
-        PlaceholderType, Region, RegionKind, SavedAdtDef, ScalarInt, StoredTy, Symbol, Term,
-        TermId, TermKind, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper, Ty, TyKind,
-        TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst, abi::Safety,
+        BoundVariableKind, CallableIdWrapper, ClosureIdWrapper, Const, ConstKind, Consts,
+        CoroutineClosureIdWrapper, CoroutineIdWrapper, DbInterner, EarlyParamRegion,
+        ErrorGuaranteed, ExistentialPredicate, ExistentialProjection, ExistentialTraitRef,
+        ExprConst, FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper, GenericArg,
+        GenericArgKind, GenericArgs, InherentAssocTyId, LateParamRegion, Mutability,
+        OpaqueTyIdWrapper, ParamConst, ParamTy, PatList, Pattern, PatternKind, PlaceholderConst,
+        PlaceholderRegion, PlaceholderType, Region, RegionKind, SavedAdtDef, ScalarInt, StoredTy,
+        Symbol, Term, TermId, TermKind, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper, Ty,
+        TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst, abi::Safety,
         is_db_attached,
     },
 };
@@ -61,6 +65,10 @@ pub(crate) enum SavedTy {
     Bound(SavedBoundIndex, SavedBoundTy),
     Placeholder(u32, SavedBoundTy),
     FnPtr(SavedFnPtr),
+    Closure(SavedClosureId, Vec<SavedArg>),
+    CoroutineClosure(SavedCoroutineClosureId, Vec<SavedArg>),
+    Coroutine(SavedCoroutineId, Vec<SavedArg>),
+    CoroutineWitness(SavedCoroutineId, Vec<SavedArg>),
     Dynamic(Vec<SavedExistential>, Box<SavedRegion>),
     Pat(Box<SavedTy>, SavedPattern),
     UnsafeBinder(Vec<SavedBoundVar>, Box<SavedTy>),
@@ -136,6 +144,7 @@ pub(crate) enum SavedAliasKind {
     Projection(TypeAliasId),
     Inherent(TypeAliasId),
     Free(TypeAliasId),
+    Opaque(SavedOpaqueTyId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,7 +221,35 @@ pub(crate) struct SavedScalar {
 pub(crate) enum SavedGeneralConst {
     Const(ConstId),
     Static(StaticId),
+    Anon(SavedAnonConstId),
 }
+
+/// A salsa id that the solver numbers, as it is saved: the number, which is the same in the process
+/// that restores it, because the interned values it is the number of are saved with it. One type
+/// for each kind of id, so that a number is only turned back into the kind that it was made from.
+macro_rules! saved_solver_id {
+    ($saved:ident, $id:ident) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub(crate) struct $saved(salsa::Id);
+
+        impl $saved {
+            fn of(id: $id<'_>) -> Self {
+                Self(salsa::plumbing::AsId::as_id(&id))
+            }
+
+            fn to<'db>(self) -> $id<'db> {
+                salsa::plumbing::FromId::from_id(self.0)
+            }
+        }
+    };
+}
+
+saved_solver_id!(SavedClosureId, InternedClosureId);
+saved_solver_id!(SavedCoroutineId, InternedCoroutineId);
+saved_solver_id!(SavedCoroutineClosureId, InternedCoroutineClosureId);
+saved_solver_id!(SavedOpaqueTyId, InternedOpaqueTyId);
+saved_solver_id!(SavedAnonConstId, AnonConstId);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum SavedMutability {
@@ -284,7 +321,9 @@ impl SavedTy {
                     AliasTyKind::Projection { def_id } => SavedAliasKind::Projection(def_id.0),
                     AliasTyKind::Inherent { def_id } => SavedAliasKind::Inherent(def_id.0),
                     AliasTyKind::Free { def_id } => SavedAliasKind::Free(def_id.0),
-                    AliasTyKind::Opaque { .. } => return None,
+                    AliasTyKind::Opaque { def_id } => {
+                        SavedAliasKind::Opaque(SavedOpaqueTyId::of(def_id.0))
+                    }
                 };
                 Self::Alias(kind, SavedArg::all(alias.args)?)
             }
@@ -327,11 +366,19 @@ impl SavedTy {
                 )
             }
             TyKind::Error(_) => Self::Error,
-            TyKind::Closure(..)
-            | TyKind::CoroutineClosure(..)
-            | TyKind::Coroutine(..)
-            | TyKind::CoroutineWitness(..)
-            | TyKind::Infer(_) => return None,
+            TyKind::Closure(id, args) => {
+                Self::Closure(SavedClosureId::of(id.0), SavedArg::all(args)?)
+            }
+            TyKind::CoroutineClosure(id, args) => {
+                Self::CoroutineClosure(SavedCoroutineClosureId::of(id.0), SavedArg::all(args)?)
+            }
+            TyKind::Coroutine(id, args) => {
+                Self::Coroutine(SavedCoroutineId::of(id.0), SavedArg::all(args)?)
+            }
+            TyKind::CoroutineWitness(id, args) => {
+                Self::CoroutineWitness(SavedCoroutineId::of(id.0), SavedArg::all(args)?)
+            }
+            TyKind::Infer(_) => return None,
         })
     }
 
@@ -368,6 +415,9 @@ impl SavedTy {
                         AliasTyKind::Inherent { def_id: InherentAssocTyId(id) }
                     }
                     SavedAliasKind::Free(id) => AliasTyKind::Free { def_id: FreeTyAliasId(id) },
+                    SavedAliasKind::Opaque(id) => {
+                        AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(id.to()) }
+                    }
                 };
                 TyKind::Alias(AliasTy::new_from_args(i.0, kind, SavedArg::args(args, i)))
             }
@@ -376,6 +426,19 @@ impl SavedTy {
                 UniverseIndex::from_u32(*universe),
                 bound.to(),
             )),
+            Self::Closure(id, args) => {
+                TyKind::Closure(ClosureIdWrapper(id.to()), SavedArg::args(args, i))
+            }
+            Self::CoroutineClosure(id, args) => TyKind::CoroutineClosure(
+                CoroutineClosureIdWrapper(id.to()),
+                SavedArg::args(args, i),
+            ),
+            Self::Coroutine(id, args) => {
+                TyKind::Coroutine(CoroutineIdWrapper(id.to()), SavedArg::args(args, i))
+            }
+            Self::CoroutineWitness(id, args) => {
+                TyKind::CoroutineWitness(CoroutineIdWrapper(id.to()), SavedArg::args(args, i))
+            }
             Self::FnPtr(sig) => {
                 let tys: Vec<Ty<'db>> = sig.inputs_and_output.iter().map(|ty| ty.to(i)).collect();
                 TyKind::FnPtr(
@@ -722,7 +785,9 @@ impl SavedConst {
                 let def = match def {
                     GeneralConstId::ConstId(id) => SavedGeneralConst::Const(id),
                     GeneralConstId::StaticId(id) => SavedGeneralConst::Static(id),
-                    GeneralConstId::AnonConstId(_) => return None,
+                    GeneralConstId::AnonConstId(id) => {
+                        SavedGeneralConst::Anon(SavedAnonConstId::of(id))
+                    }
                 };
                 Self::Unevaluated(def, SavedArg::all(args)?)
             }
@@ -756,6 +821,7 @@ impl SavedConst {
                 GeneralConstIdWrapper(match *def {
                     SavedGeneralConst::Const(id) => GeneralConstId::ConstId(id),
                     SavedGeneralConst::Static(id) => GeneralConstId::StaticId(id),
+                    SavedGeneralConst::Anon(id) => GeneralConstId::AnonConstId(id.to()),
                 }),
                 SavedArg::args(args, i),
             )),
