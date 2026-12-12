@@ -11,21 +11,31 @@
 //! that is numbered by the process (an inference variable), and saving the value fails and says
 //! so, where a type that restored as something else would be found by nobody.
 
-use hir_def::{ConstParamId, LifetimeParamId, TypeAliasId, TypeParamId};
+use hir_def::{
+    ConstId, ConstParamId, LifetimeParamId, StaticId, TraitId, TypeAliasId, TypeParamId,
+};
+use rustc_abi::{ExternAbi, Size};
 use rustc_type_ir::{
     BoundConst, BoundRegion, BoundRegionKind, BoundTy, BoundTyKind, BoundVar, BoundVarIndexKind,
-    DebruijnIndex, UniverseIndex, inherent::IntoKind,
+    DebruijnIndex, FnSigTys, UniverseIndex,
+    inherent::{IntoKind, SliceLike},
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
+    db::GeneralConstId,
     method_resolution::saved::{SavedDef, SavedFloat, SavedInt, SavedUint},
     next_solver::{
-        AdtDef, AliasTy, AliasTyKind, CallableIdWrapper, Const, ConstKind, DbInterner,
-        EarlyParamRegion, ErrorGuaranteed, ExprConst, FreeTyAliasId, GenericArg, GenericArgKind,
-        GenericArgs, InherentAssocTyId, LateParamRegion, Mutability, ParamConst, ParamTy,
-        PlaceholderConst, PlaceholderRegion, PlaceholderType, Region, RegionKind, SavedAdtDef,
-        StoredTy, Symbol, TraitAssocTyId, Ty, TyKind, TypeAliasIdWrapper, Tys, is_db_attached,
+        AdtDef, AliasTy, AliasTyKind, Binder, BoundExistentialPredicates, BoundVarKinds,
+        BoundVariableKind, CallableIdWrapper, Const, ConstKind, Consts, DbInterner,
+        EarlyParamRegion, ErrorGuaranteed, ExistentialPredicate, ExistentialProjection,
+        ExistentialTraitRef, ExprConst, FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper,
+        GenericArg, GenericArgKind, GenericArgs, InherentAssocTyId, LateParamRegion, Mutability,
+        ParamConst, ParamTy, PatList, Pattern, PatternKind, PlaceholderConst, PlaceholderRegion,
+        PlaceholderType, Region, RegionKind, SavedAdtDef, ScalarInt, StoredTy, Symbol, Term,
+        TermId, TermKind, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper, Ty, TyKind,
+        TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst, abi::Safety,
+        is_db_attached,
     },
 };
 
@@ -50,7 +60,74 @@ pub(crate) enum SavedTy {
     Alias(SavedAliasKind, Vec<SavedArg>),
     Bound(SavedBoundIndex, SavedBoundTy),
     Placeholder(u32, SavedBoundTy),
+    FnPtr(SavedFnPtr),
+    Dynamic(Vec<SavedExistential>, Box<SavedRegion>),
+    Pat(Box<SavedTy>, SavedPattern),
+    UnsafeBinder(Vec<SavedBoundVar>, Box<SavedTy>),
     Error,
+}
+
+/// A function pointer: the variables it binds, the types of its inputs and then its output, and
+/// how it is called.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SavedFnPtr {
+    vars: Vec<SavedBoundVar>,
+    inputs_and_output: Vec<SavedTy>,
+    abi: SavedAbi,
+    safety: SavedSafety,
+    variadic: SavedVariadic,
+}
+
+/// How `rustc_abi` numbers an ABI. It is an index into its list and not its name, so a saved
+/// database is read by the version of the crate that wrote it, as it is by the version of
+/// rust-analyzer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SavedAbi(u8);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SavedSafety {
+    Safe,
+    Unsafe,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SavedVariadic {
+    No,
+    Yes,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SavedBoundVar {
+    Ty(Option<SavedDef>),
+    Region(SavedBoundRegionKind),
+    Const,
+}
+
+/// One predicate of a trait object, with the variables it binds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SavedExistential {
+    vars: Vec<SavedBoundVar>,
+    predicate: SavedExistentialPredicate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SavedExistentialPredicate {
+    Trait(TraitId, Vec<SavedArg>),
+    Projection(TermId, Vec<SavedArg>, SavedTerm),
+    AutoTrait(TraitId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SavedTerm {
+    Ty(SavedTy),
+    Const(SavedConst),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SavedPattern {
+    Range(Box<SavedConst>, Box<SavedConst>),
+    Or(Vec<SavedPattern>),
+    NotNull,
 }
 
 /// An alias type's kind, and the alias it is of.
@@ -112,7 +189,29 @@ pub(crate) enum SavedConst {
     Bound(SavedBoundIndex, u32),
     Placeholder(u32, u32),
     Expr,
+    Value(Box<SavedTy>, SavedValTree),
+    Unevaluated(SavedGeneralConst, Vec<SavedArg>),
     Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SavedValTree {
+    Leaf(SavedScalar),
+    Branch(Vec<SavedConst>),
+}
+
+/// The bytes of a scalar, and how many of them are its.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SavedScalar {
+    bits: u128,
+    size: u64,
+}
+
+/// The constants that an unevaluated one can be of, and that have an id that is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SavedGeneralConst {
+    Const(ConstId),
+    Static(StaticId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -196,8 +295,43 @@ impl SavedTy {
                 placeholder.universe.as_u32(),
                 SavedBoundTy::of(&placeholder.bound)?,
             ),
+            TyKind::FnPtr(sig, header) => Self::FnPtr(SavedFnPtr {
+                vars: SavedBoundVar::all(sig.bound_vars())?,
+                inputs_and_output: sig
+                    .skip_binder()
+                    .inputs_and_output
+                    .as_slice()
+                    .iter()
+                    .map(|&ty| Self::of(ty))
+                    .collect::<Option<Vec<_>>>()?,
+                abi: SavedAbi(header.fn_sig_kind.abi().as_packed()),
+                safety: SavedSafety::of(header.fn_sig_kind.safety()),
+                variadic: SavedVariadic::of(header.fn_sig_kind.c_variadic()),
+            }),
+            TyKind::Dynamic(predicates, region) => Self::Dynamic(
+                predicates
+                    .as_slice()
+                    .iter()
+                    .map(SavedExistential::of)
+                    .collect::<Option<Vec<_>>>()?,
+                Box::new(SavedRegion::of(region)?),
+            ),
+            TyKind::Pat(ty, pattern) => {
+                Self::Pat(Box::new(Self::of(ty)?), SavedPattern::of(pattern)?)
+            }
+            TyKind::UnsafeBinder(inner) => {
+                let inner: Binder<'_, Ty<'_>> = inner.into();
+                Self::UnsafeBinder(
+                    SavedBoundVar::all(inner.bound_vars())?,
+                    Box::new(Self::of(inner.skip_binder())?),
+                )
+            }
             TyKind::Error(_) => Self::Error,
-            _ => return None,
+            TyKind::Closure(..)
+            | TyKind::CoroutineClosure(..)
+            | TyKind::Coroutine(..)
+            | TyKind::CoroutineWitness(..)
+            | TyKind::Infer(_) => return None,
         })
     }
 
@@ -242,8 +376,178 @@ impl SavedTy {
                 UniverseIndex::from_u32(*universe),
                 bound.to(),
             )),
+            Self::FnPtr(sig) => {
+                let tys: Vec<Ty<'db>> = sig.inputs_and_output.iter().map(|ty| ty.to(i)).collect();
+                TyKind::FnPtr(
+                    Binder::bind_with_vars(
+                        FnSigTys { inputs_and_output: Tys::new_from_slice(&tys) },
+                        SavedBoundVar::vars(&sig.vars),
+                    ),
+                    FnHeader {
+                        fn_sig_kind: FnSigKind::new(
+                            ExternAbi::from_packed(sig.abi.0),
+                            sig.safety.to(),
+                            sig.variadic.to(),
+                        ),
+                    },
+                )
+            }
+            Self::Dynamic(predicates, region) => {
+                let predicates: Vec<_> = predicates.iter().map(|it| it.to(i)).collect();
+                TyKind::Dynamic(
+                    BoundExistentialPredicates::new_from_slice(&predicates),
+                    region.to(i),
+                )
+            }
+            Self::Pat(ty, pattern) => TyKind::Pat(ty.to(i), pattern.to(i)),
+            Self::UnsafeBinder(vars, ty) => TyKind::UnsafeBinder(
+                Binder::bind_with_vars(ty.to(i), SavedBoundVar::vars(vars)).into(),
+            ),
             Self::Error => TyKind::Error(ErrorGuaranteed),
         })
+    }
+}
+
+impl SavedSafety {
+    fn of(safety: Safety) -> Self {
+        match safety {
+            Safety::Safe => Self::Safe,
+            Safety::Unsafe => Self::Unsafe,
+        }
+    }
+
+    fn to(self) -> Safety {
+        match self {
+            Self::Safe => Safety::Safe,
+            Self::Unsafe => Safety::Unsafe,
+        }
+    }
+}
+
+impl SavedVariadic {
+    fn of(variadic: bool) -> Self {
+        if variadic { Self::Yes } else { Self::No }
+    }
+
+    fn to(self) -> bool {
+        matches!(self, Self::Yes)
+    }
+}
+
+impl SavedBoundVar {
+    fn all(vars: BoundVarKinds<'_>) -> Option<Vec<Self>> {
+        vars.as_slice().iter().map(Self::of).collect()
+    }
+
+    fn vars<'db>(vars: &[Self]) -> BoundVarKinds<'db> {
+        let vars: Vec<BoundVariableKind<'db>> = vars.iter().map(Self::to).collect();
+        BoundVarKinds::new_from_slice(&vars)
+    }
+
+    fn of(var: &BoundVariableKind<'_>) -> Option<Self> {
+        Some(match *var {
+            BoundVariableKind::Ty(BoundTyKind::Anon) => Self::Ty(None),
+            BoundVariableKind::Ty(BoundTyKind::Param(def)) => Self::Ty(Some(SavedDef::new(&def)?)),
+            BoundVariableKind::Region(kind) => Self::Region(SavedBoundRegionKind::of(kind)?),
+            BoundVariableKind::Const => Self::Const,
+        })
+    }
+
+    fn to<'db>(&self) -> BoundVariableKind<'db> {
+        match self {
+            Self::Ty(None) => BoundVariableKind::Ty(BoundTyKind::Anon),
+            Self::Ty(Some(def)) => BoundVariableKind::Ty(BoundTyKind::Param(def.to())),
+            Self::Region(kind) => BoundVariableKind::Region(kind.to()),
+            Self::Const => BoundVariableKind::Const,
+        }
+    }
+}
+
+impl SavedExistential {
+    fn of(predicate: &Binder<'_, ExistentialPredicate<'_>>) -> Option<Self> {
+        let vars = SavedBoundVar::all(predicate.bound_vars())?;
+        let predicate = match predicate.skip_binder() {
+            ExistentialPredicate::Trait(it) => {
+                SavedExistentialPredicate::Trait(it.def_id.0, SavedArg::all(it.args)?)
+            }
+            ExistentialPredicate::Projection(it) => SavedExistentialPredicate::Projection(
+                it.def_id.0,
+                SavedArg::all(it.args)?,
+                SavedTerm::of(it.term)?,
+            ),
+            ExistentialPredicate::AutoTrait(it) => SavedExistentialPredicate::AutoTrait(it.0),
+        };
+        Some(Self { vars, predicate })
+    }
+
+    fn to<'db>(&self, i: RestoringInterner<'db>) -> Binder<'db, ExistentialPredicate<'db>> {
+        let predicate = match &self.predicate {
+            SavedExistentialPredicate::Trait(id, args) => {
+                ExistentialPredicate::Trait(ExistentialTraitRef::new_from_args(
+                    i.0,
+                    TraitIdWrapper(*id),
+                    SavedArg::args(args, i),
+                ))
+            }
+            SavedExistentialPredicate::Projection(id, args, term) => {
+                ExistentialPredicate::Projection(ExistentialProjection::new_from_args(
+                    i.0,
+                    TraitAssocTermId(*id),
+                    SavedArg::args(args, i),
+                    term.to(i),
+                ))
+            }
+            SavedExistentialPredicate::AutoTrait(id) => {
+                ExistentialPredicate::AutoTrait(TraitIdWrapper(*id))
+            }
+        };
+        Binder::bind_with_vars(predicate, SavedBoundVar::vars(&self.vars))
+    }
+}
+
+impl SavedTerm {
+    fn of(term: Term<'_>) -> Option<Self> {
+        Some(match term.kind() {
+            TermKind::Ty(ty) => Self::Ty(SavedTy::of(ty)?),
+            TermKind::Const(konst) => Self::Const(SavedConst::of(konst)?),
+        })
+    }
+
+    fn to<'db>(&self, i: RestoringInterner<'db>) -> Term<'db> {
+        match self {
+            Self::Ty(ty) => ty.to(i).into(),
+            Self::Const(konst) => konst.to(i).into(),
+        }
+    }
+}
+
+impl SavedPattern {
+    fn of(pattern: Pattern<'_>) -> Option<Self> {
+        Some(match *pattern.inner() {
+            PatternKind::Range { start, end } => {
+                Self::Range(Box::new(SavedConst::of(start)?), Box::new(SavedConst::of(end)?))
+            }
+            PatternKind::Or(patterns) => Self::Or(
+                patterns.as_slice().iter().map(|&it| Self::of(it)).collect::<Option<Vec<_>>>()?,
+            ),
+            PatternKind::NotNull => Self::NotNull,
+        })
+    }
+
+    fn to<'db>(&self, i: RestoringInterner<'db>) -> Pattern<'db> {
+        Pattern::new(
+            i.0,
+            match self {
+                Self::Range(start, end) => {
+                    PatternKind::Range { start: start.to(i), end: end.to(i) }
+                }
+                Self::Or(patterns) => {
+                    let patterns: Vec<_> = patterns.iter().map(|it| it.to(i)).collect();
+                    PatternKind::Or(PatList::new_from_slice(&patterns))
+                }
+                Self::NotNull => PatternKind::NotNull,
+            },
+        )
     }
 }
 
@@ -281,25 +585,33 @@ impl SavedBoundTy {
     }
 }
 
+impl SavedBoundRegionKind {
+    fn of(kind: BoundRegionKind<DbInterner<'_>>) -> Option<Self> {
+        Some(match kind {
+            BoundRegionKind::Anon => Self::Anon,
+            BoundRegionKind::NamedForPrinting(_) => Self::NamedForPrinting,
+            BoundRegionKind::Named(def) => Self::Named(SavedDef::new(&def)?),
+            BoundRegionKind::ClosureEnv => Self::ClosureEnv,
+        })
+    }
+
+    fn to<'db>(&self) -> BoundRegionKind<DbInterner<'db>> {
+        match self {
+            Self::Anon => BoundRegionKind::Anon,
+            Self::NamedForPrinting => BoundRegionKind::NamedForPrinting(Symbol),
+            Self::Named(def) => BoundRegionKind::Named(def.to()),
+            Self::ClosureEnv => BoundRegionKind::ClosureEnv,
+        }
+    }
+}
+
 impl SavedBoundRegion {
     fn of(bound: &BoundRegion<DbInterner<'_>>) -> Option<Self> {
-        let kind = match bound.kind {
-            BoundRegionKind::Anon => SavedBoundRegionKind::Anon,
-            BoundRegionKind::NamedForPrinting(_) => SavedBoundRegionKind::NamedForPrinting,
-            BoundRegionKind::Named(def) => SavedBoundRegionKind::Named(SavedDef::new(&def)?),
-            BoundRegionKind::ClosureEnv => SavedBoundRegionKind::ClosureEnv,
-        };
-        Some(Self { var: bound.var.as_u32(), kind })
+        Some(Self { var: bound.var.as_u32(), kind: SavedBoundRegionKind::of(bound.kind)? })
     }
 
     fn to<'db>(&self) -> BoundRegion<DbInterner<'db>> {
-        let kind = match &self.kind {
-            SavedBoundRegionKind::Anon => BoundRegionKind::Anon,
-            SavedBoundRegionKind::NamedForPrinting => BoundRegionKind::NamedForPrinting(Symbol),
-            SavedBoundRegionKind::Named(def) => BoundRegionKind::Named(def.to()),
-            SavedBoundRegionKind::ClosureEnv => BoundRegionKind::ClosureEnv,
-        };
-        BoundRegion { var: BoundVar::from_u32(self.var), kind }
+        BoundRegion { var: BoundVar::from_u32(self.var), kind: self.kind.to() }
     }
 }
 
@@ -371,6 +683,17 @@ impl SavedRegion {
     }
 }
 
+impl SavedScalar {
+    fn of(scalar: ScalarInt) -> Self {
+        Self { bits: scalar.to_bits_unchecked(), size: scalar.size().bytes() }
+    }
+
+    fn to(self) -> ScalarInt {
+        ScalarInt::try_from_uint(self.bits, Size::from_bytes(self.size))
+            .expect("a scalar that was saved fits in its size")
+    }
+}
+
 impl SavedConst {
     fn of(konst: Const<'_>) -> Option<Self> {
         Some(match konst.kind() {
@@ -382,12 +705,33 @@ impl SavedConst {
                 Self::Placeholder(placeholder.universe.as_u32(), placeholder.bound.var.as_u32())
             }
             ConstKind::Expr(_) => Self::Expr,
+            ConstKind::Value(value) => Self::Value(
+                Box::new(SavedTy::of(value.ty)?),
+                match value.value.inner() {
+                    ValTreeKind::Leaf(scalar) => SavedValTree::Leaf(SavedScalar::of(*scalar)),
+                    ValTreeKind::Branch(fields) => SavedValTree::Branch(
+                        fields
+                            .as_slice()
+                            .iter()
+                            .map(|&it| Self::of(it))
+                            .collect::<Option<Vec<_>>>()?,
+                    ),
+                },
+            ),
+            ConstKind::Unevaluated(UnevaluatedConst { def: GeneralConstIdWrapper(def), args }) => {
+                let def = match def {
+                    GeneralConstId::ConstId(id) => SavedGeneralConst::Const(id),
+                    GeneralConstId::StaticId(id) => SavedGeneralConst::Static(id),
+                    GeneralConstId::AnonConstId(_) => return None,
+                };
+                Self::Unevaluated(def, SavedArg::all(args)?)
+            }
             ConstKind::Error(_) => Self::Error,
-            _ => return None,
+            ConstKind::Infer(_) => return None,
         })
     }
 
-    fn to<'db>(&self, _: RestoringInterner<'db>) -> Const<'db> {
+    fn to<'db>(&self, i: RestoringInterner<'db>) -> Const<'db> {
         Const::new_without_interner(match self {
             Self::Param(id, index) => ConstKind::Param(ParamConst { id: *id, index: *index }),
             Self::Bound(index, var) => {
@@ -398,6 +742,23 @@ impl SavedConst {
                 BoundConst::new(BoundVar::from_u32(*var)),
             )),
             Self::Expr => ConstKind::Expr(ExprConst),
+            Self::Value(ty, value) => ConstKind::Value(ValueConst::new(
+                ty.to(i),
+                match value {
+                    SavedValTree::Leaf(scalar) => ValTreeKind::Leaf(scalar.to()),
+                    SavedValTree::Branch(fields) => {
+                        let fields: Vec<Const<'db>> = fields.iter().map(|it| it.to(i)).collect();
+                        ValTreeKind::Branch(Consts::new_from_slice(&fields))
+                    }
+                },
+            )),
+            Self::Unevaluated(def, args) => ConstKind::Unevaluated(UnevaluatedConst::new(
+                GeneralConstIdWrapper(match *def {
+                    SavedGeneralConst::Const(id) => GeneralConstId::ConstId(id),
+                    SavedGeneralConst::Static(id) => GeneralConstId::StaticId(id),
+                }),
+                SavedArg::args(args, i),
+            )),
             Self::Error => ConstKind::Error(ErrorGuaranteed),
         })
     }

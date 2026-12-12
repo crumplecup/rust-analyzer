@@ -527,7 +527,9 @@ declare_ty_const_pair!(ImplOrTraitAssocTyId, ImplOrTraitAssocConstId, ImplOrTrai
 declare_ty_const_pair!(FreeTyAliasId, FreeConstAliasId, FreeTermAliasId);
 declare_ty_const_pair!(InherentAssocTyId, InherentAssocConstId, InherentAssocTermId);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum TermId {
     TypeAliasId(TypeAliasId),
     ConstId(ConstId),

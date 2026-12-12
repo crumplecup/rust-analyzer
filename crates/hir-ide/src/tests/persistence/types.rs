@@ -7,21 +7,29 @@
 
 use base_db::all_crates;
 use hir_def::{
-    AdtId, CallableDefId, FunctionId, ModuleDefId, TraitId, TypeAliasId, nameres::crate_def_map,
+    AdtId, CallableDefId, ConstId, FunctionId, ModuleDefId, StaticId, TraitId, TypeAliasId,
+    nameres::crate_def_map,
 };
+use rustc_abi::{ExternAbi, Size};
 use rustc_type_ir::{
     BoundConst, BoundRegion, BoundRegionKind, BoundTy, BoundTyKind, BoundVar, BoundVarIndexKind,
-    DebruijnIndex, FloatTy, InferTy, IntTy, TyVid, UintTy, UniverseIndex,
+    DebruijnIndex, ExistentialPredicate, ExistentialProjection, ExistentialTraitRef, FloatTy,
+    FnSigTys, InferTy, IntTy, TyVid, UintTy, UniverseIndex,
     inherent::{AdtDef as _, IntoKind as _},
 };
 use test_fixture::WithFixture;
 
 use crate::{
+    db::GeneralConstId,
     next_solver::{
-        AdtDef, AliasTy, AliasTyKind, CallableIdWrapper, Const, ConstKind, DbInterner,
-        ErrorGuaranteed, ExprConst, FreeTyAliasId, GenericArg, GenericArgs, InherentAssocTyId,
-        LateParamRegion, Mutability, PlaceholderConst, PlaceholderRegion, PlaceholderType, Region,
-        RegionKind, SolverDefId, StoredTy, TraitAssocTyId, Ty, TyKind, TypeAliasIdWrapper, Tys,
+        AdtDef, AliasTy, AliasTyKind, Binder, BoundExistentialPredicates, BoundVarKinds,
+        BoundVariableKind, CallableIdWrapper, Const, ConstKind, Consts, DbInterner,
+        ErrorGuaranteed, ExprConst, FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper,
+        GenericArg, GenericArgs, InherentAssocTyId, LateParamRegion, Mutability, PatList, Pattern,
+        PatternKind, PlaceholderConst, PlaceholderRegion, PlaceholderType, Region, RegionKind,
+        ScalarInt, SolverDefId, StoredTy, TermId, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper,
+        Ty, TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst,
+        abi::Safety,
     },
     test_db::TestDB,
 };
@@ -32,6 +40,8 @@ struct Items {
     function: FunctionId,
     alias: TypeAliasId,
     tr: TraitId,
+    konst: ConstId,
+    static_: StaticId,
 }
 
 const FIXTURE: &str = r#"
@@ -45,11 +55,13 @@ pub struct Packed(u8);
 pub trait Tr { type Assoc; }
 pub type Alias = u8;
 pub fn function() {}
+pub const CONST: u8 = 1;
+pub static STATIC: u8 = 2;
 "#;
 
 fn items(db: &TestDB) -> Items {
     let mut adts = Vec::new();
-    let (mut function, mut alias, mut tr) = (None, None, None);
+    let (mut function, mut alias, mut tr, mut konst, mut static_) = (None, None, None, None, None);
     for &krate in all_crates(db).iter() {
         let def_map = crate_def_map(db, krate);
         for (_, data) in def_map.modules() {
@@ -60,8 +72,11 @@ fn items(db: &TestDB) -> Items {
                     Some(ModuleDefId::TraitId(it)) => tr = Some(it),
                     _ => {}
                 }
-                if let Some(ModuleDefId::FunctionId(it)) = per_ns.take_values() {
-                    function = Some(it);
+                match per_ns.take_values() {
+                    Some(ModuleDefId::FunctionId(it)) => function = Some(it),
+                    Some(ModuleDefId::ConstId(it)) => konst = Some(it),
+                    Some(ModuleDefId::StaticId(it)) => static_ = Some(it),
+                    _ => {}
                 }
             }
         }
@@ -71,6 +86,8 @@ fn items(db: &TestDB) -> Items {
         function: function.expect("the function"),
         alias: alias.expect("the alias"),
         tr: tr.expect("the trait"),
+        konst: konst.expect("the const"),
+        static_: static_.expect("the static"),
     }
 }
 
@@ -93,6 +110,22 @@ fn assert_round_trips(types: &[Ty<'_>]) {
         let back: StoredTy = rmp_serde::from_slice(&bytes).expect("a type can be restored");
         assert_eq!(back.as_ref(), it, "{it:?} was not restored as it was saved");
     }
+}
+
+fn sig<'db>(tys: &[Ty<'db>]) -> FnSigTys<DbInterner<'db>> {
+    FnSigTys { inputs_and_output: Tys::new_from_slice(tys) }
+}
+
+fn object<'db>(
+    predicates: &[ExistentialPredicate<DbInterner<'db>>],
+    vars: BoundVarKinds<'db>,
+) -> Ty<'db> {
+    let predicates: Vec<_> =
+        predicates.iter().map(|&it| Binder::bind_with_vars(it, vars)).collect();
+    ty(TyKind::Dynamic(
+        BoundExistentialPredicates::new_from_slice(&predicates),
+        region(RegionKind::ReStatic),
+    ))
 }
 
 fn restoring(db: &TestDB, op: impl FnOnce()) {
@@ -241,4 +274,113 @@ fn a_type_is_not_restored_where_no_database_is_attached() {
     let bytes = rmp_serde::to_vec(&ty(TyKind::Bool).store()).expect("a type can be saved");
     let error = rmp_serde::from_slice::<StoredTy>(&bytes).expect_err("no database is attached");
     assert!(error.to_string().contains("database attached"), "{error}");
+}
+
+#[test]
+fn function_pointers_trait_objects_patterns_and_unsafe_binders_are_restored_as_they_were_saved() {
+    let db = TestDB::with_files(FIXTURE);
+    let items = items(&db);
+    restoring(&db, || {
+        let interner = DbInterner::new_no_crate(&db);
+        let u8 = ty(TyKind::Uint(UintTy::U8));
+        let never = ty(TyKind::Never);
+        let vars = BoundVarKinds::new_from_slice(&[
+            BoundVariableKind::Region(BoundRegionKind::Anon),
+            BoundVariableKind::Ty(BoundTyKind::Anon),
+            BoundVariableKind::Ty(BoundTyKind::Param(SolverDefId::TraitId(items.tr))),
+            BoundVariableKind::Region(BoundRegionKind::Named(SolverDefId::FunctionId(
+                items.function,
+            ))),
+            BoundVariableKind::Const,
+        ]);
+        let header =
+            |abi, safety, variadic| FnHeader { fn_sig_kind: FnSigKind::new(abi, safety, variadic) };
+        let mut types = Vec::new();
+        for abi in [ExternAbi::Rust, ExternAbi::C { unwind: false }, ExternAbi::C { unwind: true }]
+        {
+            for safety in [Safety::Safe, Safety::Unsafe] {
+                for variadic in [false, true] {
+                    types.push(ty(TyKind::FnPtr(
+                        Binder::bind_with_vars(sig(&[u8, never]), vars),
+                        header(abi, safety, variadic),
+                    )));
+                }
+            }
+        }
+        types.push(ty(TyKind::FnPtr(
+            Binder::bind_with_vars(sig(&[]), BoundVarKinds::new_from_slice(&[])),
+            header(ExternAbi::Rust, Safety::Safe, false),
+        )));
+
+        let trait_ref = ExistentialTraitRef::new_from_args(
+            interner,
+            TraitIdWrapper(items.tr),
+            args(&[u8.into()]),
+        );
+        let projection = ExistentialProjection::new_from_args(
+            interner,
+            TraitAssocTermId(TermId::TypeAliasId(items.alias)),
+            args(&[]),
+            u8.into(),
+        );
+        types.push(object(&[ExistentialPredicate::Trait(trait_ref)], vars));
+        types.push(object(
+            &[
+                ExistentialPredicate::Trait(trait_ref),
+                ExistentialPredicate::Projection(projection),
+                ExistentialPredicate::AutoTrait(TraitIdWrapper(items.tr)),
+            ],
+            vars,
+        ));
+
+        let five = Const::new_without_interner(ConstKind::Value(ValueConst::new(
+            u8,
+            ValTreeKind::Leaf(ScalarInt::try_from_uint(5u8, Size::from_bytes(1)).unwrap()),
+        )));
+        let patterns = [
+            PatternKind::NotNull,
+            PatternKind::Range { start: five, end: five },
+            PatternKind::Or(PatList::new_from_slice(&[
+                Pattern::new(interner, PatternKind::NotNull),
+                Pattern::new(interner, PatternKind::Range { start: five, end: five }),
+            ])),
+        ];
+        types.extend(patterns.map(|kind| ty(TyKind::Pat(u8, Pattern::new(interner, kind)))));
+        types.push(ty(TyKind::UnsafeBinder(Binder::bind_with_vars(u8, vars).into())));
+        assert_round_trips(&types);
+    });
+}
+
+#[test]
+fn constants_with_values_and_unevaluated_ones_are_restored_as_they_were_saved() {
+    let db = TestDB::with_files(FIXTURE);
+    let items = items(&db);
+    restoring(&db, || {
+        let u8 = ty(TyKind::Uint(UintTy::U8));
+        let u128 = ty(TyKind::Uint(UintTy::U128));
+        let scalar = |bits: u128, bytes| {
+            ValTreeKind::Leaf(ScalarInt::try_from_uint(bits, Size::from_bytes(bytes)).unwrap())
+        };
+        let value =
+            |ty, kind| Const::new_without_interner(ConstKind::Value(ValueConst::new(ty, kind)));
+        let leaf = value(u8, scalar(255, 1));
+        let big = value(u128, scalar(u128::MAX, 16));
+        let consts = [
+            leaf,
+            big,
+            value(u8, scalar(0, 1)),
+            value(u8, ValTreeKind::Branch(Consts::new_from_slice(&[leaf, big]))),
+            value(u8, ValTreeKind::Branch(Consts::new_from_slice(&[]))),
+            Const::new_without_interner(ConstKind::Unevaluated(UnevaluatedConst::new(
+                GeneralConstIdWrapper(GeneralConstId::ConstId(items.konst)),
+                args(&[u8.into(), leaf.into()]),
+            ))),
+            Const::new_without_interner(ConstKind::Unevaluated(UnevaluatedConst::new(
+                GeneralConstIdWrapper(GeneralConstId::StaticId(items.static_)),
+                args(&[]),
+            ))),
+        ];
+        let types: Vec<_> = consts.iter().map(|&len| ty(TyKind::Array(u8, len))).collect();
+        assert_round_trips(&types);
+    });
 }
