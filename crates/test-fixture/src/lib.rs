@@ -871,6 +871,10 @@ fn parse_crate(
 #[derive(Debug)]
 struct IdentityProcMacroExpander;
 impl ProcMacroExpander for IdentityProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:IdentityProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
@@ -894,6 +898,10 @@ impl ProcMacroExpander for IdentityProcMacroExpander {
 #[derive(Debug)]
 struct Issue18089ProcMacroExpander;
 impl ProcMacroExpander for Issue18089ProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:Issue18089ProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
@@ -930,6 +938,10 @@ impl ProcMacroExpander for Issue18089ProcMacroExpander {
 #[derive(Debug)]
 struct AttributeInputReplaceProcMacroExpander;
 impl ProcMacroExpander for AttributeInputReplaceProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:AttributeInputReplaceProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
@@ -954,6 +966,10 @@ impl ProcMacroExpander for AttributeInputReplaceProcMacroExpander {
 #[derive(Debug)]
 struct Issue18840ProcMacroExpander;
 impl ProcMacroExpander for Issue18840ProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:Issue18840ProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
@@ -991,6 +1007,10 @@ impl ProcMacroExpander for Issue18840ProcMacroExpander {
 #[derive(Debug)]
 struct MirrorProcMacroExpander;
 impl ProcMacroExpander for MirrorProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:MirrorProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
@@ -1030,6 +1050,10 @@ impl ProcMacroExpander for MirrorProcMacroExpander {
 #[derive(Debug)]
 struct ShortenProcMacroExpander;
 impl ProcMacroExpander for ShortenProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:ShortenProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
@@ -1075,6 +1099,10 @@ impl ProcMacroExpander for ShortenProcMacroExpander {
 #[derive(Debug)]
 struct Issue17479ProcMacroExpander;
 impl ProcMacroExpander for Issue17479ProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:Issue17479ProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
@@ -1106,6 +1134,10 @@ impl ProcMacroExpander for Issue17479ProcMacroExpander {
 #[derive(Debug)]
 struct Issue18898ProcMacroExpander;
 impl ProcMacroExpander for Issue18898ProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:Issue18898ProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
@@ -1160,6 +1192,10 @@ impl ProcMacroExpander for Issue18898ProcMacroExpander {
 #[derive(Debug)]
 struct DisallowCfgProcMacroExpander;
 impl ProcMacroExpander for DisallowCfgProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:DisallowCfgProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
@@ -1192,6 +1228,10 @@ impl ProcMacroExpander for DisallowCfgProcMacroExpander {
 #[derive(Debug)]
 struct GenerateSuffixedTypeProcMacroExpander;
 impl ProcMacroExpander for GenerateSuffixedTypeProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:GenerateSuffixedTypeProcMacroExpander")
+    }
+
     fn expand(
         &self,
         _: &dyn SourceDatabase,
