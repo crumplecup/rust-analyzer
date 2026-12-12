@@ -564,7 +564,7 @@ pub fn simplified_type_module(db: &dyn HirDatabase, ty: &SimplifiedType<'_>) -> 
     }
 }
 
-mod saved;
+pub(crate) mod saved;
 use saved::SavedSimplified;
 pub mod stable;
 

@@ -755,7 +755,7 @@ impl From<TypeParamId> for TypeOrConstParamId {
 }
 
 /// A TypeOrConstParamId with an invariant that it actually belongs to a const
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ConstParamId(TypeOrConstParamId);
 
 impl ConstParamId {

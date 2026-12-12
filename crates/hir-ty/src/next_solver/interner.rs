@@ -547,6 +547,23 @@ impl AdtDef {
         AdtDef(inner)
     }
 
+    /// What a saved database holds of this: the id, and the flags that [`Self::new`] reads from
+    /// the signature, so that restoring it does not need to ask for the signature.
+    pub(super) fn to_saved(self) -> (AdtId, u8) {
+        (self.def_id(), self.flags().bits())
+    }
+
+    /// What [`Self::to_saved`] saved. The flags are as the signature had them then, which is
+    /// what a query that read them says it read.
+    pub(super) fn from_saved(id: AdtId, flags: u8) -> Self {
+        let flags = AdtFlags::from_bits_truncate(flags);
+        AdtDef(match id {
+            AdtId::StructId(id) => AdtDefInner::Struct { id, flags },
+            AdtId::UnionId(id) => AdtDefInner::Union { id, flags },
+            AdtId::EnumId(id) => AdtDefInner::Enum { id, flags },
+        })
+    }
+
     #[inline]
     pub fn def_id(self) -> AdtId {
         match self.0 {

@@ -23,7 +23,7 @@ use super::{InherentImpls, OneTraitImpls, TraitImpls};
 use crate::next_solver::{Ctor, SimplifiedType, SolverDefId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
-pub(super) enum SavedDef {
+pub(crate) enum SavedDef {
     Adt(AdtId),
     Const(ConstId),
     Function(FunctionId),
@@ -39,7 +39,7 @@ pub(super) enum SavedDef {
 
 impl SavedDef {
     /// `None` for an id that the solver numbered itself.
-    fn new(def: &SolverDefId<'_>) -> Option<Self> {
+    pub(crate) fn new(def: &SolverDefId<'_>) -> Option<Self> {
         Some(match *def {
             SolverDefId::AdtId(id) => Self::Adt(id),
             SolverDefId::ConstId(id) => Self::Const(id),
@@ -60,7 +60,7 @@ impl SavedDef {
         })
     }
 
-    fn to<'db>(&self) -> SolverDefId<'db> {
+    pub(crate) fn to<'db>(&self) -> SolverDefId<'db> {
         match *self {
             Self::Adt(id) => SolverDefId::AdtId(id),
             Self::Const(id) => SolverDefId::ConstId(id),
@@ -105,7 +105,7 @@ pub(super) enum SavedSimplified {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
-pub(super) enum SavedInt {
+pub(crate) enum SavedInt {
     Isize,
     I8,
     I16,
@@ -115,7 +115,7 @@ pub(super) enum SavedInt {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
-pub(super) enum SavedUint {
+pub(crate) enum SavedUint {
     Usize,
     U8,
     U16,
@@ -125,7 +125,7 @@ pub(super) enum SavedUint {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
-pub(super) enum SavedFloat {
+pub(crate) enum SavedFloat {
     F16,
     F32,
     F64,
@@ -133,7 +133,7 @@ pub(super) enum SavedFloat {
 }
 
 impl SavedInt {
-    fn of(int: rustc_type_ir::IntTy) -> Self {
+    pub(crate) fn of(int: rustc_type_ir::IntTy) -> Self {
         match int {
             rustc_type_ir::IntTy::Isize => Self::Isize,
             rustc_type_ir::IntTy::I8 => Self::I8,
@@ -144,7 +144,7 @@ impl SavedInt {
         }
     }
 
-    fn to(&self) -> rustc_type_ir::IntTy {
+    pub(crate) fn to(&self) -> rustc_type_ir::IntTy {
         match self {
             Self::Isize => rustc_type_ir::IntTy::Isize,
             Self::I8 => rustc_type_ir::IntTy::I8,
@@ -157,7 +157,7 @@ impl SavedInt {
 }
 
 impl SavedUint {
-    fn of(uint: rustc_type_ir::UintTy) -> Self {
+    pub(crate) fn of(uint: rustc_type_ir::UintTy) -> Self {
         match uint {
             rustc_type_ir::UintTy::Usize => Self::Usize,
             rustc_type_ir::UintTy::U8 => Self::U8,
@@ -168,7 +168,7 @@ impl SavedUint {
         }
     }
 
-    fn to(&self) -> rustc_type_ir::UintTy {
+    pub(crate) fn to(&self) -> rustc_type_ir::UintTy {
         match self {
             Self::Usize => rustc_type_ir::UintTy::Usize,
             Self::U8 => rustc_type_ir::UintTy::U8,
@@ -181,7 +181,7 @@ impl SavedUint {
 }
 
 impl SavedFloat {
-    fn of(float: rustc_type_ir::FloatTy) -> Self {
+    pub(crate) fn of(float: rustc_type_ir::FloatTy) -> Self {
         match float {
             rustc_type_ir::FloatTy::F16 => Self::F16,
             rustc_type_ir::FloatTy::F32 => Self::F32,
@@ -190,7 +190,7 @@ impl SavedFloat {
         }
     }
 
-    fn to(&self) -> rustc_type_ir::FloatTy {
+    pub(crate) fn to(&self) -> rustc_type_ir::FloatTy {
         match self {
             Self::F16 => rustc_type_ir::FloatTy::F16,
             Self::F32 => rustc_type_ir::FloatTy::F32,
