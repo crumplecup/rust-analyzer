@@ -17,8 +17,8 @@ use tracing::{debug, instrument};
 
 use base_db::Crate;
 use hir_def::{
-    AssocItemId, BlockIdLt, BuiltinDeriveImplId, ConstId, FunctionId, GenericParamId, HasModule,
-    ImplId, ItemContainerId, ModuleId, TraitId,
+    AssocItemId, BlockId, BlockIdLt, BuiltinDeriveImplId, ConstId, FunctionId, GenericParamId,
+    HasModule, ImplId, ItemContainerId, ModuleId, TraitId,
     attrs::AttrFlags,
     builtin_derive::BuiltinDeriveImplMethod,
     expr_store::{Body, path::GenericArgs as HirGenericArgs},
@@ -566,6 +566,15 @@ pub fn simplified_type_module(db: &dyn HirDatabase, ty: &SimplifiedType<'_>) -> 
 mod saved;
 pub mod stable;
 
+/// The blocks in the body of an unnamed const (`const _: () = { ... };`), which is where the impls
+/// that a derive makes are put. A query of its own, and saved, so that the indexes, which look in
+/// each of them, do not read the body, which is not saved: they would be made again whenever the
+/// file of the const is edited, though nearly every edit leaves its blocks as they were.
+#[salsa::tracked(returns(ref), persist)]
+fn unnamed_const_blocks(db: &dyn HirDatabase, konst: ConstId) -> Box<[BlockId]> {
+    Body::of(db, konst.into()).blocks(db).map(|(block, _)| block).collect()
+}
+
 /// What the index of inherent impls holds an impl under: the simplified type it is for, or nothing
 /// if it is for one that cannot be simplified.
 #[derive(Debug, PartialEq, Eq, SalsaValue)]
@@ -657,9 +666,8 @@ impl<'db> InherentImpls<'db> {
                 // To better support custom derives, collect impls in all unnamed const items.
                 // const _: () = { ... };
                 for konst in module_data.scope.unnamed_consts() {
-                    let body = Body::of(db, konst.into());
-                    for (_, block_def_map) in body.blocks(db) {
-                        collect(db, block_def_map, map);
+                    for &block in unnamed_const_blocks(db, konst).iter() {
+                        collect(db, block_def_map(db, block), map);
                     }
                 }
             }
@@ -668,6 +676,11 @@ impl<'db> InherentImpls<'db> {
 
     pub fn for_self_ty(&self, self_ty: &SimplifiedType<'db>) -> &[ImplId] {
         self.map.get(self_ty).map(|it| &**it).unwrap_or_default()
+    }
+
+    /// How many impls the index holds, whatever they are for.
+    pub fn impl_count(&self) -> usize {
+        self.map.values().map(|impls| impls.len()).sum()
     }
 
     pub fn for_each_crate_and_block(
@@ -879,13 +892,25 @@ impl<'db> TraitImpls<'db> {
                 // To better support custom derives, collect impls in all unnamed const items.
                 // const _: () = { ... };
                 for konst in module_data.scope.unnamed_consts() {
-                    let body = Body::of(db, konst.into());
-                    for (_, block_def_map) in body.blocks(db) {
-                        collect(db, block_def_map, lang_items, map);
+                    for &block in unnamed_const_blocks(db, konst).iter() {
+                        collect(db, block_def_map(db, block), lang_items, map);
                     }
                 }
             }
         }
+    }
+
+    /// How many impls the index holds, whatever they are for.
+    pub fn impl_count(&self) -> usize {
+        self.map
+            .values()
+            .map(|one| {
+                let derived = |(impls, derives): &(Box<[ImplId]>, Box<[BuiltinDeriveImplId]>)| {
+                    impls.len() + derives.len()
+                };
+                one.blanket_impls.len() + one.non_blanket_impls.values().map(derived).sum::<usize>()
+            })
+            .sum()
     }
 
     pub fn blanket_impls(&self, for_trait: TraitId) -> &[ImplId] {
