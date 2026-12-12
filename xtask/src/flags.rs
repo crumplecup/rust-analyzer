@@ -110,6 +110,24 @@ xflags::xflags! {
             repeated builds: String
         }
 
+        /// Measures what restoring a saved database is worth, with one build. The sysroot is analyzed
+        /// and saved first (`base`); then the workspace is analyzed starting from that (`cold`) and
+        /// saved; then it is analyzed again starting from that save (`warm`); and then once for each
+        /// `--edit`, with that file changed (`edit: <file>`).
+        cmd bench-persist {
+            /// How many times the whole sequence is run.
+            optional --rounds rounds: usize
+            /// A file to change, relative to the project: a statement is added to the first
+            /// function in it. The run that starts from the save of the unchanged project is timed.
+            repeated --edit edit: String
+            /// Where to write the measurements, by default `target/bench/persist-<time>.json`.
+            optional --out out: String
+            /// The build of rust-analyzer to run.
+            required build: String
+            /// The project to analyze: a copy of it is made, and the original is not changed.
+            required project: String
+        }
+
         cmd codegen {
             optional codegen_type: CodegenType
             optional --check
@@ -137,6 +155,7 @@ pub enum XtaskCmd {
     Metrics(Metrics),
     Bb(Bb),
     BenchCompare(BenchCompare),
+    BenchPersist(BenchPersist),
     Codegen(Codegen),
     Tidy(Tidy),
 }
@@ -195,6 +214,16 @@ pub struct BenchCompare {
 
     pub rounds: Option<usize>,
     pub workload: Vec<String>,
+    pub out: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct BenchPersist {
+    pub build: String,
+    pub project: String,
+
+    pub rounds: Option<usize>,
+    pub edit: Vec<String>,
     pub out: Option<String>,
 }
 

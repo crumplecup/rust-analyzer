@@ -27,8 +27,18 @@ use crate::{flags, metrics::parse_metrics};
 const DECIDING: &str = "total instructions";
 
 /// What is said of each build, in this order, when it reports it.
-const SHOWN: &[&str] =
-    &["total instructions", "total time", "total memory", "item tree time", "crate def map time"];
+const SHOWN: &[&str] = &[
+    "total instructions",
+    "total time",
+    "total memory",
+    "restore time",
+    "save time",
+    "saved size",
+    "item tree time",
+    "crate def map time",
+    "body lowering time",
+    "inference time",
+];
 
 struct Build {
     label: String,
@@ -236,4 +246,103 @@ fn to_json(revision: &str, measurements: &Measurements) -> String {
         }
     }
     buf
+}
+
+impl flags::BenchPersist {
+    pub(crate) fn run(self, sh: &Shell) -> anyhow::Result<()> {
+        let build = Build::parse(&format!("build={}", self.build))?;
+        let rounds = self.rounds.unwrap_or(1).max(1);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let scratch = sh.current_dir().join(format!("target/bench/persist-{now}"));
+        let project = scratch.join("project");
+        fs::create_dir_all(&scratch)?;
+        let source = Path::new(&self.project)
+            .canonicalize()
+            .with_context(|| format!("there is no project at `{}`", self.project))?;
+        eprintln!("copying {} to {}", source.display(), project.display());
+        cmd!(sh, "cp -a {source} {project}").run()?;
+
+        let base = scratch.join("base.saved");
+        let full = scratch.join("full.saved");
+        let run = |args: &[&str]| -> anyhow::Result<Vec<(String, u64, String)>> {
+            let _env = sh.push_env("RA_METRICS", "1");
+            let path = &build.path;
+            let output = cmd!(sh, "{path} -q analysis-stats {project} {args...}").read()?;
+            let metrics = parse_metrics(&output);
+            if metrics.is_empty() {
+                bail!("`{}` reported no metrics", build.path.display());
+            }
+            Ok(metrics.into_iter().map(|(m, v, u)| (m.to_owned(), v, u.to_owned())).collect())
+        };
+        let (base_s, full_s) = (base.to_string_lossy(), full.to_string_lossy());
+
+        // The first run on a project is not like the ones after it: it builds what the build
+        // scripts make. It is not counted.
+        eprintln!("warming up");
+        run(&[])?;
+
+        let mut labels = vec!["cold".to_owned(), "warm".to_owned()];
+        labels.extend(self.edit.iter().map(|it| format!("edit: {it}")));
+        labels.push("base".to_owned());
+        let mut measurements = Measurements::new();
+        let mut record = |label: &str, metrics: Vec<(String, u64, String)>| {
+            for (metric, value, unit) in metrics {
+                let key = ("persist".to_owned(), label.to_owned(), metric);
+                let samples = measurements.entry(key).or_default();
+                samples.values.push(value);
+                samples.unit = unit;
+            }
+        };
+        for round in 0..rounds {
+            eprintln!("[round {}/{rounds}] base: the sysroot", round + 1);
+            record("base", run(&["--only-sysroot", "--save", &base_s])?);
+            eprintln!("[round {}/{rounds}] cold: the project, from the sysroot", round + 1);
+            record("cold", run(&["--restore", &base_s, "--save", &full_s])?);
+            eprintln!("[round {}/{rounds}] warm: the project, from its save", round + 1);
+            record("warm", run(&["--restore", &full_s])?);
+            for edit in &self.edit {
+                eprintln!("[round {}/{rounds}] edit: {edit}", round + 1);
+                let file = project.join(edit);
+                let original = fs::read_to_string(&file)
+                    .with_context(|| format!("there is no file `{}`", file.display()))?;
+                fs::write(&file, with_statement(&original, edit)?)?;
+                let result = run(&["--restore", &full_s]);
+                fs::write(&file, original)?;
+                record(&format!("edit: {edit}"), result?);
+            }
+        }
+
+        let label_refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        report(&label_refs, &["persist".to_owned()], &measurements, rounds);
+        let out = match &self.out {
+            Some(out) => PathBuf::from(out),
+            None => PathBuf::from(format!("target/bench/persist-{now}.json")),
+        };
+        if let Some(dir) = out.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let revision = cmd!(sh, "git rev-parse HEAD").read()?;
+        fs::write(&out, to_json(&revision, &measurements))?;
+        eprintln!("\nWritten to {}", out.display());
+        Ok(())
+    }
+}
+
+/// The text with a statement added at the start of the first function that has a body of its own.
+fn with_statement(text: &str, file: &str) -> anyhow::Result<String> {
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut done = false;
+    for line in text.split_inclusive('\n') {
+        out.push_str(line);
+        let trimmed = line.trim_start();
+        let is_fn = trimmed.starts_with("fn ") || trimmed.starts_with("pub fn ");
+        if !done && is_fn && line.trim_end().ends_with('{') {
+            out.push_str("    let _bench_edit = ();\n");
+            done = true;
+        }
+    }
+    if !done {
+        bail!("`{file}` has no function whose body starts on the line of its signature");
+    }
+    Ok(out)
 }

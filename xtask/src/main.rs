@@ -49,6 +49,7 @@ fn main() -> anyhow::Result<()> {
         flags::XtaskCmd::PublishReleaseNotes(cmd) => cmd.run(sh),
         flags::XtaskCmd::Metrics(cmd) => cmd.run(sh),
         flags::XtaskCmd::BenchCompare(cmd) => cmd.run(sh),
+        flags::XtaskCmd::BenchPersist(cmd) => cmd.run(sh),
         flags::XtaskCmd::Codegen(cmd) => cmd.run(sh),
         flags::XtaskCmd::Bb(cmd) => {
             {

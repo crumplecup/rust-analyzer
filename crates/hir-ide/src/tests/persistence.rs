@@ -19,11 +19,12 @@ use std::collections::BTreeMap;
 
 use base_db::{FileId, SourceDatabase, all_crates};
 use expect_test::{Expect, expect};
-use hir_def::{ModuleDefId, expr_store::Body, nameres::crate_def_map};
+use hir_def::{DefWithBodyId, ModuleDefId, expr_store::Body, nameres::crate_def_map};
 use hir_expand::name::Name;
 use test_fixture::WithFixture;
 
 use crate::{
+    InferBodyId, InferenceResult,
     method_resolution::{InherentImpls, TraitImpls},
     next_solver::{SimplifiedType, SolverDefId},
     test_db::TestDB,
@@ -173,6 +174,58 @@ fn live_and_restored() -> (TestDB, TestDB, String) {
     assert!(!executed.is_empty(), "the first question should have had work to do");
     let restored = TestDB::restore(&live.save());
     (live, restored, answer)
+}
+
+/// What inference says about every function of every crate, written out, and the queries that
+/// executed to say it.
+fn inferred(db: &TestDB) -> (String, Vec<String>) {
+    let mut answer = String::new();
+    let (mut executed, _) = db.log_executed(|| {
+        answer = crate::attach_db(db, || {
+            let mut out = String::new();
+            for krate in all_crates(db).iter() {
+                let def_map = crate_def_map(db, *krate);
+                for (module_id, _) in def_map.modules() {
+                    let mut functions = Vec::new();
+                    super::visit_module(db, def_map, module_id, &mut |def| {
+                        if let ModuleDefId::FunctionId(function) = def {
+                            functions.push(function);
+                        }
+                    });
+                    for function in functions {
+                        let result = InferenceResult::of(
+                            db,
+                            InferBodyId::from(DefWithBodyId::from(function)),
+                        );
+                        out += &format!("{function:?}: {result:?}\n");
+                    }
+                }
+            }
+            out
+        });
+    });
+    executed.sort();
+    (answer, executed)
+}
+
+/// Inference is the work that is most of an analysis, and a restored database has to be able to
+/// answer from what was saved, as it does for the definition maps. It is not saved yet.
+#[test]
+#[ignore = "the results of inference are not saved yet"]
+fn a_restored_database_executes_no_inference_for_what_it_was_asked() {
+    let mut live = TestDB::with_files(FIXTURE);
+    let (answer, executed) = inferred(&live);
+    assert!(
+        executed.iter().any(|it| it.contains("InferenceResult")),
+        "the first question should have had inference to do: {executed:#?}"
+    );
+    let restored = TestDB::restore(&live.save());
+
+    let (restored_answer, executed) = inferred(&restored);
+
+    assert_eq!(restored_answer, answer);
+    let inference: Vec<_> = executed.iter().filter(|it| it.contains("InferenceResult")).collect();
+    assert!(inference.is_empty(), "a restored database inferred again: {inference:#?}");
 }
 
 #[test]
