@@ -24,6 +24,12 @@ salsa = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 # Think twice before adding anything here
 
+[dev-dependencies]
+# So that `cargo test -p stdx` runs the tests of what is saved, which `serde` turns on.
+stdx = { path = ".", features = ["serde"] }
+rmp-serde = "1.3.1"
+serde_json.workspace = true
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
