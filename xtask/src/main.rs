@@ -20,6 +20,7 @@
 
 mod flags;
 
+mod bench;
 mod codegen;
 mod dist;
 mod install;
@@ -47,6 +48,7 @@ fn main() -> anyhow::Result<()> {
         flags::XtaskCmd::Dist(cmd) => cmd.run(sh),
         flags::XtaskCmd::PublishReleaseNotes(cmd) => cmd.run(sh),
         flags::XtaskCmd::Metrics(cmd) => cmd.run(sh),
+        flags::XtaskCmd::BenchCompare(cmd) => cmd.run(sh),
         flags::XtaskCmd::Codegen(cmd) => cmd.run(sh),
         flags::XtaskCmd::Bb(cmd) => {
             {

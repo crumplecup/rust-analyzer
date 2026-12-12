@@ -94,6 +94,22 @@ xflags::xflags! {
             required suffix: String
         }
 
+        /// Runs builds of rust-analyzer on the same work, one after another and in turn, and says how
+        /// each does against the first: the instructions it takes (which does not move with the machine),
+        /// its time and its memory. The builds are given as `label=path`.
+        cmd bench-compare {
+            /// How many times each build runs each workload.
+            optional --rounds rounds: usize
+            /// What to analyze: `self`, the name of a benchmark of rustc-perf (see `cargo xtask metrics`)
+            /// or the path of a project. By default `self`.
+            repeated --workload workload: String
+            /// Where to write the measurements, by default `target/bench/<time>.json`.
+            optional --out out: String
+            /// The builds to compare, as `label=path`; the first is the one that the others are
+            /// compared to.
+            repeated builds: String
+        }
+
         cmd codegen {
             optional codegen_type: CodegenType
             optional --check
@@ -120,6 +136,7 @@ pub enum XtaskCmd {
     PublishReleaseNotes(PublishReleaseNotes),
     Metrics(Metrics),
     Bb(Bb),
+    BenchCompare(BenchCompare),
     Codegen(Codegen),
     Tidy(Tidy),
 }
@@ -170,6 +187,15 @@ pub struct Metrics {
 #[derive(Debug)]
 pub struct Bb {
     pub suffix: String,
+}
+
+#[derive(Debug)]
+pub struct BenchCompare {
+    pub builds: Vec<String>,
+
+    pub rounds: Option<usize>,
+    pub workload: Vec<String>,
+    pub out: Option<String>,
 }
 
 #[derive(Debug)]

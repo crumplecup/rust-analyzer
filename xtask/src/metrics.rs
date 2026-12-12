@@ -129,7 +129,7 @@ impl Metrics {
     }
 }
 
-fn parse_metrics(output: &str) -> Vec<(&str, u64, &str)> {
+pub(crate) fn parse_metrics(output: &str) -> Vec<(&str, u64, &str)> {
     output
         .lines()
         .filter_map(|it| {
