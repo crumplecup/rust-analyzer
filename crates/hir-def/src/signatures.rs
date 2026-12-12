@@ -659,11 +659,25 @@ fn still_there<L: crate::AstIdLoc>(db: &dyn SourceDatabase, loc: &L) -> bool {
 }
 
 fn fingerprint_of_bytes<T: serde::Serialize>(value: &T) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let bytes = rmp_serde::to_vec(value).expect("a signature is saved as bytes");
-    let mut hasher = rustc_hash::FxHasher::default();
-    bytes.hash(&mut hasher);
-    hasher.finish()
+    use std::hash::Hasher;
+
+    /// The bytes that a signature is saved as, hashed as they are written: it is asked for as
+    /// often as a signature is read, and does not need them kept.
+    struct Hashing(rustc_hash::FxHasher);
+    impl std::io::Write for Hashing {
+        #[inline]
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.write(bytes);
+            Ok(bytes.len())
+        }
+        #[inline]
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut hashing = Hashing(rustc_hash::FxHasher::default());
+    rmp_serde::encode::write(&mut hashing, value).expect("a signature is saved as bytes");
+    hashing.0.finish()
 }
 
 /// The fingerprint of a trait's signature, saved with the database. A saved query that read the
