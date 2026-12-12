@@ -15,6 +15,9 @@
 #[cfg(test)]
 mod fixture;
 
+#[cfg(test)]
+mod save_and_restore;
+
 mod markup;
 mod navigation_target;
 

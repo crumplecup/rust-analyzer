@@ -1135,6 +1135,7 @@ dependencies = [
  "profile",
  "pulldown-cmark",
  "pulldown-cmark-to-cmark",
+ "rmp-serde",
  "rustc_apfloat",
  "smallvec",
  "span",
