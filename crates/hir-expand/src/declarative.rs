@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// Old-style `macro_rules` or the new macros 2.0
-#[derive(Debug, Clone, Eq, PartialEq)]
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DeclarativeMacroExpander {
     pub mac: mbe::DeclarativeMacro,
     pub transparency: Transparency,
@@ -112,7 +112,11 @@ impl AstId<ast::Macro> {
     }
 
     /// Fetches (and compiles) the expander of this decl macro.
-    #[salsa::tracked(returns(ref))]
+    ///
+    /// Saved with the database, so that what expands a macro of this kind is left alone when an
+    /// edit leaves the macro as it was: the expansions read this, and without it they would be
+    /// made again for every call whenever the file of the macro, or of the call, is edited.
+    #[salsa::tracked(returns(ref), persist)]
     pub fn decl_macro_expander(
         self,
         db: &dyn SourceDatabase,

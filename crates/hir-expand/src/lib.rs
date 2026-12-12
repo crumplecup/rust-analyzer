@@ -553,7 +553,12 @@ impl MacroCallId {
     /// Lowers syntactic macro call to a token tree representation. That's a firewall
     /// query, only typing in the macro call itself changes the returned
     /// subtree.
-    #[salsa::tracked(returns(ref))]
+    ///
+    /// Saved with the database, for the reason that the expander of a declarative macro is: what
+    /// reads it, which is every expansion, is left alone when an edit leaves the call as it was,
+    /// and for a proc macro that is a call to the server.
+    #[salsa::tracked(returns(ref), persist)]
+    #[allow(unused_lifetimes)]
     #[deprecated = "calling this is incorrect, call `macro_arg_considering_derives` instead"]
     fn macro_arg(self, db: &dyn SourceDatabase) -> MacroArgResult {
         let loc = self.loc(db);
@@ -1040,7 +1045,7 @@ fn expand_unimplemented_builtin_macro(span: Span) -> ExpandResult<tt::TopSubtree
 /// parse queries being LRU cached. If they weren't the invalidations would only happen if the
 /// user wrote in the file that defines the proc-macro.
 fn proc_macro_span(db: &dyn SourceDatabase, ast: AstId<ast::Fn>) -> Span {
-    #[salsa::tracked(returns(copy))]
+    #[salsa::tracked(returns(copy), persist)]
     fn proc_macro_span(db: &dyn SourceDatabase, ast: AstId<ast::Fn>, _: ()) -> Span {
         let (parse, span_map) = ast.file_id.parse_with_map(db);
         let root = parse.syntax_node();
