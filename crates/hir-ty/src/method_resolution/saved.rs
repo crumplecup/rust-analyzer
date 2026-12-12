@@ -16,13 +16,14 @@ use hir_def::{
     AdtId, BuiltinDeriveImplId, ConstId, EnumVariantId, FunctionId, ImplId, StaticId, StructId,
     TraitId, TypeAliasId,
 };
+use salsa::SalsaValue;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::{InherentImpls, InherentKey, OneTraitImpls, TraitImplKey, TraitImpls};
+use super::{InherentImpls, OneTraitImpls, TraitImpls};
 use crate::next_solver::{Ctor, SimplifiedType, SolverDefId};
 
-#[derive(Serialize, Deserialize)]
-enum SavedDef {
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+pub(super) enum SavedDef {
     Adt(AdtId),
     Const(ConstId),
     Function(FunctionId),
@@ -37,8 +38,9 @@ enum SavedDef {
 }
 
 impl SavedDef {
-    fn of<E: serde::ser::Error>(def: &SolverDefId<'_>) -> Result<Self, E> {
-        Ok(match *def {
+    /// `None` for an id that the solver numbered itself.
+    fn new(def: &SolverDefId<'_>) -> Option<Self> {
+        Some(match *def {
             SolverDefId::AdtId(id) => Self::Adt(id),
             SolverDefId::ConstId(id) => Self::Const(id),
             SolverDefId::FunctionId(id) => Self::Function(id),
@@ -54,12 +56,7 @@ impl SavedDef {
             | SolverDefId::InternedClosureId(_)
             | SolverDefId::InternedCoroutineId(_)
             | SolverDefId::InternedCoroutineClosureId(_)
-            | SolverDefId::InternedOpaqueTyId(_) => {
-                return Err(E::custom(
-                    "an id the solver numbered itself is in an impl index, and has no meaning in \
-                     another process",
-                ));
-            }
+            | SolverDefId::InternedOpaqueTyId(_) => return None,
         })
     }
 
@@ -80,8 +77,8 @@ impl SavedDef {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-enum SavedSimplified {
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+pub(super) enum SavedSimplified {
     Bool,
     Char,
     Int(SavedInt),
@@ -107,8 +104,8 @@ enum SavedSimplified {
     Error,
 }
 
-#[derive(Serialize, Deserialize)]
-enum SavedInt {
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+pub(super) enum SavedInt {
     Isize,
     I8,
     I16,
@@ -117,8 +114,8 @@ enum SavedInt {
     I128,
 }
 
-#[derive(Serialize, Deserialize)]
-enum SavedUint {
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+pub(super) enum SavedUint {
     Usize,
     U8,
     U16,
@@ -127,8 +124,8 @@ enum SavedUint {
     U128,
 }
 
-#[derive(Serialize, Deserialize)]
-enum SavedFloat {
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+pub(super) enum SavedFloat {
     F16,
     F32,
     F64,
@@ -215,15 +212,16 @@ fn mutability(is_mut: bool) -> rustc_ast_ir::Mutability {
 }
 
 impl SavedSimplified {
-    fn of<E: serde::ser::Error>(ty: &SimplifiedType<'_>) -> Result<Self, E> {
-        Ok(match ty {
+    /// `None` for a type with an id that the solver numbered itself.
+    pub(super) fn new(ty: &SimplifiedType<'_>) -> Option<Self> {
+        Some(match ty {
             SimplifiedType::Bool => Self::Bool,
             SimplifiedType::Char => Self::Char,
             SimplifiedType::Int(int) => Self::Int(SavedInt::of(*int)),
             SimplifiedType::Uint(uint) => Self::Uint(SavedUint::of(*uint)),
             SimplifiedType::Float(float) => Self::Float(SavedFloat::of(*float)),
-            SimplifiedType::Adt(def) => Self::Adt(SavedDef::of(def)?),
-            SimplifiedType::Foreign(def) => Self::Foreign(SavedDef::of(def)?),
+            SimplifiedType::Adt(def) => Self::Adt(SavedDef::new(def)?),
+            SimplifiedType::Foreign(def) => Self::Foreign(SavedDef::new(def)?),
             SimplifiedType::Str => Self::Str,
             SimplifiedType::Array => Self::Array,
             SimplifiedType::Slice => Self::Slice,
@@ -232,10 +230,10 @@ impl SavedSimplified {
             SimplifiedType::Never => Self::Never,
             SimplifiedType::Tuple(arity) => Self::Tuple(*arity as u64),
             SimplifiedType::MarkerTraitObject => Self::MarkerTraitObject,
-            SimplifiedType::Trait(def) => Self::Trait(SavedDef::of(def)?),
-            SimplifiedType::Closure(def) => Self::Closure(SavedDef::of(def)?),
-            SimplifiedType::Coroutine(def) => Self::Coroutine(SavedDef::of(def)?),
-            SimplifiedType::CoroutineWitness(def) => Self::CoroutineWitness(SavedDef::of(def)?),
+            SimplifiedType::Trait(def) => Self::Trait(SavedDef::new(def)?),
+            SimplifiedType::Closure(def) => Self::Closure(SavedDef::new(def)?),
+            SimplifiedType::Coroutine(def) => Self::Coroutine(SavedDef::new(def)?),
+            SimplifiedType::CoroutineWitness(def) => Self::CoroutineWitness(SavedDef::new(def)?),
             SimplifiedType::Function(arity) => Self::Function(*arity as u64),
             SimplifiedType::UnsafeBinder => Self::UnsafeBinder,
             SimplifiedType::Placeholder => Self::Placeholder,
@@ -243,11 +241,21 @@ impl SavedSimplified {
         })
     }
 
-    fn to<'db, E: serde::de::Error>(&self) -> Result<SimplifiedType<'db>, E> {
-        let arity = |arity: u64| {
-            usize::try_from(arity).map_err(|_| E::custom("an arity that is not a number here"))
-        };
-        Ok(match self {
+    fn of<E: serde::ser::Error>(ty: &SimplifiedType<'_>) -> Result<Self, E> {
+        Self::new(ty).ok_or_else(|| {
+            E::custom(
+                "an id the solver numbered itself is in an impl index, and has no meaning in \
+                 another process",
+            )
+        })
+    }
+
+    /// The type, with the lifetime of the database it is used with.
+    pub(super) fn simplified<'db>(&self) -> SimplifiedType<'db> {
+        // A count that is not a number here (a damaged file, on a machine with a smaller `usize`)
+        // is one no type has, and is not found.
+        let arity = |arity: u64| usize::try_from(arity).unwrap_or(usize::MAX);
+        match self {
             Self::Bool => SimplifiedType::Bool,
             Self::Char => SimplifiedType::Char,
             Self::Int(int) => SimplifiedType::Int(int.to()),
@@ -261,17 +269,17 @@ impl SavedSimplified {
             Self::Ref(is_mut) => SimplifiedType::Ref(mutability(*is_mut)),
             Self::Ptr(is_mut) => SimplifiedType::Ptr(mutability(*is_mut)),
             Self::Never => SimplifiedType::Never,
-            Self::Tuple(count) => SimplifiedType::Tuple(arity(*count)?),
+            Self::Tuple(count) => SimplifiedType::Tuple(arity(*count)),
             Self::MarkerTraitObject => SimplifiedType::MarkerTraitObject,
             Self::Trait(def) => SimplifiedType::Trait(def.to()),
             Self::Closure(def) => SimplifiedType::Closure(def.to()),
             Self::Coroutine(def) => SimplifiedType::Coroutine(def.to()),
             Self::CoroutineWitness(def) => SimplifiedType::CoroutineWitness(def.to()),
-            Self::Function(count) => SimplifiedType::Function(arity(*count)?),
+            Self::Function(count) => SimplifiedType::Function(arity(*count)),
             Self::UnsafeBinder => SimplifiedType::UnsafeBinder,
             Self::Placeholder => SimplifiedType::Placeholder,
             Self::Error => SimplifiedType::Error,
-        })
+        }
     }
 }
 
@@ -297,7 +305,7 @@ impl<'de, 'db> Deserialize<'de> for InherentImpls<'db> {
         let map = saved
             .map
             .into_iter()
-            .map(|(self_ty, impls)| Ok((self_ty.to::<D::Error>()?, impls.into_boxed_slice())))
+            .map(|(self_ty, impls)| Ok((self_ty.simplified(), impls.into_boxed_slice())))
             .collect::<Result<_, D::Error>>()?;
         Ok(Self { map })
     }
@@ -346,7 +354,7 @@ impl<'de, 'db> Deserialize<'de> for TraitImpls<'db> {
                     .into_iter()
                     .map(|(self_ty, impls, derived)| {
                         Ok((
-                            self_ty.to::<D::Error>()?,
+                            self_ty.simplified(),
                             (impls.into_boxed_slice(), derived.into_boxed_slice()),
                         ))
                     })
@@ -364,50 +372,78 @@ impl<'de, 'db> Deserialize<'de> for TraitImpls<'db> {
     }
 }
 
-impl Serialize for InherentKey<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let Self { self_ty } = self;
-        self_ty.as_ref().map(SavedSimplified::of::<S::Error>).transpose()?.serialize(serializer)
-    }
-}
+#[cfg(test)]
+mod tests {
+    use rustc_type_ir::{FloatTy, IntTy, UintTy};
 
-impl<'de, 'db> Deserialize<'de> for InherentKey<'db> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let self_ty = Option::<SavedSimplified>::deserialize(deserializer)?
-            .map(|self_ty| self_ty.to::<D::Error>())
-            .transpose()?;
-        Ok(Self { self_ty })
-    }
-}
+    use super::*;
 
-#[derive(Serialize, Deserialize)]
-enum SavedTraitKey {
-    Skipped,
-    Blanket(TraitId),
-    NonBlanket(TraitId, SavedSimplified),
-}
-
-impl Serialize for TraitImplKey<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Skipped => SavedTraitKey::Skipped,
-            Self::Blanket { trait_id } => SavedTraitKey::Blanket(*trait_id),
-            Self::NonBlanket { trait_id, self_ty } => {
-                SavedTraitKey::NonBlanket(*trait_id, SavedSimplified::of(self_ty)?)
-            }
+    /// Every type that is not made from an id.
+    fn without_ids<'db>() -> Vec<SimplifiedType<'db>> {
+        let mut all = vec![
+            SimplifiedType::Bool,
+            SimplifiedType::Char,
+            SimplifiedType::Str,
+            SimplifiedType::Array,
+            SimplifiedType::Slice,
+            SimplifiedType::Never,
+            SimplifiedType::MarkerTraitObject,
+            SimplifiedType::UnsafeBinder,
+            SimplifiedType::Placeholder,
+            SimplifiedType::Error,
+            SimplifiedType::Tuple(0),
+            SimplifiedType::Tuple(3),
+            SimplifiedType::Function(0),
+            SimplifiedType::Function(7),
+        ];
+        for mutability in [rustc_ast_ir::Mutability::Not, rustc_ast_ir::Mutability::Mut] {
+            all.push(SimplifiedType::Ref(mutability));
+            all.push(SimplifiedType::Ptr(mutability));
         }
-        .serialize(serializer)
+        all.extend(
+            [IntTy::Isize, IntTy::I8, IntTy::I16, IntTy::I32, IntTy::I64, IntTy::I128]
+                .map(SimplifiedType::Int),
+        );
+        all.extend(
+            [UintTy::Usize, UintTy::U8, UintTy::U16, UintTy::U32, UintTy::U64, UintTy::U128]
+                .map(SimplifiedType::Uint),
+        );
+        all.extend(
+            [FloatTy::F16, FloatTy::F32, FloatTy::F64, FloatTy::F128].map(SimplifiedType::Float),
+        );
+        all
     }
-}
 
-impl<'de, 'db> Deserialize<'de> for TraitImplKey<'db> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(match SavedTraitKey::deserialize(deserializer)? {
-            SavedTraitKey::Skipped => Self::Skipped,
-            SavedTraitKey::Blanket(trait_id) => Self::Blanket { trait_id },
-            SavedTraitKey::NonBlanket(trait_id, self_ty) => {
-                Self::NonBlanket { trait_id, self_ty: self_ty.to::<D::Error>()? }
-            }
-        })
+    #[test]
+    fn a_type_is_the_same_type_after_it_is_saved_and_given_back() {
+        let all = without_ids();
+        assert_eq!(all.len(), 34);
+        for ty in &all {
+            let saved = SavedSimplified::new(ty).expect("a type with no id is saved");
+            assert_eq!(saved.simplified(), *ty, "{ty:?}");
+        }
+    }
+
+    /// The keys of the index hold the saved form, and are compared and found by it: two different
+    /// types are never one key, and one type is always the same key.
+    #[test]
+    fn the_saved_forms_of_types_are_keys_of_their_own() {
+        let all = without_ids();
+        let saved: Vec<_> = all.iter().map(|ty| SavedSimplified::new(ty).unwrap()).collect();
+        let keys: rustc_hash::FxHashSet<_> = saved.iter().cloned().collect();
+        assert_eq!(keys.len(), all.len());
+        for ty in &all {
+            assert!(keys.contains(&SavedSimplified::new(ty).unwrap()), "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn a_saved_type_is_written_and_read_as_it_was() {
+        for ty in without_ids() {
+            let saved = SavedSimplified::new(&ty).unwrap();
+            let bytes = rmp_serde::to_vec(&saved).unwrap();
+            let back: SavedSimplified = rmp_serde::from_slice(&bytes).unwrap();
+            assert_eq!(back, saved, "{ty:?}");
+        }
     }
 }

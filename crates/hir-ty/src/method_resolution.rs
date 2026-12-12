@@ -12,6 +12,7 @@ mod probe;
 use either::Either;
 use hir_expand::name::Name;
 use salsa::SalsaValue;
+use serde::{Deserialize, Serialize};
 use span::Edition;
 use tracing::{debug, instrument};
 
@@ -564,6 +565,7 @@ pub fn simplified_type_module(db: &dyn HirDatabase, ty: &SimplifiedType<'_>) -> 
 }
 
 mod saved;
+use saved::SavedSimplified;
 pub mod stable;
 
 /// The blocks in the body of an unnamed const (`const _: () = { ... };`), which is where the impls
@@ -577,11 +579,25 @@ fn unnamed_const_blocks(db: &dyn HirDatabase, konst: ConstId) -> Box<[BlockId]> 
 
 /// What the index of inherent impls holds an impl under: the simplified type it is for, or nothing
 /// if it is for one that cannot be simplified.
-#[derive(Debug, PartialEq, Eq, SalsaValue)]
-struct InherentKey<'db> {
-    // SAFETY: as for `InherentImpls::map`.
-    #[salsa_value(unsafe(prove(SolverDefId<'db>: SalsaValue)))]
-    self_ty: Option<SimplifiedType<'db>>,
+///
+/// It is held as a [`SavedSimplified`], which has no lifetime: what a key says is the same for
+/// whatever database it is read with, and so nothing about the lifetimes of the solver's ids has
+/// to be vouched for to keep it in a query.
+#[derive(Debug, PartialEq, Eq, SalsaValue, Serialize, Deserialize)]
+#[serde(transparent)]
+struct InherentKey {
+    self_ty: Option<SavedSimplified>,
+}
+
+/// The saved form of a type that an impl is for.
+///
+/// `None` for one that has an id the solver numbered itself (a closure, an anonymous constant):
+/// no impl is for such a type, and a build that finds one has said so, and leaves the impl out of
+/// the index, as it does an impl for a type that cannot be simplified.
+fn key_of(ty: SimplifiedType<'_>) -> Option<SavedSimplified> {
+    let saved = SavedSimplified::new(&ty);
+    stdx::never!(saved.is_none(), "an impl is for a type with an id the solver made: {ty:?}");
+    saved
 }
 
 /// The key of one inherent impl, as a query of its own and saved with the database.
@@ -593,11 +609,12 @@ struct InherentKey<'db> {
 /// was. Here it is run again for the impls of the file alone, and when its key comes out as it
 /// was, the index is left as it was.
 #[salsa::tracked(returns(ref), persist)]
-fn inherent_impl_key(db: &dyn HirDatabase, impl_id: ImplId) -> InherentKey<'_> {
+fn inherent_impl_key(db: &dyn HirDatabase, impl_id: ImplId) -> InherentKey {
     let interner = DbInterner::new_no_crate(db);
     let self_ty = db.impl_self_ty(impl_id);
     let self_ty = self_ty.instantiate_identity().skip_norm_wip();
-    InherentKey { self_ty: simplify_type(interner, self_ty, TreatParams::InstantiateWithInfer) }
+    let self_ty = simplify_type(interner, self_ty, TreatParams::InstantiateWithInfer);
+    InherentKey { self_ty: self_ty.and_then(key_of) }
 }
 
 #[derive(Debug, PartialEq, Eq, SalsaValue)]
@@ -658,8 +675,8 @@ impl<'db> InherentImpls<'db> {
         ) {
             for (_module_id, module_data) in def_map.modules() {
                 for impl_id in module_data.scope.inherent_impls() {
-                    if let Some(self_ty) = inherent_impl_key(db, impl_id).self_ty {
-                        map.entry(self_ty).or_default().push(impl_id);
+                    if let Some(self_ty) = &inherent_impl_key(db, impl_id).self_ty {
+                        map.entry(self_ty.simplified()).or_default().push(impl_id);
                     }
                 }
 
@@ -727,25 +744,21 @@ impl<'db> OneTraitImplsBuilder<'db> {
 }
 
 /// What the index of trait impls holds an impl under.
-#[derive(Debug, PartialEq, Eq, SalsaValue)]
-enum TraitImplKey<'db> {
+#[derive(Debug, PartialEq, Eq, SalsaValue, Serialize, Deserialize)]
+enum TraitImplKey {
     /// The impl is not in the index: it has no trait to be found, is a reservation impl, or is for
     /// a type that does not exist.
     Skipped,
     /// The impl is for every type.
-    Blanket { trait_id: TraitId },
-    NonBlanket {
-        trait_id: TraitId,
-        // SAFETY: as for `InherentImpls::map`.
-        #[salsa_value(unsafe(prove(SolverDefId<'db>: SalsaValue)))]
-        self_ty: SimplifiedType<'db>,
-    },
+    Blanket(TraitId),
+    /// The impl is for a type that was simplified, which is how the impls of a trait are found.
+    NonBlanket(TraitId, SavedSimplified),
 }
 
 /// The key of one trait impl: a query of its own, and saved, for the reason that
 /// [`inherent_impl_key`] is.
 #[salsa::tracked(returns(ref), persist)]
-fn trait_impl_key(db: &dyn HirDatabase, impl_id: ImplId) -> TraitImplKey<'_> {
+fn trait_impl_key(db: &dyn HirDatabase, impl_id: ImplId) -> TraitImplKey {
     let trait_ref = match db.impl_trait(impl_id) {
         Some(tr) => tr.instantiate_identity().skip_norm_wip(),
         None => return TraitImplKey::Skipped,
@@ -769,8 +782,11 @@ fn trait_impl_key(db: &dyn HirDatabase, impl_id: ImplId) -> TraitImplKey<'_> {
     let interner = DbInterner::new_no_crate(db);
     let trait_id = trait_ref.def_id.0;
     match simplify_type(interner, self_ty, TreatParams::InstantiateWithInfer) {
-        Some(self_ty) => TraitImplKey::NonBlanket { trait_id, self_ty },
-        None => TraitImplKey::Blanket { trait_id },
+        Some(self_ty) => match key_of(self_ty) {
+            Some(self_ty) => TraitImplKey::NonBlanket(trait_id, self_ty),
+            None => TraitImplKey::Skipped,
+        },
+        None => TraitImplKey::Blanket(trait_id),
     }
 }
 
@@ -862,16 +878,16 @@ impl<'db> TraitImpls<'db> {
         ) {
             for (_module_id, module_data) in def_map.modules() {
                 for impl_id in module_data.scope.trait_impls() {
-                    match *trait_impl_key(db, impl_id) {
+                    match trait_impl_key(db, impl_id) {
                         TraitImplKey::Skipped => {}
-                        TraitImplKey::Blanket { trait_id } => {
-                            map.entry(trait_id).or_default().blanket_impls.push(impl_id)
+                        TraitImplKey::Blanket(trait_id) => {
+                            map.entry(*trait_id).or_default().blanket_impls.push(impl_id)
                         }
-                        TraitImplKey::NonBlanket { trait_id, self_ty } => map
-                            .entry(trait_id)
+                        TraitImplKey::NonBlanket(trait_id, self_ty) => map
+                            .entry(*trait_id)
                             .or_default()
                             .non_blanket_impls
-                            .entry(self_ty)
+                            .entry(self_ty.simplified())
                             .or_default()
                             .0
                             .push(impl_id),
