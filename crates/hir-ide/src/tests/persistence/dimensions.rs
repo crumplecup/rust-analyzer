@@ -7,12 +7,11 @@
 //! the live one, at every size.
 //!
 //! What is allowed to cost more is said, with the reason, as a [`Bound`]. A bound that is never
-//! reached is a failure, so that it is looked at and removed; and so is the bound of a gap that
-//! does not grow with the size, since then it is a floor.
+//! reached is a failure, so that it is looked at and made tighter.
 
 use std::collections::BTreeMap;
 
-use super::{MAIN as FIXTURE_FIRST_FILE, ask, ask_saved, counts, edit, text_of};
+use super::{MAIN as FIXTURE_FIRST_FILE, ask, ask_saved, ask_with, counts, edit, text_of};
 use crate::test_db::TestDB;
 use test_fixture::WithFixture;
 
@@ -38,8 +37,6 @@ enum Bound {
     Constant(&'static str),
     /// Up to this many for each unit of size, all of them in the edited file.
     Linear(usize, &'static str),
-    /// Not met yet: it grows with the size, and this is what makes it.
-    Gap(&'static str),
 }
 
 const SIZES: &[usize] = &[2, 8, 32];
@@ -137,20 +134,6 @@ fn check(dimension: &Dimension) {
                 at(SIZES[SIZES.len() - 1]) > 0,
                 "{}: this was linear ({why}) and no longer is: make it parity",
                 dimension.name
-            );
-        }
-        Bound::Gap(why) => {
-            let (first, last) = (at(SIZES[0]), at(SIZES[SIZES.len() - 1]));
-            assert!(
-                last > 0,
-                "{}: this was a known gap ({why}) and no longer is: make it parity",
-                dimension.name
-            );
-            assert!(
-                last > first,
-                "{}: the extra work does not grow with the size ({}): it is a floor, not a gap ({why})",
-                dimension.name,
-                summary()
             );
         }
     }
@@ -317,8 +300,9 @@ const IMPLS_IN_BODIES: Dimension = Dimension {
     find: "{ 1 }",
     with: "{ 2 }",
     blocks: true,
-    bound: Bound::Gap(
-        "the definition map of a block is found through the body of its function, and bodies are not saved",
+    bound: Bound::Linear(
+        2,
+        "the body of the function that holds a block and of each function in it is hashed again, to see that it is as it was",
     ),
 };
 
@@ -365,5 +349,36 @@ fn an_edit_that_changes_a_signature_is_seen_by_the_crates_that_read_it() {
                  something that read the signature was left as it was"
             );
         }
+    }
+}
+
+/// The other half of the cutoff of a body: an edit that does change what a block holds is seen by
+/// what found the block through the body. A fingerprint of a body that said "the same" would leave
+/// the impls of the block as they were.
+#[test]
+fn an_edit_that_changes_a_block_is_seen_by_what_found_it_through_the_body() {
+    let fixture = (IMPLS_IN_BODIES.fixture)(4);
+    for (find, with) in [
+        (
+            "pub fn f0() { struct L0; impl L0 { fn g(&self) {} } }",
+            "pub fn f0() { struct Q0; impl Q0 { fn g(&self) {} } }",
+        ),
+        ("struct L0;", "struct L0; struct M0;"),
+        ("pub fn f0() { struct L0; impl L0 { fn g(&self) {} } }", "pub fn f0() { }"),
+        ("fn g(&self) {}", "fn g(&self) { struct N; impl N { fn k(&self) {} } }"),
+    ] {
+        let mut live = TestDB::with_files(&fixture);
+        let before = ask_with(&live, true).0;
+        let mut restored = TestDB::restore(&live.save());
+        let text = text_of(&live, FIXTURE_FIRST_FILE);
+        assert!(text.contains(find), "`{find}` is not in the file");
+        let text = text.replacen(find, with, 1);
+        edit(&mut live, FIXTURE_FIRST_FILE, &text);
+        edit(&mut restored, FIXTURE_FIRST_FILE, &text);
+
+        let (live_answer, _) = ask_with(&live, true);
+        let (restored_answer, _) = ask_with(&restored, true);
+        assert_ne!(live_answer, before, "`{with}`: the edit changes nothing");
+        assert_eq!(restored_answer, live_answer, "`{with}`: answers differ");
     }
 }

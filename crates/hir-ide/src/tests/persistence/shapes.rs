@@ -189,7 +189,7 @@ pub(super) fn every_edit_costs_no_more_than_it_should(shape: &Shape) {
             // A fingerprint is asked for the items that an edit removed too, since what is saved
             // is checked in no order and the definition map that says they are gone may come
             // after: a database that starts from nothing has no such item. It costs a lookup.
-            if query.ends_with("_signature_fingerprint") {
+            if query.ends_with("_signature_fingerprint") || *query == "body_fingerprint" {
                 continue;
             }
             let cold_n = cold_counts.get(query).copied().unwrap_or(0);
