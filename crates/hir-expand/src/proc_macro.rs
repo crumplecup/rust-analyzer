@@ -173,17 +173,25 @@ impl ProcMacrosBuilder {
         // stale, whether or not the macro changed.
         if let Some(proc_macros) = proc_macros {
             let saved = proc_macros.by_crate(db);
-            if saved.len() == map.len()
+            let attached = saved.len() == map.len()
                 && map.iter().all(|(krate, new)| {
                     saved.get(krate).is_some_and(|old| **old == **new && Self::attach_all(old, new))
-                })
-            {
+                });
+            if attached {
+                // What failed because there was no server, or because it died, is stale now.
+                let epoch = proc_macros.epoch(db);
+                // At the lowest durability: a write of any higher one makes every memo that depends on
+                // the proc macros (all of them, though they did not read this) be verified again.
+                proc_macros
+                    .set_epoch(db)
+                    .with_durability(Durability::LOW)
+                    .to(epoch.wrapping_add(1));
                 return;
             }
         }
 
         proc_macros
-            .unwrap_or_else(|| ProcMacros::new(db, Default::default()))
+            .unwrap_or_else(|| ProcMacros::new(db, Default::default(), 0))
             .set_by_crate(db)
             .with_durability(Durability::HIGH)
             .to(map);
@@ -215,7 +223,7 @@ impl FromIterator<(CrateBuilderId, ProcMacroLoadResult)> for ProcMacrosBuilder {
 pub struct CrateProcMacros(StoredProcMacroLoadResult);
 
 /// The proc macros. Do not use [`Self::get`]! Use [`Self::get_for_crate`] instead.
-type ProcMacrosFields = (FxHashMap<Crate, Arc<CrateProcMacros>>,);
+type ProcMacrosFields = (FxHashMap<Crate, Arc<CrateProcMacros>>, u32);
 
 /// What of a crate's proc macros is saved: which macros, and what each is expanded by. The
 /// expanders are handles to a running server and cannot be saved; their identities can, and
@@ -288,7 +296,8 @@ fn deserialize_proc_macros<'de, D: serde::Deserializer<'de>>(
             (krate, Arc::new(CrateProcMacros(stored)))
         })
         .collect();
-    Ok((map,))
+    // The epoch is not saved: what depends on it is made again when a server is attached.
+    Ok((map, 0))
 }
 
 #[salsa::input(
@@ -299,11 +308,18 @@ fn deserialize_proc_macros<'de, D: serde::Deserializer<'de>>(
 pub struct ProcMacros {
     #[returns(ref)]
     pub by_crate: FxHashMap<Crate, Arc<CrateProcMacros>>,
+    /// How many times a server has been attached to what was restored. An expansion that failed
+    /// because the server failed (it was not there, or it died) reads this, and nothing else does:
+    /// such a failure says nothing of what the macro would do, so a server that is there again
+    /// makes it stale, while an expansion that went well, which is the same whichever server made
+    /// it, is left alone.
+    #[returns(copy)]
+    pub epoch: u32,
 }
 
 impl ProcMacros {
     pub fn init_default(db: &dyn SourceDatabase, durability: Durability) {
-        _ = Self::builder(Default::default()).durability(durability).new(db);
+        _ = Self::builder(Default::default(), 0).durability(durability).new(db);
     }
 }
 
@@ -526,25 +542,35 @@ impl CustomProcMacroExpander {
                         ProcMacroExpansionError::System(text)
                             if proc_macro.kind == ProcMacroKind::Attr =>
                         {
+                            depend_on_the_server(db);
                             ExpandResult {
                                 value: tt.clone(),
                                 err: Some(ExpandError::other(call_site, text)),
                             }
                         }
-                        ProcMacroExpansionError::System(text)
-                        | ProcMacroExpansionError::Panic(text) => ExpandResult::new(
-                            tt::TopSubtree::empty(tt::DelimSpan {
-                                open: call_site,
-                                close: call_site,
-                            }),
-                            ExpandError::new(
-                                call_site,
-                                ExpandErrorKind::ProcMacroPanic(text.into_boxed_str()),
-                            ),
-                        ),
+                        ProcMacroExpansionError::System(text) => {
+                            depend_on_the_server(db);
+                            failed_expansion(call_site, text)
+                        }
+                        ProcMacroExpansionError::Panic(text) => failed_expansion(call_site, text),
                     },
                 }
             }
         }
     }
+}
+
+/// The result of an expansion that failed: nothing, and why.
+fn failed_expansion(call_site: Span, text: String) -> ExpandResult<tt::TopSubtree> {
+    ExpandResult::new(
+        tt::TopSubtree::empty(tt::DelimSpan { open: call_site, close: call_site }),
+        ExpandError::new(call_site, ExpandErrorKind::ProcMacroPanic(text.into_boxed_str())),
+    )
+}
+
+/// Make what is being computed depend on the servers being attached, which is to say stale when a
+/// server is. See [`ProcMacros::epoch`]: only an expansion that failed because of the server calls
+/// this.
+fn depend_on_the_server(db: &dyn SourceDatabase) {
+    _ = ProcMacros::get(db).epoch(db);
 }
