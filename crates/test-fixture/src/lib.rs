@@ -1433,7 +1433,7 @@ pub fn scripted(input: TokenStream) -> TokenStream {
                 kind: ProcMacroKind::CustomDerive,
                 expander: sync::Arc::new(ScriptedExpander {
                     identity: format!("scripted:{}", self.version),
-                    server: sync::Arc::clone(self),
+                    server: std::sync::RwLock::new(sync::Arc::clone(self)),
                 }),
                 disabled: false,
             },
@@ -1444,7 +1444,14 @@ pub fn scripted(input: TokenStream) -> TokenStream {
 #[derive(Debug)]
 struct ScriptedExpander {
     identity: String,
-    server: sync::Arc<ScriptedServer>,
+    /// The server that this expands with, which another that is started in its place takes over.
+    server: std::sync::RwLock<sync::Arc<ScriptedServer>>,
+}
+
+impl ScriptedExpander {
+    fn server(&self) -> sync::Arc<ScriptedServer> {
+        sync::Arc::clone(&self.server.read().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
 }
 
 impl std::fmt::Debug for ScriptedServer {
@@ -1470,11 +1477,12 @@ impl ProcMacroExpander for ScriptedExpander {
         _current_dir: String,
     ) -> Result<TopSubtree, ProcMacroExpansionError> {
         use std::sync::atomic::Ordering::SeqCst;
-        self.server.calls.fetch_add(1, SeqCst);
-        if !self.server.up.load(SeqCst) {
+        let server = self.server();
+        server.calls.fetch_add(1, SeqCst);
+        if !server.up.load(SeqCst) {
             return Err(ProcMacroExpansionError::System("the server is not running".into()));
         }
-        if self.server.panics.load(SeqCst) {
+        if server.panics.load(SeqCst) {
             return Err(ProcMacroExpansionError::Panic("the macro panicked".into()));
         }
         let mut iter = subtree.iter();
@@ -1493,7 +1501,7 @@ impl ProcMacroExpander for ScriptedExpander {
             }
         };
         let made = tt::Ident {
-            sym: Symbol::intern(&format!("{}By{}", ident.sym, self.server.version)),
+            sym: Symbol::intern(&format!("{}By{}", ident.sym, server.version)),
             span: call_site,
             kind: tt::IdentKind::Normal,
         };
@@ -1502,15 +1510,23 @@ impl ProcMacroExpander for ScriptedExpander {
         })
     }
 
-    /// The same macro of the same dylib, and the same server: what a server that is started again
-    /// made is not what the one that died made, though what they expand is the same.
+    /// The same macro of the same dylib. A server that is started again runs the same one, and what
+    /// it expands is what the one that died expanded: it is [attached](Self::attach) and not made
+    /// a different expander.
     fn eq_dyn(&self, other: &dyn ProcMacroExpander) -> bool {
-        let other_any: &dyn std::any::Any = other;
-        match other_any.downcast_ref::<Self>() {
-            Some(other) => {
-                self.identity == other.identity && sync::Arc::ptr_eq(&self.server, &other.server)
+        other.identity() == Some(self.identity.as_str())
+    }
+
+    fn attach(&self, live: &sync::Arc<dyn ProcMacroExpander>) -> bool {
+        let live: &dyn std::any::Any = &**live;
+        let Some(live) = live.downcast_ref::<Self>() else { return false };
+        let server = live.server();
+        match self.server.write() {
+            Ok(mut slot) => {
+                *slot = server;
+                true
             }
-            None => other.identity() == Some(self.identity.as_str()),
+            Err(_) => false,
         }
     }
 }

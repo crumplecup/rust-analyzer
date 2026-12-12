@@ -590,18 +590,28 @@ fn expander_to_proc_macro(
         kind,
         expander: sync::Arc::new(Expander {
             identity: format!("{dylib}|{}|{kind:?}|{name}", dylib_stamp(dylib)),
-            inner: expander,
+            inner: std::sync::RwLock::new(expander),
         }),
         disabled,
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 struct Expander {
-    inner: proc_macro_api::client::ProcMacro,
+    /// The macro as the server that runs it knows it. A server that is started again hands out
+    /// handles of its own, which are [attached](ProcMacroExpander::attach) here, so that what was
+    /// expanded stays expanded.
+    inner: std::sync::RwLock<proc_macro_api::client::ProcMacro>,
     /// The dylib, when it was last modified and how big it is, and which macro this is: what
     /// expansion by it depends on, and the same in every process that loads the same dylib.
     identity: String,
+}
+
+impl Expander {
+    /// The handle, taken out so that no lock is held while the server works.
+    fn inner(&self) -> proc_macro_api::client::ProcMacro {
+        self.inner.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
 }
 
 impl ProcMacroExpander for Expander {
@@ -765,7 +775,8 @@ impl ProcMacroExpander for Expander {
             // FIXME: implement this
             SubRequest::SpanJoin { .. } => Ok(SubResponse::SpanJoinResult { span: None }),
         };
-        match self.inner.expand(
+        let inner = self.inner();
+        match inner.expand(
             subtree.view(),
             attrs.map(|attrs| attrs.view()),
             env.clone().into(),
@@ -781,13 +792,22 @@ impl ProcMacroExpander for Expander {
         }
     }
 
-    /// The same macro of the same dylib, and the same server: a server that is started again made
-    /// handles that the one that died did not, and one that is used after it died is no use.
+    /// The same macro of the same dylib. The server is not part of it: one that is started again
+    /// runs the same macro, and takes the place of the one that died by being attached.
     fn eq_dyn(&self, other: &dyn ProcMacroExpander) -> bool {
-        let other_any: &dyn std::any::Any = other;
-        match other_any.downcast_ref::<Self>() {
-            Some(other) => self.identity == other.identity && self.inner.same_server(&other.inner),
-            None => other.identity() == Some(self.identity.as_str()),
+        other.identity() == Some(self.identity.as_str())
+    }
+
+    fn attach(&self, live: &sync::Arc<dyn ProcMacroExpander>) -> bool {
+        let live: &dyn std::any::Any = &**live;
+        let Some(live) = live.downcast_ref::<Self>() else { return false };
+        let inner = live.inner();
+        match self.inner.write() {
+            Ok(mut slot) => {
+                *slot = inner;
+                true
+            }
+            Err(_) => false,
         }
     }
 

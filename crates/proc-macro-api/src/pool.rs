@@ -22,10 +22,6 @@ impl ProcMacroServerPool {
 }
 
 impl ProcMacroServerPool {
-    pub(crate) fn same_workers(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.workers, &other.workers)
-    }
-
     pub(crate) fn exited(&self) -> Option<&ServerError> {
         for worker in &*self.workers {
             worker.exited()?;
