@@ -376,6 +376,58 @@ impl fmt::Debug for Vfs {
 mod tests {
     use super::*;
 
+    fn path(name: &str) -> VfsPath {
+        VfsPath::new_virtual_path(format!("/{name}.rs"))
+    }
+
+    /// A database that was saved names its files by id, so a process that loads the same files
+    /// again must give each the id it had. The loader delivers them in whatever order it reads them.
+    #[test]
+    fn a_vfs_given_the_paths_of_another_in_order_hands_out_its_ids() {
+        let mut saved = Vfs::default();
+        for name in ["a", "b", "c", "d"] {
+            saved.set_file_contents(path(name), Some(name.as_bytes().to_vec()));
+        }
+        // `b` was deleted and `d` is excluded, and each still has its id.
+        saved.set_file_contents(path("b"), None);
+        saved.insert_excluded_file(path("d"));
+        let ids: Vec<_> = ["a", "b", "c", "d"]
+            .into_iter()
+            .map(|name| saved.interner.get(&path(name)).unwrap())
+            .collect();
+        assert_eq!(saved.interned_paths().cloned().collect::<Vec<_>>().len(), 4);
+
+        let mut again = Vfs::default();
+        for it in saved.interned_paths() {
+            again.set_file_contents(it.clone(), None);
+        }
+        // The files come in another order, and `b` is not there at all.
+        for name in ["c", "a"] {
+            again.set_file_contents(path(name), Some(name.as_bytes().to_vec()));
+        }
+        for (name, id) in ["a", "b", "c", "d"].into_iter().zip(ids) {
+            assert_eq!(again.interner.get(&path(name)), Some(id), "{name}");
+            assert_eq!(again.file_path(id), &path(name));
+        }
+        // What was deleted is still deleted, and what was loaded is there.
+        assert_eq!(again.file_id(&path("b")), None);
+        assert!(again.file_id(&path("a")).is_some() && again.file_id(&path("c")).is_some());
+    }
+
+    /// And without that the ids are the order of arrival, which is why a host has to.
+    #[test]
+    fn a_vfs_that_is_not_given_the_paths_hands_out_ids_in_the_order_of_arrival() {
+        let mut first = Vfs::default();
+        let mut second = Vfs::default();
+        for name in ["a", "b"] {
+            first.set_file_contents(path(name), Some(Vec::new()));
+        }
+        for name in ["b", "a"] {
+            second.set_file_contents(path(name), Some(Vec::new()));
+        }
+        assert_ne!(first.interner.get(&path("a")), second.interner.get(&path("a")));
+    }
+
     #[test]
     fn line_endings_survive_draining_changes() {
         let mut vfs = Vfs::default();
