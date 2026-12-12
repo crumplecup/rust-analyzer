@@ -8,7 +8,7 @@ use macros::GenericTypeVisitable;
 use rustc_abi::ReprOptions;
 use rustc_ast_ir::{FloatTy, IntTy, UintTy};
 pub use tls_cache::clear_tls_solver_cache;
-pub use tls_db::{attach_db, attach_db_allow_change, with_attached_db};
+pub use tls_db::{attach_db, attach_db_allow_change, is_db_attached, with_attached_db};
 
 use base_db::Crate;
 use hir_def::{
@@ -486,6 +486,14 @@ enum AdtDefInner {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AdtDef(AdtDefInner);
 
+/// An [`AdtDef`] as a saved database holds it. Its parts are private: the only one that is made
+/// is of a definition, by [`AdtDef::to_saved`], or read from what one wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SavedAdtDef {
+    id: AdtId,
+    flags: u8,
+}
+
 const _: () = assert!(size_of::<AdtDef>() == 12);
 
 impl AdtDef {
@@ -547,17 +555,17 @@ impl AdtDef {
         AdtDef(inner)
     }
 
-    /// What a saved database holds of this: the id, and the flags that [`Self::new`] reads from
-    /// the signature, so that restoring it does not need to ask for the signature.
-    pub(super) fn to_saved(self) -> (AdtId, u8) {
-        (self.def_id(), self.flags().bits())
+    /// What a saved database holds of this definition: the id, and the flags that [`Self::new`]
+    /// reads from the signature, so that restoring it does not ask for the signature.
+    pub(super) fn to_saved(self) -> SavedAdtDef {
+        SavedAdtDef { id: self.def_id(), flags: self.flags().bits() }
     }
 
-    /// What [`Self::to_saved`] saved. The flags are as the signature had them then, which is
-    /// what a query that read them says it read.
-    pub(super) fn from_saved(id: AdtId, flags: u8) -> Self {
-        let flags = AdtFlags::from_bits_truncate(flags);
-        AdtDef(match id {
+    /// What [`Self::to_saved`] saved. The flags are as the signature had them then, which is what
+    /// a query that read them says it read.
+    pub(super) fn from_saved(saved: SavedAdtDef) -> Self {
+        let flags = AdtFlags::from_bits_truncate(saved.flags);
+        AdtDef(match saved.id {
             AdtId::StructId(id) => AdtDefInner::Struct { id, flags },
             AdtId::UnionId(id) => AdtDefInner::Union { id, flags },
             AdtId::EnumId(id) => AdtDefInner::Enum { id, flags },
@@ -2351,6 +2359,12 @@ mod tls_db {
 
     thread_local! {
         static GLOBAL_DB: Attached = const { Attached { database: Cell::new(None) } };
+    }
+
+    /// Whether a database is attached to this thread, which is what [`with_attached_db`] needs.
+    #[inline]
+    pub fn is_db_attached() -> bool {
+        GLOBAL_DB.with(|global_db| global_db.database.get().is_some())
     }
 
     #[inline]

@@ -586,6 +586,7 @@ fn what_a_body_edit_executes_after_a_restore() {
 mod dimensions;
 mod servers;
 mod shapes;
+mod types;
 
 /// A text that was dropped from memory, to be read from the disk when it is next asked for, is
 /// what is saved: not nothing, and not what is not there.
