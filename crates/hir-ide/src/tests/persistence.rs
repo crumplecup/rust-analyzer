@@ -536,5 +536,6 @@ fn what_a_body_edit_executes_after_a_restore() {
     expected.assert_eq(&format!("{executed:#?}"));
 }
 
+mod dimensions;
 mod servers;
 mod shapes;
