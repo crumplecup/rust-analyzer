@@ -5,7 +5,13 @@
 
 use ide_db::{
     ChangeWithProcMacros, RootDatabase,
-    base_db::{SourceDatabase, salsa},
+    base_db::{
+        SourceDatabase,
+        salsa::{
+            self,
+            container::{SaveStats, SavedFile},
+        },
+    },
 };
 use test_fixture::ChangeFixture;
 
@@ -46,19 +52,37 @@ fn answers(host: &AnalysisHost, files: &[FileId]) -> String {
     out
 }
 
+/// A database saved to a file of chunks, which is removed with it.
 struct Saved {
-    salsa: Vec<u8>,
-    files: Vec<u8>,
-    crates: Vec<u8>,
+    directory: std::path::PathBuf,
+    file: SavedFile,
+}
+
+impl Drop for Saved {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.directory).ok();
+    }
 }
 
 fn save(host: &mut AnalysisHost) -> Saved {
+    save_after(host, None).0
+}
+
+/// Saves the database, given the file it was restored from if it was.
+fn save_after(host: &mut AnalysisHost, last: Option<&Saved>) -> (Saved, SaveStats) {
+    static NUMBER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let directory = std::env::temp_dir().join(format!(
+        "ra-saved-{}-{}",
+        std::process::id(),
+        NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
     let db = host.raw_database_mut();
-    Saved {
-        files: rmp_serde::to_vec(&db.files().dump()).unwrap(),
-        crates: rmp_serde::to_vec(&db.crates_map().dump()).unwrap(),
-        salsa: rmp_serde::to_vec(&<dyn salsa::Database>::as_serialize(db)).unwrap(),
-    }
+    let kept_outside = rmp_serde::to_vec(&(db.files().dump(), db.crates_map().dump())).unwrap();
+    let path = directory.join("db.saved");
+    let stats = salsa::container::save(db, &kept_outside, last.map(|it| &it.file), &path).unwrap();
+    let file = SavedFile::open(&path).unwrap();
+    (Saved { directory, file }, stats)
 }
 
 fn restore(saved: &Saved) -> AnalysisHost {
@@ -66,15 +90,10 @@ fn restore(saved: &Saved) -> AnalysisHost {
     // The types that are restored are built with the interner of the database that is attached: an
     // empty one, that nothing is asked of.
     let scratch = RootDatabase::empty();
-    hir::attach_db(&scratch, || {
-        <dyn salsa::Database>::deserialize(
-            &mut db,
-            &mut rmp_serde::Deserializer::new(saved.salsa.as_slice()),
-        )
-        .unwrap();
-    });
-    db.files().restore(rmp_serde::from_slice(&saved.files).unwrap());
-    db.crates_map().restore(rmp_serde::from_slice(&saved.crates).unwrap());
+    hir::attach_db(&scratch, || saved.file.restore(&mut db, &|_| true).unwrap());
+    let (files, crates) = rmp_serde::from_slice(&saved.file.host().unwrap()).unwrap();
+    db.files().restore(files);
+    db.crates_map().restore(crates);
     AnalysisHost::with_database(db)
 }
 
@@ -118,4 +137,36 @@ fn an_edit_after_a_restore_gives_the_answers_of_the_database_that_was_saved() {
         assert_eq!(answers(&restored, &files), live_answer, "`{with}`: restored and live differ");
         assert_eq!(answers(&cold, &files), live_answer, "`{with}`: cold and live differ");
     }
+}
+
+#[test]
+fn a_save_after_a_restore_copies_what_nothing_changed() {
+    let (mut live, files) = host();
+    let answer = answers(&live, &files);
+    let first = save(&mut live);
+
+    let mut restored = restore(&first);
+    // Asked for, as a host asks, so that what was restored is verified.
+    assert_eq!(answers(&restored, &files), answer);
+    let (second, stats) = save_after(&mut restored, Some(&first));
+    assert!(stats.chunks_reused > 0, "{stats:?}");
+    assert!(stats.bytes_reused * 2 > stats.bytes, "most of what is saved is copied: {stats:?}");
+    assert_eq!(answers(&restore(&second), &files), answer);
+}
+
+#[test]
+fn a_save_after_an_edit_is_as_good_as_a_save_of_a_database_that_never_was_restored() {
+    let (mut live, files) = host();
+    let first = save(&mut live);
+    let (find, with) = ("let x: u32 = \"text\";", "let x: u32 = 1;");
+
+    let mut restored = restore(&first);
+    edit(&mut restored, files[0], find, with);
+    let after = answers(&restored, &files);
+    let (second, stats) = save_after(&mut restored, Some(&first));
+    assert!(stats.chunks_reused > 0, "what the edit left is copied: {stats:?}");
+
+    edit(&mut live, files[0], find, with);
+    assert_eq!(answers(&live, &files), after);
+    assert_eq!(answers(&restore(&second), &files), after);
 }

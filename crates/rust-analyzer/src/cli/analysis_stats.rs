@@ -112,19 +112,23 @@ impl flags::AnalysisStats {
             Some(build_scripts_sw.elapsed())
         };
 
-        let (db, vfs, _proc_macro) = match &self.restore {
+        let (db, vfs, _proc_macro, restored_from) = match &self.restore {
             Some(saved) => {
                 let mut restore_sw = self.stop_watch();
-                let loaded = saved_database::restore(
+                let restored = saved_database::restore(
                     saved,
                     workspace.clone(),
                     &cargo_config.extra_env,
                     &load_cargo_config,
                 )?;
                 report_metric("restore time", restore_sw.elapsed().time.as_millis() as u64, "ms");
-                loaded
+                (restored.db, restored.vfs, restored.proc_macro, Some(restored.file))
             }
-            None => load_workspace(workspace.clone(), &cargo_config.extra_env, &load_cargo_config)?,
+            None => {
+                let (db, vfs, proc_macro) =
+                    load_workspace(workspace.clone(), &cargo_config.extra_env, &load_cargo_config)?;
+                (db, vfs, proc_macro, None)
+            }
         };
         eprint!("{:<20} {}", "Database loaded:", db_load_sw.elapsed());
         eprint!(" (metadata {metadata_time}");
@@ -416,9 +420,13 @@ impl flags::AnalysisStats {
 
         if let Some(path) = &self.save {
             let mut save_sw = self.stop_watch();
-            let bytes = saved_database::save(host.raw_database_mut(), &vfs, path)?;
+            let stats =
+                saved_database::save(host.raw_database_mut(), &vfs, path, restored_from.as_ref())?;
             report_metric("save time", save_sw.elapsed().time.as_millis() as u64, "ms");
-            report_metric("saved size", bytes / (1024 * 1024), "MB");
+            report_metric("saved size", stats.bytes / (1024 * 1024), "MB");
+            report_metric("saved chunks", stats.chunks, "#");
+            report_metric("saved chunks copied", stats.chunks_reused, "#");
+            report_metric("saved size copied", stats.bytes_reused / (1024 * 1024), "MB");
             if verbosity.is_verbose() {
                 saved_database::print_sizes(host.raw_database_mut());
             }

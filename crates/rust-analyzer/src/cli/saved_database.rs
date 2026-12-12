@@ -5,11 +5,7 @@
 //! The file holds what is kept outside Salsa (the files, the crates, and the paths of the VFS in
 //! the order of their ids, which a VFS seeded with them gives the same ids), and then the database.
 
-use std::{
-    fs::File,
-    io::{BufReader, BufWriter, Write as _},
-    path::Path,
-};
+use std::path::Path;
 
 use anyhow::Context as _;
 use ide_db::{
@@ -29,19 +25,34 @@ struct Header {
     crates: Vec<(UniqueCrateData, u64)>,
 }
 
-/// Writes the database, and says how many bytes it is.
-pub(crate) fn save(db: &mut RootDatabase, vfs: &Vfs, path: &Path) -> anyhow::Result<u64> {
+/// What a save did, as `salsa::container` says it.
+pub(crate) use ide_db::base_db::salsa::container::{SaveStats, SavedFile};
+
+/// Writes the database, and says what was written. `last` is the file the database was restored
+/// from, if it was: what nothing has changed since is copied from it and not encoded again.
+pub(crate) fn save(
+    db: &mut RootDatabase,
+    vfs: &Vfs,
+    path: &Path,
+    last: Option<&SavedFile>,
+) -> anyhow::Result<SaveStats> {
     let header = Header {
         paths: vfs.interned_paths().map(ToString::to_string).collect(),
         files: db.files().dump(),
         crates: db.crates_map().dump(),
     };
-    let file = File::create(path).with_context(|| format!("can't create {}", path.display()))?;
-    let mut out = BufWriter::new(file);
-    rmp_serde::encode::write(&mut out, &header)?;
-    rmp_serde::encode::write(&mut out, &<dyn salsa::Database>::as_serialize(db))?;
-    out.flush()?;
-    Ok(out.into_inner()?.metadata()?.len())
+    let header = rmp_serde::to_vec(&header)?;
+    salsa::container::save(db, &header, last, path)
+        .with_context(|| format!("can't write {}", path.display()))
+}
+
+/// What a restore gives: the database, the VFS, the proc macro server, and the file it was
+/// restored from, which a save of it later is given.
+pub(crate) struct Restored {
+    pub(crate) db: RootDatabase,
+    pub(crate) vfs: Vfs,
+    pub(crate) proc_macro: Option<ProcMacroClient>,
+    pub(crate) file: SavedFile,
 }
 
 /// Reads the database, and loads the workspace into it: what has changed since it was saved is
@@ -51,19 +62,16 @@ pub(crate) fn restore(
     ws: ProjectWorkspace,
     extra_env: &FxHashMap<String, Option<String>>,
     load_config: &LoadCargoConfig,
-) -> anyhow::Result<(RootDatabase, Vfs, Option<ProcMacroClient>)> {
-    let file = File::open(path).with_context(|| format!("can't open {}", path.display()))?;
-    let mut input = BufReader::new(file);
-    let header: Header = rmp_serde::from_read(&mut input)?;
+) -> anyhow::Result<Restored> {
+    let file = SavedFile::open(path).with_context(|| format!("can't open {}", path.display()))?;
+    let header: Header = rmp_serde::from_slice(&file.host()?)?;
 
     let mut db = RootDatabase::empty();
     // The types that are restored are built with the interner of the database that is attached: an
     // empty one, that nothing is asked of.
     let scratch = RootDatabase::empty();
-    hir::attach_db(&scratch, || {
-        <dyn salsa::Database>::deserialize(&mut db, &mut rmp_serde::Deserializer::new(input))
-    })
-    .map_err(|e| anyhow::anyhow!("can't restore the database: {e}"))?;
+    hir::attach_db(&scratch, || file.restore(&mut db, &|_| true))
+        .map_err(|e| anyhow::anyhow!("can't restore the database: {e}"))?;
     db.files().restore(header.files);
     db.crates_map().restore(header.crates);
 
@@ -73,7 +81,7 @@ pub(crate) fn restore(
     }
     let (vfs, proc_macro) =
         load_workspace_into_db_with_vfs(ws, extra_env, load_config, &mut db, vfs)?;
-    Ok((db, vfs, proc_macro))
+    Ok(Restored { db, vfs, proc_macro, file })
 }
 
 /// Says on stderr how large each ingredient of the database is as it is saved, the largest first.
