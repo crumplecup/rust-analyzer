@@ -19,6 +19,7 @@ hashbrown = { version = "0.14.*", features = [
     "inline-more",
 ], default-features = false }
 rustc-hash.workspace = true
+serde = { workspace = true, features = ["derive", "rc"] }
 triomphe.workspace = true
 rayon.workspace = true
 arrayvec.workspace = true

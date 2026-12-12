@@ -116,9 +116,32 @@ impl TaggedArcPtr {
     }
 }
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq)]
 pub struct Symbol {
     repr: TaggedArcPtr,
+}
+
+/// A symbol is hashed as the text it stands for, and not as the address it is interned at, which is
+/// different in every process: what is hashed with a name in it (the identity of a tracked struct,
+/// which a saved database keeps) means the same in the process that restores it. Equal symbols are
+/// the same text, so this agrees with `Eq`.
+impl std::hash::Hash for Symbol {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
+    }
+}
+
+impl serde::Serialize for Symbol {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Symbol {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = <std::borrow::Cow<'de, str> as serde::Deserialize>::deserialize(deserializer)?;
+        Ok(Symbol::intern(&text))
+    }
 }
 
 impl fmt::Debug for Symbol {

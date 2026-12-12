@@ -15,6 +15,7 @@ la-arena.workspace = true
 salsa = { workspace = true, optional = true }
 rustc-hash.workspace = true
 hashbrown.workspace = true
+serde = { workspace = true, features = ["derive", "rc"] }
 text-size.workspace = true
 
 # local deps

@@ -21,6 +21,18 @@ bitflags::bitflags! {
     }
 }
 
+impl serde::Serialize for MacroCallStyles {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(self.bits())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for MacroCallStyles {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        <u8 as serde::Deserialize>::deserialize(deserializer).map(Self::from_bits_retain)
+    }
+}
+
 impl From<MacroCallStyle> for MacroCallStyles {
     fn from(kind: MacroCallStyle) -> Self {
         match kind {

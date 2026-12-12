@@ -14,6 +14,7 @@ doctest = false
 
 [dependencies]
 camino.workspace = true
+serde = { workspace = true, features = ["derive", "rc"] }
 
 [features]
 serde1 = ["camino/serde1"]
