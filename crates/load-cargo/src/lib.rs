@@ -849,6 +849,9 @@ fn dylib_stamp(dylib: &AbsPath) -> String {
 }
 
 #[cfg(test)]
+mod server_restart;
+
+#[cfg(test)]
 mod tests {
     use ide_db::base_db::all_crates;
     use vfs::file_set::FileSetConfigBuilder;
