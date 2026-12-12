@@ -217,8 +217,15 @@ fn setting_the_text_a_file_already_has_executes_nothing() {
 }
 
 /// The queries whose results are saved with the database.
-const SAVED: &[&str] =
-    &["crate_local_def_map", "block_def_map", "inherent_impls_for_crate", "trait_impls_for_crate"];
+const SAVED: &[&str] = &[
+    "crate_local_def_map",
+    "block_def_map",
+    "inherent_impls_for_crate",
+    "trait_impls_for_crate",
+    // Expanding a macro: for a proc macro, a call to the server.
+    "expand_pure_macro_of",
+    "expand_proc_macro_of",
+];
 
 fn counts(executed: &[String]) -> BTreeMap<&str, usize> {
     let mut counts = BTreeMap::new();
@@ -506,7 +513,6 @@ fn what_a_body_edit_executes_after_a_restore() {
     let expected: Expect = expect![[r#"
         [
             "AstId < ast :: Macro >::decl_macro_expander_",
-            "AstId < ast :: Macro >::decl_macro_rule_styles_",
             "AttrFlags::query_",
             "EditionedFileId::parse_",
             "HirFileId::ast_id_map_",
@@ -519,7 +525,6 @@ fn what_a_body_edit_executes_after_a_restore() {
             "TraitSignature::with_source_map_",
             "crate_extern_prelude",
             "crate_lang_items",
-            "expand_pure_macro_of",
             "file_item_tree_query",
             "impl_self_ty_with_diagnostics",
             "impl_trait_with_diagnostics",

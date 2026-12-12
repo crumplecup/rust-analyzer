@@ -17,7 +17,7 @@
 use base_db::{FileId, SourceDatabase};
 use test_fixture::ChangeFixture;
 
-use super::{SAVED, ask, ask_saved, counts};
+use super::{SAVED, ask, ask_saved, count, counts};
 use crate::test_db::TestDB;
 
 pub(super) enum How {
@@ -247,6 +247,7 @@ shapes! {
     derive_and_bang_proc_macros: DERIVE_AND_BANG_PROC_MACROS;
     impls_in_unnamed_consts: UNNAMED_CONSTS;
     cfg_that_selects_impls: CFG;
+    derives_that_put_impls_in_unnamed_consts: DERIVES_IN_CONSTS;
     every_kind_of_item: EVERY_KIND_OF_ITEM;
 }
 
@@ -519,7 +520,7 @@ pub trait Thing {}
 const DERIVE_AND_BANG_PROC_MACROS: Shape = Shape {
     name: "derive and bang proc macros",
     fixture: r##"
-//- proc_macros: DeriveIdentity, mirror, shorten
+//- proc_macros: derive_identity, mirror, shorten
 //- /main.rs crate:main deps:dep
 use dep::Thing;
 #[derive(proc_macros::DeriveIdentity)]
@@ -672,3 +673,105 @@ pub trait Thing {}
         ),
     ],
 };
+
+/// What libraries do: derives whose impls are in an unnamed const, on many types in one file and
+/// in another, next to functions that are edited, and an unnamed const in a function body.
+const DERIVES_IN_CONSTS: Shape = Shape {
+    name: "derives that put impls in unnamed consts",
+    fixture: r##"
+//- proc_macros: derive_in_const
+//- minicore: derive
+//- /main.rs crate:main deps:dep
+mod types;
+use proc_macros::DeriveInConst;
+#[derive(DeriveInConst)]
+pub struct First { pub a: u32 }
+#[derive(DeriveInConst)]
+pub enum Second { A, B(u32) }
+#[derive(DeriveInConst)]
+pub struct Third;
+pub fn unrelated() -> u32 { 1 }
+pub fn with_const() {
+    const _: () = {
+        impl First { pub fn from_fn(&self) {} }
+    };
+}
+//- /types.rs
+use proc_macros::DeriveInConst;
+#[derive(DeriveInConst)]
+pub struct Fourth;
+pub fn elsewhere() -> u32 { 2 }
+//- /dep.rs crate:dep
+pub trait Thing {}
+"##,
+    exercises: &[
+        "inherent impls of 3:0:First: 1",
+        "Thing for 3:0:Second",
+        "Thing for 3:0:Third",
+        "Thing for 3:1:Fourth",
+    ],
+    edits: &[
+        prepend("a comment in the file with the derives", 0, "// a comment\n"),
+        replace(
+            "a body in that file, away from the derives",
+            0,
+            "pub fn unrelated() -> u32 { 1 }",
+            "pub fn unrelated() -> u32 { 1 + 1 }",
+        ),
+        replace("a body in another file", 1, "{ 2 }", "{ 2 + 2 }"),
+        replace("a field of a derived type", 0, "pub a: u32", "pub a: u64"),
+        replace("a variant of a derived enum", 0, "B(u32)", "B(u32), C"),
+        replace(
+            "a derive goes",
+            0,
+            "#[derive(DeriveInConst)]\npub struct Third;",
+            "pub struct Third;",
+        ),
+        replace("a derived type is renamed", 0, "pub struct Third;", "pub struct Third2;"),
+        append("a derived type is added", 0, "\n#[derive(DeriveInConst)]\npub struct Fifth;\n"),
+        replace(
+            "the const in the body",
+            0,
+            "impl First { pub fn from_fn(&self) {} }",
+            "impl First { pub fn from_fn(&self) { let _ = 0; } }",
+        ),
+        append("a dependency's trait", 2, "\npub trait Another {}\n"),
+    ],
+};
+
+/// A library's derives are calls to a proc macro server, and an edit that does not change the input
+/// of a derive must not make that call again: after a restore, the derives that an edit expands
+/// again are the ones whose input it changed, and no others.
+#[test]
+fn an_edit_expands_again_only_the_derives_whose_input_it_changed() {
+    let shape = &DERIVES_IN_CONSTS;
+    // The edit, and how many derives (of the four) it changes the input of.
+    let expected: &[(&str, usize)] = &[
+        ("a comment in the file with the derives", 0),
+        ("a body in that file, away from the derives", 0),
+        ("a body in another file", 0),
+        ("the const in the body", 0),
+        ("a dependency's trait", 0),
+        ("a field of a derived type", 1),
+        ("a variant of a derived enum", 1),
+        ("a derived type is added", 1),
+    ];
+    for &(label, changed) in expected {
+        let edit = shape.edits.iter().find(|edit| edit.label == label).expect(label);
+        let (mut live, files) = build(shape);
+        let (_, first) = ask(&live);
+        assert_eq!(
+            count(&first, "expand_proc_macro_of"),
+            4,
+            "{label}: the first question has four derives to expand: {first:#?}"
+        );
+        let mut restored = restored_from(&mut live, shape);
+        apply_edit(&mut restored, &files, edit, shape);
+        let (_, executed) = ask(&restored);
+        assert_eq!(
+            count(&executed, "expand_proc_macro_of"),
+            changed,
+            "{label}: the derives expanded again after a restore: {executed:#?}"
+        );
+    }
+}
