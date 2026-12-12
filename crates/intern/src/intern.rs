@@ -370,3 +370,17 @@ macro_rules! _impl_internable {
     )+ };
 }
 pub use crate::_impl_internable as impl_internable;
+
+/// An interned value is saved as the value. Loading it interns it again, so that equal values
+/// loaded from different places are one allocation, as they were before they were saved.
+impl<T: Internable + serde::Serialize> serde::Serialize for Interned<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(serializer)
+    }
+}
+
+impl<'de, T: Internable + serde::Deserialize<'de>> serde::Deserialize<'de> for Interned<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        T::deserialize(deserializer).map(Interned::new)
+    }
+}
