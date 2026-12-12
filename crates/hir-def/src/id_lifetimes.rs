@@ -20,11 +20,11 @@ use test_fixture::WithFixture;
 use crate::{BlockIdLt, LoweringMode, ModuleId, ModuleIdLt, test_db::TestDB};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, salsa::SalsaValue)]
-struct Made<'db> {
-    root: ModuleIdLt<'db>,
-    block: BlockIdLt<'db>,
-    in_block: ModuleIdLt<'db>,
-    child: ModuleIdLt<'db>,
+pub(crate) struct Made<'db> {
+    pub(crate) root: ModuleIdLt<'db>,
+    pub(crate) block: BlockIdLt<'db>,
+    pub(crate) in_block: ModuleIdLt<'db>,
+    pub(crate) child: ModuleIdLt<'db>,
 }
 
 /// An id of a block expression with nothing behind it: nothing here reads the file.
@@ -35,7 +35,7 @@ fn block_ast_id() -> FileAstId<ast::BlockExpr> {
 }
 
 #[salsa::tracked]
-fn made<'db>(db: &'db dyn SourceDatabase, krate: Crate) -> Made<'db> {
+pub(crate) fn made<'db>(db: &'db dyn SourceDatabase, krate: Crate) -> Made<'db> {
     let token = LoweringMode::Analysis.allow_tracked_structs().unwrap();
     let data = krate.data(db);
     let file = HirFileId::from(EditionedFileId::new(db, data.root_file_id, data.edition));
