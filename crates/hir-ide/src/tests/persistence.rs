@@ -383,9 +383,10 @@ fn a_body_edit_after_a_restore_runs_no_saved_aggregate() {
         assert_eq!(count(&live_executed, query), 0, "the live database re-executed {query}");
         assert_eq!(count(&restored_executed, query), 0, "the restored one re-executed {query}");
     }
-    // `main` has one impl of each kind; `other`, which has an inherent impl, was not edited.
-    assert_eq!(count(&restored_executed, "inherent_impl_key"), 1, "{restored_executed:#?}");
-    assert_eq!(count(&restored_executed, "trait_impl_key"), 1, "{restored_executed:#?}");
+    // The key of an impl reads the signatures of what it names, which are saved as their
+    // fingerprints: an edit that leaves them as they were leaves the keys alone.
+    assert_eq!(count(&restored_executed, "inherent_impl_key"), 0, "{restored_executed:#?}");
+    assert_eq!(count(&restored_executed, "trait_impl_key"), 0, "{restored_executed:#?}");
 }
 
 /// A comment at the top of a file moves everything in it, which a body edit does not.
@@ -516,22 +517,15 @@ fn what_a_body_edit_executes_after_a_restore() {
             "AttrFlags::query_",
             "EditionedFileId::parse_",
             "HirFileId::ast_id_map_",
-            "ImplSignature::of_",
+            "ImplSignature::signature_",
             "ImplSignature::with_source_map_",
             "MacroCallId::macro_arg_",
-            "StructSignature::of_",
+            "StructSignature::signature_",
             "StructSignature::with_source_map_",
-            "TraitSignature::of_",
-            "TraitSignature::with_source_map_",
-            "crate_extern_prelude",
-            "crate_lang_items",
             "file_item_tree_query",
-            "impl_self_ty_with_diagnostics",
-            "impl_trait_with_diagnostics",
-            "inherent_impl_key",
-            "lang_items",
+            "impl_signature_fingerprint",
             "real_span_map",
-            "trait_impl_key",
+            "struct_signature_fingerprint",
         ]"#]];
     expected.assert_eq(&format!("{executed:#?}"));
 }

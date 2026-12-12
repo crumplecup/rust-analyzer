@@ -31,7 +31,7 @@ impl TestDB {
     /// them already there.
     fn bare() -> Self {
         let events = <Arc<Mutex<Option<Vec<salsa::Event>>>>>::default();
-        Self {
+        let this = Self {
             storage: salsa::Storage::new(Some(Box::new({
                 let events = events.clone();
                 move |event| {
@@ -45,7 +45,9 @@ impl TestDB {
             files: Default::default(),
             crates_map: Default::default(),
             nonce: Nonce::new(),
-        }
+        };
+        assert!(hir_def::register_cutoffs(&this), "a cutoff names a query that is not there");
+        this
     }
 }
 

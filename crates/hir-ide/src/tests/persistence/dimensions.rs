@@ -6,9 +6,9 @@
 //! and given the same edit as a live one; the restored one must execute no query more often than
 //! the live one, at every size.
 //!
-//! What does not hold is marked with the reason. The mark is a promise to look at it: a dimension
-//! that is marked and holds is a failure, and so is one that is marked and does not grow with the
-//! size, since then it is a floor and not a gap.
+//! What is allowed to cost more is said, with the reason, as a [`Bound`]. A bound that is never
+//! reached is a failure, so that it is looked at and removed; and so is the bound of a gap that
+//! does not grow with the size, since then it is a floor.
 
 use std::collections::BTreeMap;
 
@@ -25,7 +25,21 @@ struct Dimension {
     with: &'static str,
     /// Ask also for the definition maps of blocks, which finds the bodies.
     blocks: bool,
-    gap: Option<&'static str>,
+    bound: Bound,
+}
+
+/// What the restored database may execute that the live one does not.
+enum Bound {
+    /// Nothing.
+    Parity,
+    /// The same however large the workspace is, because it is what an edited item costs: a live
+    /// database has the signature of an item that was edited, and sees that it is as it was
+    /// without making it again; a restored one makes it once, with its fingerprint, to see so.
+    Constant(&'static str),
+    /// Up to this many for each unit of size, all of them in the edited file.
+    Linear(usize, &'static str),
+    /// Not met yet: it grows with the size, and this is what makes it.
+    Gap(&'static str),
 }
 
 const SIZES: &[usize] = &[2, 8, 32];
@@ -64,6 +78,9 @@ fn extra(dimension: &Dimension, size: usize) -> (BTreeMap<String, usize>, usize)
     (more, total)
 }
 
+// What each dimension costs is printed, for whoever runs this with `--nocapture` to see how far a
+// change moved it; nothing is printed otherwise.
+#[allow(clippy::print_stderr)]
 fn check(dimension: &Dimension) {
     let measured: Vec<_> = SIZES.iter().map(|&size| (size, extra(dimension, size))).collect();
     let summary = || {
@@ -73,8 +90,16 @@ fn check(dimension: &Dimension) {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    match dimension.gap {
-        None => {
+    let (last_size, (last_more, _)) = &measured[measured.len() - 1];
+    eprintln!("DIMENSION {}: {}", dimension.name, summary());
+    for (query, n) in last_more {
+        eprintln!("DIMENSION   {} at size {last_size}: {query} {n}", dimension.name);
+    }
+    let at = |size: usize| {
+        measured.iter().find(|(it, _)| *it == size).map(|(_, (_, total))| *total).unwrap()
+    };
+    match &dimension.bound {
+        Bound::Parity => {
             for (size, (more, _)) in &measured {
                 assert!(
                     more.is_empty(),
@@ -83,16 +108,47 @@ fn check(dimension: &Dimension) {
                 );
             }
         }
-        Some(why) => {
-            let (first, last) = (&measured[0].1.1, &measured[measured.len() - 1].1.1);
+        Bound::Constant(why) => {
+            let first = at(SIZES[0]);
+            for &size in SIZES {
+                assert!(
+                    at(size) <= first,
+                    "{}: it grows with the size, and is not constant ({why}): {}",
+                    dimension.name,
+                    summary()
+                );
+            }
             assert!(
-                *last > 0,
-                "{}: this was a known gap ({why}) and no longer is: remove the mark",
+                first > 0,
+                "{}: this was a constant ({why}) and no longer is: make it parity",
+                dimension.name
+            );
+        }
+        Bound::Linear(per, why) => {
+            for &size in SIZES {
+                assert!(
+                    at(size) <= per * size,
+                    "{}: at size {size} it is more than {per} for each ({why}): {}",
+                    dimension.name,
+                    summary()
+                );
+            }
+            assert!(
+                at(SIZES[SIZES.len() - 1]) > 0,
+                "{}: this was linear ({why}) and no longer is: make it parity",
+                dimension.name
+            );
+        }
+        Bound::Gap(why) => {
+            let (first, last) = (at(SIZES[0]), at(SIZES[SIZES.len() - 1]));
+            assert!(
+                last > 0,
+                "{}: this was a known gap ({why}) and no longer is: make it parity",
                 dimension.name
             );
             assert!(
                 last > first,
-                "{}: the extra work does not grow with the size ({}): it is a floor, not what the mark says ({why})",
+                "{}: the extra work does not grow with the size ({}): it is a floor, not a gap ({why})",
                 dimension.name,
                 summary()
             );
@@ -134,7 +190,7 @@ const SIBLING_MODULES: Dimension = Dimension {
     find: "{ 1 }",
     with: "{ 2 }",
     blocks: false,
-    gap: None,
+    bound: Bound::Parity,
 };
 
 const UNRELATED_CRATES: Dimension = Dimension {
@@ -148,7 +204,7 @@ const UNRELATED_CRATES: Dimension = Dimension {
     find: "{ 1 }",
     with: "{ 2 }",
     blocks: false,
-    gap: None,
+    bound: Bound::Parity,
 };
 
 const ITEMS_IN_THE_EDITED_FILE: Dimension = Dimension {
@@ -166,8 +222,9 @@ const ITEMS_IN_THE_EDITED_FILE: Dimension = Dimension {
     find: "{ 1 }",
     with: "{ 2 }",
     blocks: false,
-    gap: Some(
-        "the signatures of the items of a file are not saved, so each is made again to see that it is the same",
+    bound: Bound::Linear(
+        8,
+        "the signature of each item of the edited file is made again, and its fingerprint, to see that it is as it was",
     ),
 };
 
@@ -188,8 +245,8 @@ const DEPENDENTS_OF_THE_EDITED_FILE: Dimension = Dimension {
     find: "{ 1 }",
     with: "{ 2 }",
     blocks: false,
-    gap: Some(
-        "what a dependent read of this file is known only as the file's text, so any edit to it makes the dependent be made again",
+    bound: Bound::Constant(
+        "the signature of the one trait of the edited file, and its fingerprint",
     ),
 };
 
@@ -210,7 +267,7 @@ const DEPENDENTS_OF_ANOTHER_FILE: Dimension = Dimension {
     find: "{ 1 }",
     with: "{ 2 }",
     blocks: false,
-    gap: None,
+    bound: Bound::Parity,
 };
 
 const A_CHAIN_OF_CRATES: Dimension = Dimension {
@@ -230,7 +287,9 @@ const A_CHAIN_OF_CRATES: Dimension = Dimension {
     find: "{ 1 }",
     with: "{ 2 }",
     blocks: false,
-    gap: Some("as for dependents: each crate down the chain read this file"),
+    bound: Bound::Constant(
+        "the signature of the one trait of the edited file, and its fingerprint",
+    ),
 };
 
 const MACRO_CALLS_IN_THE_EDITED_FILE: Dimension = Dimension {
@@ -244,7 +303,7 @@ const MACRO_CALLS_IN_THE_EDITED_FILE: Dimension = Dimension {
     find: "{ 1 }",
     with: "{ 2 }",
     blocks: false,
-    gap: None,
+    bound: Bound::Parity,
 };
 
 const IMPLS_IN_BODIES: Dimension = Dimension {
@@ -258,7 +317,53 @@ const IMPLS_IN_BODIES: Dimension = Dimension {
     find: "{ 1 }",
     with: "{ 2 }",
     blocks: true,
-    gap: Some(
+    bound: Bound::Gap(
         "the definition map of a block is found through the body of its function, and bodies are not saved",
     ),
 };
+
+/// The other half of a cutoff: an edit that does change a signature is seen by what read it. A
+/// fingerprint that said "the same" for a signature that is not would leave every dependent with
+/// what it made from the old one.
+#[test]
+fn an_edit_that_changes_a_signature_is_seen_by_the_crates_that_read_it() {
+    let n = 8;
+    let fixture = (DEPENDENTS_OF_THE_EDITED_FILE.fixture)(n);
+    for (find, with) in [
+        ("pub trait T0 {}", "pub trait T0<X> {}"),
+        ("pub trait T0 {}", "pub unsafe trait T0 {}"),
+        ("pub trait T0 {}", "pub trait T0 { fn f(&self); }"),
+        ("pub struct S0;", "pub struct S0<X>(X);"),
+    ] {
+        let mut live = TestDB::with_files(&fixture);
+        ask_saved(&live);
+        let mut restored = TestDB::restore(&live.save());
+        let text = text_of(&live, FIXTURE_FIRST_FILE);
+        assert!(text.contains(find), "`{find}` is not in the first file");
+        let text = text.replacen(find, with, 1);
+        edit(&mut live, FIXTURE_FIRST_FILE, &text);
+        edit(&mut restored, FIXTURE_FIRST_FILE, &text);
+
+        let (live_answer, live_executed) = ask_saved(&live);
+        let (restored_answer, restored_executed) = ask_saved(&restored);
+        assert_eq!(restored_answer, live_answer, "`{with}`: answers differ");
+        let (live_counts, restored_counts) = (counts(&live_executed), counts(&restored_executed));
+        let signature = |counts: &BTreeMap<&str, usize>| {
+            counts
+                .iter()
+                .filter(|(query, _)| query.ends_with("signature_") || query.ends_with("_key"))
+                .map(|(query, n)| (query.to_string(), *n))
+                .collect::<BTreeMap<_, _>>()
+        };
+        // Whatever the live database made again because the signature changed, the restored one
+        // made again too.
+        for (query, live_n) in signature(&live_counts) {
+            let restored_n = restored_counts.get(query.as_str()).copied().unwrap_or(0);
+            assert!(
+                restored_n >= live_n,
+                "`{with}`: the live database executed {query} {live_n} times and the restored one {restored_n}: \
+                 something that read the signature was left as it was"
+            );
+        }
+    }
+}
