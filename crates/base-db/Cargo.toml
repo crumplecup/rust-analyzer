@@ -17,6 +17,7 @@ la-arena.workspace = true
 dashmap.workspace = true
 salsa.workspace = true
 rustc-hash.workspace = true
+serde = { workspace = true, features = ["derive", "rc"] }
 triomphe.workspace = true
 semver.workspace = true
 tracing.workspace = true

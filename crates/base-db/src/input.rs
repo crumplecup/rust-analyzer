@@ -23,14 +23,14 @@ use triomphe::Arc;
 use vfs::{AbsPathBuf, AnchoredPath, FileId, VfsPath, file_set::FileSet};
 
 use crate::{
-    CrateWorkspaceData, EditionedFileId, FxIndexSet, SourceDatabase, all_crates,
+    CrateWorkspaceData, EditionedFileId, FxIndexSet, SourceDatabase, all_crates, graph_crates,
     set_all_crates_with_durability,
 };
 
 pub type ProcMacroPaths =
     FxHashMap<CrateBuilderId, Result<(String, AbsPathBuf), ProcMacroLoadingError>>;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ProcMacroLoadingError {
     Disabled,
     FailedToBuild,
@@ -79,8 +79,16 @@ impl fmt::Display for ProcMacroLoadingError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct SourceRootId(pub u32);
+
+/// Source roots from this id up hold files a tool made up, such as copies of a workspace's
+/// sources analysed under another cfg; the loader never hands out ids this high. A crate
+/// rooted in one of them belongs to the tool, not to the graph the loader builds, and is
+/// registered apart from the graph's crates (see `tool_crates`).
+pub const TOOL_SOURCE_ROOTS: u32 = 0x4000_0000;
 
 /// Files are grouped into source roots. A source root is a directory on the
 /// file systems which is watched for changes. Typically it corresponds to a
@@ -89,7 +97,7 @@ pub struct SourceRootId(pub u32);
 /// source root, and the analyzer does not know the root path of the source root at
 /// all. So, a file from one source root can't refer to a file in another source
 /// root by path.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SourceRoot {
     /// Sysroot or crates.io library.
     ///
@@ -157,7 +165,7 @@ impl fmt::Debug for CrateGraphBuilder {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CrateName(Symbol);
 
 impl CrateName {
@@ -192,7 +200,7 @@ impl ops::Deref for CrateName {
 }
 
 /// Origin of the crates.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum CrateOrigin {
     /// Crates that are from the rustc workspace.
     Rustc { name: Symbol },
@@ -218,7 +226,7 @@ impl CrateOrigin {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum LangCrateOrigin {
     Alloc,
     Core,
@@ -256,7 +264,7 @@ impl fmt::Display for LangCrateOrigin {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CrateDisplayName {
     /// The name we use to display various paths (with `_`).
     crate_name: CrateName,
@@ -301,7 +309,7 @@ impl CrateDisplayName {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TargetKind {
     Bin,
     /// Any kind of Cargo lib crate-type (dylib, rlib, proc-macro, ...).
@@ -385,13 +393,13 @@ impl FromStr for ReleaseChannel {
 /// So we store only the root file - unless we find that this crate has the same root file as
 /// another crate, in which case we store all data for one of them (if one is a dependency of
 /// the other, we store for it, because it has more dependencies to be invalidated).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct UniqueCrateData {
     root_file_id: FileId,
     disambiguator: Option<Box<(BuiltCrateData, HashableCfgOptions)>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CrateData<Id> {
     pub root_file_id: FileId,
     pub edition: Edition,
@@ -416,7 +424,7 @@ pub type CrateDataBuilder = CrateData<CrateBuilderId>;
 pub type BuiltCrateData = CrateData<Crate>;
 
 /// Crate data unrelated to analysis.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExtraCrateData {
     pub version: Option<String>,
     /// A name used in the package's project declaration: for Cargo projects,
@@ -430,7 +438,7 @@ pub struct ExtraCrateData {
     pub potential_cfg_options: Option<CfgOptions>,
 }
 
-#[derive(Default, Clone, PartialEq, Eq)]
+#[derive(Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Env {
     entries: FxHashMap<String, String>,
 }
@@ -454,7 +462,7 @@ impl fmt::Debug for Env {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Dependency<Id> {
     pub crate_id: Id,
     pub name: CrateName,
@@ -494,7 +502,7 @@ impl BuiltDependency {
 
 pub type CratesIdMap = FxHashMap<CrateBuilderId, Crate>;
 
-#[salsa::input]
+#[salsa::input(persist)]
 #[derive(Debug, PartialOrd, Ord)]
 pub struct Crate {
     #[returns(ref)]
@@ -572,6 +580,22 @@ impl Crate {
 #[derive(Debug, Default)]
 pub struct CratesMap(DashMap<UniqueCrateData, Crate, BuildHasherDefault<FxHasher>>);
 
+impl CratesMap {
+    /// The crates by their unique data, as input ids.
+    pub fn dump(&self) -> Vec<(UniqueCrateData, u64)> {
+        use salsa::plumbing::AsId;
+        self.0.iter().map(|e| (e.key().clone(), e.value().as_id().as_bits())).collect()
+    }
+
+    /// Take back the crates a restored database already holds.
+    pub fn restore(&self, entries: Vec<(UniqueCrateData, u64)>) {
+        use salsa::plumbing::FromId;
+        for (key, bits) in entries {
+            self.0.insert(key, Crate::from_id(salsa::Id::from_bits(bits)));
+        }
+    }
+}
+
 impl CrateGraphBuilder {
     pub fn add_crate_root(
         &mut self,
@@ -637,7 +661,7 @@ impl CrateGraphBuilder {
     }
 
     pub fn set_in_db(self, db: &mut dyn SourceDatabase) -> CratesIdMap {
-        let old_all_crates = all_crates(db);
+        let old_all_crates = graph_crates(db);
 
         // For some reason in some repositories we have duplicate crates, so we use a set and not `Vec`.
         // We use an `IndexSet` because the list needs to be topologically sorted.

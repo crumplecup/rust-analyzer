@@ -30,7 +30,8 @@ pub use crate::{
         BuiltCrateData, BuiltDependency, Crate, CrateBuilder, CrateBuilderId, CrateDataBuilder,
         CrateDisplayName, CrateGraphBuilder, CrateName, CrateOrigin, CratesIdMap, CratesMap,
         DependencyBuilder, Env, ExtraCrateData, LangCrateOrigin, ProcMacroLoadingError,
-        ProcMacroPaths, ReleaseChannel, SourceRoot, SourceRootId, TargetKind, UniqueCrateData,
+        ProcMacroPaths, ReleaseChannel, SourceRoot, SourceRootId, TOOL_SOURCE_ROOTS, TargetKind,
+        UniqueCrateData,
     },
 };
 use dashmap::{DashMap, mapref::entry::Entry};
@@ -47,7 +48,7 @@ pub type FxIndexMap<K, V> =
 #[macro_export]
 macro_rules! impl_intern_key {
     ($id:ident, $loc:ident) => {
-        #[salsa::interned(unsafe(no_lifetime), revisions = usize::MAX)]
+        #[salsa::interned(unsafe(no_lifetime), revisions = usize::MAX, persist)]
         #[derive(PartialOrd, Ord)]
         pub struct $id {
             #[returns(ref)]
@@ -65,6 +66,9 @@ macro_rules! impl_intern_key {
     };
 }
 
+mod file_contents;
+pub use file_contents::FileContents;
+
 pub const DEFAULT_FILE_TEXT_LRU_CAP: u16 = 16;
 pub const DEFAULT_PARSE_LRU_CAP: u16 = 128;
 pub const DEFAULT_BORROWCK_LRU_CAP: u16 = 2024;
@@ -76,7 +80,65 @@ pub struct Files {
     file_source_roots: Arc<DashMap<vfs::FileId, FileSourceRootInput, BuildHasherDefault<FxHasher>>>,
 }
 
+/// The handles `Files` keeps outside Salsa, as the ids of the inputs they name. Saved
+/// beside the database so that a restored database can find its inputs again.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct FilesDump {
+    files: Vec<(vfs::FileId, u64)>,
+    source_roots: Vec<(SourceRootId, u64)>,
+    file_source_roots: Vec<(vfs::FileId, u64)>,
+}
+
+impl FilesDump {
+    /// Each file with the number of its text input.
+    pub fn texts(&self) -> impl Iterator<Item = (vfs::FileId, u64)> + '_ {
+        self.files.iter().copied()
+    }
+}
+
 impl Files {
+    /// The handles, as input ids.
+    pub fn dump(&self) -> FilesDump {
+        use salsa::plumbing::AsId;
+        FilesDump {
+            files: self.files.iter().map(|e| (*e.key(), e.value().as_id().as_bits())).collect(),
+            source_roots: self
+                .source_roots
+                .iter()
+                .map(|e| (*e.key(), e.value().as_id().as_bits()))
+                .collect(),
+            file_source_roots: self
+                .file_source_roots
+                .iter()
+                .map(|e| (*e.key(), e.value().as_id().as_bits()))
+                .collect(),
+        }
+    }
+
+    /// Every source root the database holds, with its id and in the order of the ids, for
+    /// finding the file at a path.
+    pub fn source_root_inputs(&self) -> Vec<(SourceRootId, SourceRootInput)> {
+        let mut roots: Vec<_> =
+            self.source_roots.iter().map(|entry| (*entry.key(), *entry.value())).collect();
+        roots.sort_by_key(|(id, _)| *id);
+        roots
+    }
+
+    /// Take back the handles of inputs a restored database already holds.
+    pub fn restore(&self, dump: FilesDump) {
+        use salsa::plumbing::FromId;
+        for (key, bits) in dump.files {
+            self.files.insert(key, FileText::from_id(salsa::Id::from_bits(bits)));
+        }
+        for (key, bits) in dump.source_roots {
+            self.source_roots.insert(key, SourceRootInput::from_id(salsa::Id::from_bits(bits)));
+        }
+        for (key, bits) in dump.file_source_roots {
+            self.file_source_roots
+                .insert(key, FileSourceRootInput::from_id(salsa::Id::from_bits(bits)));
+        }
+    }
+
     pub fn file_text(&self, file_id: vfs::FileId) -> FileText {
         match self.files.get(&file_id) {
             Some(text) => *text,
@@ -89,10 +151,36 @@ impl Files {
     pub fn set_file_text(&self, db: &mut dyn SourceDatabase, file_id: vfs::FileId, text: &str) {
         match self.files.entry(file_id) {
             Entry::Occupied(mut occupied) => {
-                occupied.get_mut().set_text(db).to(Arc::from(text));
+                // Salsa does not compare a new input with the old one; an unchanged
+                // text must not invalidate what read it.
+                if *occupied.get().text(db) != *text {
+                    occupied.get_mut().set_contents(db).to(FileContents::resident(Arc::from(text)));
+                }
             }
             Entry::Vacant(vacant) => {
-                let text = FileText::new(db, Arc::from(text), file_id);
+                let text = FileText::new(db, FileContents::resident(Arc::from(text)), file_id);
+                vacant.insert(text);
+            }
+        };
+    }
+
+    /// Give the file the text `text` itself, not a copy of it: files that have the same text (a
+    /// cfg context's copies of a file) then hold one allocation between them. An unchanged text
+    /// is left as it is, so that what read it is not invalidated.
+    pub fn set_file_text_arc(
+        &self,
+        db: &mut dyn SourceDatabase,
+        file_id: vfs::FileId,
+        text: Arc<str>,
+    ) {
+        match self.files.entry(file_id) {
+            Entry::Occupied(mut occupied) => {
+                if *occupied.get().text(db) != *text {
+                    occupied.get_mut().set_contents(db).to(FileContents::resident(text));
+                }
+            }
+            Entry::Vacant(vacant) => {
+                let text = FileText::new(db, FileContents::resident(text), file_id);
                 vacant.insert(text);
             }
         };
@@ -107,11 +195,18 @@ impl Files {
     ) {
         match self.files.entry(file_id) {
             Entry::Occupied(mut occupied) => {
-                occupied.get_mut().set_text(db).with_durability(durability).to(Arc::from(text));
+                if *occupied.get().text(db) != *text {
+                    occupied
+                        .get_mut()
+                        .set_contents(db)
+                        .with_durability(durability)
+                        .to(FileContents::resident(Arc::from(text)));
+                }
             }
             Entry::Vacant(vacant) => {
-                let text =
-                    FileText::builder(Arc::from(text), file_id).durability(durability).new(db);
+                let text = FileText::builder(FileContents::resident(Arc::from(text)), file_id)
+                    .durability(durability)
+                    .new(db);
                 vacant.insert(text);
             }
         };
@@ -138,7 +233,13 @@ impl Files {
     ) {
         match self.source_roots.entry(source_root_id) {
             Entry::Occupied(mut occupied) => {
-                occupied.get_mut().set_source_root(db).with_durability(durability).to(source_root);
+                if *occupied.get().source_root(db) != *source_root {
+                    occupied
+                        .get_mut()
+                        .set_source_root(db)
+                        .with_durability(durability)
+                        .to(source_root);
+                }
             }
             Entry::Vacant(vacant) => {
                 let source_root =
@@ -183,11 +284,13 @@ impl Files {
     ) {
         match self.file_source_roots.entry(id) {
             Entry::Occupied(mut occupied) => {
-                occupied
-                    .get_mut()
-                    .set_source_root_id(db)
-                    .with_durability(durability)
-                    .to(source_root_id);
+                if occupied.get().source_root_id(db) != source_root_id {
+                    occupied
+                        .get_mut()
+                        .set_source_root_id(db)
+                        .with_durability(durability)
+                        .to(source_root_id);
+                }
             }
             Entry::Vacant(vacant) => {
                 let file_source_root =
@@ -200,7 +303,7 @@ impl Files {
 
 /// The set of roots for crates.io libraries.
 /// Files in libraries are assumed to never change.
-#[salsa::input(singleton, debug)]
+#[salsa::input(singleton, debug, persist)]
 pub struct LibraryRoots {
     #[returns(ref)]
     pub roots: FxHashSet<SourceRootId>,
@@ -208,29 +311,60 @@ pub struct LibraryRoots {
 
 /// The set of "local" (that is, from the current workspace) roots.
 /// Files in local roots are assumed to change frequently.
-#[salsa::input(singleton, debug)]
+#[salsa::input(singleton, debug, persist)]
 pub struct LocalRoots {
     #[returns(ref)]
     pub roots: FxHashSet<SourceRootId>,
 }
 
-#[salsa::input(debug)]
+/// Persist a file's text as a plain string: `Arc<str>` has no `Deserialize`.
+fn serialize_file_text<S: serde::Serializer>(
+    value: &(FileContents, vfs::FileId),
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&(&*value.0.get(), value.1), serializer)
+}
+
+fn deserialize_file_text<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<(FileContents, vfs::FileId), D::Error> {
+    let (text, file_id): (String, vfs::FileId) = serde::Deserialize::deserialize(deserializer)?;
+    Ok((FileContents::resident(Arc::from(text.as_str())), file_id))
+}
+
+#[salsa::input(
+    debug,
+    persist(serialize = serialize_file_text, deserialize = deserialize_file_text)
+)]
 pub struct FileText {
-    #[returns(ref)]
-    pub text: Arc<str>,
+    #[returns(clone)]
+    pub contents: FileContents,
     pub file_id: vfs::FileId,
 }
 
-#[salsa::input(debug)]
+impl FileText {
+    /// The text of the file, read from the disk if it was dropped from memory.
+    pub fn text(self, db: &dyn salsa::Database) -> Arc<str> {
+        self.contents(db).get()
+    }
+}
+
+#[salsa::input(debug, persist)]
 pub struct FileSourceRootInput {
     #[returns(copy)]
     pub source_root_id: SourceRootId,
 }
 
-#[salsa::input(debug)]
+#[salsa::input(debug, persist)]
 pub struct SourceRootInput {
     #[returns(clone)]
     pub source_root: Arc<SourceRoot>,
+    /// The crates a tool added whose root files are in this source root (see
+    /// `TOOL_SOURCE_ROOTS`); always empty for the roots the loader made. Kept here, with the
+    /// root, so that what is asked about one tool root depends on that root and on no other.
+    #[returns(clone)]
+    #[default]
+    pub crates: std::sync::Arc<[Crate]>,
 }
 
 #[salsa::db]
@@ -239,6 +373,10 @@ pub trait SourceDatabase: salsa::Database + std::fmt::Debug {
     fn file_text(&self, file_id: vfs::FileId) -> FileText;
 
     fn set_file_text(&mut self, file_id: vfs::FileId, text: &str);
+
+    /// [`Self::set_file_text`] with the allocation `text` is in, so files with the same text
+    /// share it.
+    fn set_file_text_arc(&mut self, file_id: vfs::FileId, text: Arc<str>);
 
     fn set_file_text_with_durability(
         &mut self,
@@ -307,7 +445,7 @@ impl Nonce {
 }
 
 /// Crate related data shared by the whole workspace.
-#[derive(Debug, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, PartialEq, Eq, Hash, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CrateWorkspaceData {
     pub target: Result<target::TargetData, target::TargetLoadError>,
     /// Toolchain version used to compile the crate.
@@ -331,7 +469,7 @@ pub fn toolchain_channel(db: &dyn salsa::Database, krate: Crate) -> Option<Relea
     krate.workspace_data(db).toolchain.as_ref().and_then(|v| ReleaseChannel::from_str(&v.pre).ok())
 }
 
-#[salsa::input(singleton, debug)]
+#[salsa::input(singleton, debug, persist)]
 struct AllCrates {
     #[returns(clone)]
     crates: std::sync::Arc<[Crate]>,
@@ -349,11 +487,63 @@ pub fn set_all_crates_with_durability(
         .to(crates.into_iter().collect());
 }
 
-/// Returns the crates in topological order.
+/// The source roots a tool added crates in, in the order it added them. Only [`all_crates`] reads
+/// this: a lookup of one root's crates reads that root, so adding a root writes nothing that
+/// the results already computed for another root depend on.
+#[salsa::input(singleton, debug, persist)]
+struct ToolRoots {
+    #[returns(clone)]
+    roots: std::sync::Arc<[SourceRootInput]>,
+}
+
+/// Register `crates` as the crates the tool added in source root `id` (one of the roots from
+/// `TOOL_SOURCE_ROOTS` up, which must hold the crates' root files).
+pub fn set_tool_root_crates(
+    db: &mut dyn SourceDatabase,
+    id: SourceRootId,
+    crates: std::sync::Arc<[Crate]>,
+    durability: Durability,
+) {
+    let root = db.source_root(id);
+    if root.crates(db) != crates {
+        root.set_crates(db).with_durability(durability).to(crates);
+    }
+    let known = ToolRoots::try_get(db).map(|roots| roots.roots(db));
+    if known.as_ref().is_some_and(|roots| roots.contains(&root)) {
+        return;
+    }
+    let mut roots: Vec<SourceRootInput> = known.map(|roots| roots.to_vec()).unwrap_or_default();
+    roots.push(root);
+    let roots: std::sync::Arc<[SourceRootInput]> = roots.into();
+    match ToolRoots::try_get(db) {
+        Some(existing) => {
+            existing.set_roots(db).with_durability(durability).to(roots);
+        }
+        None => {
+            let _ = ToolRoots::builder(roots).durability(durability).new(db);
+        }
+    }
+}
+
+/// The crates the tool added, in the order of the source roots it added them in.
+pub fn tool_crates(db: &dyn salsa::Database) -> std::sync::Arc<[Crate]> {
+    ToolRoots::try_get(db).map_or_else(std::sync::Arc::default, |roots| {
+        roots.roots(db).iter().flat_map(|root| root.crates(db).to_vec()).collect()
+    })
+}
+
+/// The crates of the graph the loader built, in topological order.
+pub fn graph_crates(db: &dyn salsa::Database) -> std::sync::Arc<[Crate]> {
+    AllCrates::try_get(db).map_or(std::sync::Arc::default(), |all_crates| all_crates.crates(db))
+}
+
+/// Returns the crates in topological order, then the crates a tool added.
 ///
 /// **Warning**: do not use this query in `hir-*` crates! It kills incrementality across crate metadata modifications.
 pub fn all_crates(db: &dyn salsa::Database) -> std::sync::Arc<[Crate]> {
-    AllCrates::try_get(db).map_or(std::sync::Arc::default(), |all_crates| all_crates.crates(db))
+    let graph = graph_crates(db);
+    let tool = tool_crates(db);
+    if tool.is_empty() { graph } else { graph.iter().chain(tool.iter()).copied().collect() }
 }
 
 // FIXME: VFS rewrite should allow us to get rid of this wrapper
@@ -371,8 +561,15 @@ pub fn source_root_crates(db: &dyn SourceDatabase, id: SourceRootId) -> &[Crate]
         db: &'db dyn SourceDatabase,
         id: InternedSourceRootId<'db>,
     ) -> Box<[Crate]> {
-        let crates = AllCrates::get(db).crates(db);
         let id = id.id(db);
+        // A tool's source root holds its crates itself, so what is asked about the graph's own
+        // roots depends on none of the tool's, and what is asked about one tool root depends on
+        // no other.
+        let crates = if id.0 >= crate::input::TOOL_SOURCE_ROOTS {
+            db.source_root(id).crates(db)
+        } else {
+            AllCrates::get(db).crates(db)
+        };
         crates
             .iter()
             .copied()

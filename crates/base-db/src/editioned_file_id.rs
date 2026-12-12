@@ -10,7 +10,7 @@ use vfs::FileId;
 
 use crate::SourceDatabase;
 
-#[salsa::interned(debug, constructor = from_span_file_id, unsafe(no_lifetime), revisions = usize::MAX)]
+#[salsa::interned(debug, constructor = from_span_file_id, unsafe(no_lifetime), revisions = usize::MAX, persist)]
 #[derive(PartialOrd, Ord)]
 pub struct EditionedFileId {
     #[returns(copy)]
@@ -24,7 +24,7 @@ impl EditionedFileId {
         let _p = tracing::info_span!("parse", ?self).entered();
         let (file_id, edition) = self.unpack(db);
         let text = db.file_text(file_id).text(db);
-        ast::SourceFile::parse(text, edition)
+        ast::SourceFile::parse(&text, edition)
     }
 
     // firewall query

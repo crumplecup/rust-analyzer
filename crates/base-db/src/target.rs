@@ -4,7 +4,7 @@ use std::fmt;
 
 use triomphe::Arc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Arch {
     // Only what we need is present here.
     Wasm32,
@@ -12,14 +12,21 @@ pub enum Arch {
     Other,
 }
 
-#[derive(Debug, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, PartialEq, Eq, Hash, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TargetData {
     pub data_layout: Box<str>,
     pub arch: Arch,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(from = "String", into = "String")]
 pub struct TargetLoadError(Arc<str>);
+
+impl From<TargetLoadError> for String {
+    fn from(error: TargetLoadError) -> Self {
+        error.0.to_string()
+    }
+}
 
 impl fmt::Debug for TargetLoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
