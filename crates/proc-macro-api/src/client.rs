@@ -144,6 +144,12 @@ impl ProcMacroClient {
 }
 
 impl ProcMacro {
+    /// Whether both are handles to the same running server. A server that is started again is not
+    /// the same, though the dylib and the macro are: what the one that died handed out is no good.
+    pub fn same_server(&self, other: &Self) -> bool {
+        self.pool.same_workers(&other.pool)
+    }
+
     /// Returns the name of the procedural macro.
     pub fn name(&self) -> &str {
         &self.name

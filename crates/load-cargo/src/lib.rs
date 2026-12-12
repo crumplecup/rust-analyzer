@@ -781,8 +781,14 @@ impl ProcMacroExpander for Expander {
         }
     }
 
+    /// The same macro of the same dylib, and the same server: a server that is started again made
+    /// handles that the one that died did not, and one that is used after it died is no use.
     fn eq_dyn(&self, other: &dyn ProcMacroExpander) -> bool {
-        other.identity() == Some(self.identity.as_str())
+        let other_any: &dyn std::any::Any = other;
+        match other_any.downcast_ref::<Self>() {
+            Some(other) => self.identity == other.identity && self.inner.same_server(&other.inner),
+            None => other.identity() == Some(self.identity.as_str()),
+        }
     }
 
     fn identity(&self) -> Option<&str> {
