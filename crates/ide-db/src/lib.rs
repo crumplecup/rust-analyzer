@@ -201,12 +201,15 @@ impl RootDatabase {
     /// the tables saved with it. [`Self::new`] allocates singleton inputs, which a
     /// restore must not find already there.
     pub fn empty() -> RootDatabase {
-        RootDatabase {
+        let db = RootDatabase {
             storage: ManuallyDrop::new(salsa::Storage::default()),
             files: Default::default(),
             crates_map: Default::default(),
             nonce: Nonce::new(),
-        }
+        };
+        // A restored database keeps what was saved, and not this choice of the host.
+        assert!(hir::db::register_cutoffs(&db), "a cutoff names a query that is not there");
+        db
     }
 
     /// The handles to file inputs, which live outside Salsa.
@@ -232,6 +235,7 @@ impl RootDatabase {
             .durability(Durability::MEDIUM)
             .new(&db);
         hir::db::set_expand_proc_attr_macros(&mut db, false);
+        assert!(hir::db::register_cutoffs(&db), "a cutoff names a query that is not there");
         db.update_base_query_lru_capacities(lru_capacity);
         db
     }
