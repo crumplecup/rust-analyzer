@@ -419,6 +419,9 @@ impl flags::AnalysisStats {
             let bytes = saved_database::save(host.raw_database_mut(), &vfs, path)?;
             report_metric("save time", save_sw.elapsed().time.as_millis() as u64, "ms");
             report_metric("saved size", bytes / (1024 * 1024), "MB");
+            if verbosity.is_verbose() {
+                saved_database::print_sizes(host.raw_database_mut());
+            }
         }
 
         if verbosity.is_verbose() {

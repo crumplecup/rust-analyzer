@@ -70,3 +70,23 @@ pub(crate) fn restore(
         load_workspace_into_db_with_vfs(ws, extra_env, load_config, &mut db, vfs)?;
     Ok((db, vfs, proc_macro))
 }
+
+/// Says on stderr how large each ingredient of the database is as it is saved, the largest first.
+/// It encodes the whole database once more, so it is for finding out where the size of a saved
+/// database is.
+#[allow(clippy::print_stderr, reason = "this is what the command prints")]
+pub(crate) fn print_sizes(db: &mut RootDatabase) {
+    let mut sizes = <dyn salsa::Database>::ingredient_sizes(db, &|saved| {
+        rmp_serde::to_vec(saved).map_or(0, |bytes| bytes.len())
+    });
+    let total: usize = sizes.iter().map(|(_, size)| size).sum();
+    sizes.sort_by_key(|&(_, size)| std::cmp::Reverse(size));
+    eprintln!("Saved size by ingredient ({} MB in all):", total / (1024 * 1024));
+    for (name, size) in sizes.iter().take(30) {
+        eprintln!(
+            "  {:>7.1} MB  {:>5.1}%  {name}",
+            *size as f64 / 1048576.0,
+            *size as f64 * 100.0 / total as f64
+        );
+    }
+}
