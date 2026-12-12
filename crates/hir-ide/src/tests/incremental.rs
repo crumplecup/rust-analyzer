@@ -245,7 +245,7 @@ $0",
             let _crate_def_map = module.def_map(&db);
             TraitImpls::for_crate(&db, module.krate(&db));
         },
-        &[("TraitImpls < 'db >::for_crate_", 1)],
+        &[("trait_impls_for_crate", 1)],
         expect_test::expect![[r#"
             [
                 "source_root_crates",
@@ -254,7 +254,7 @@ $0",
                 "HirFileId::ast_id_map_",
                 "EditionedFileId::parse_",
                 "real_span_map",
-                "TraitImpls < 'db >::for_crate_",
+                "trait_impls_for_crate",
                 "lang_items",
                 "crate_lang_items",
                 "UnstableFeatures::query_",
@@ -286,7 +286,7 @@ pub struct NewStruct {
             let _crate_def_map = module.def_map(&db);
             TraitImpls::for_crate(&db, module.krate(&db));
         },
-        &[("TraitImpls < 'db >::for_crate_", 1)],
+        &[("trait_impls_for_crate", 1)],
         expect_test::expect![[r#"
             [
                 "EditionedFileId::parse_",
@@ -294,7 +294,7 @@ pub struct NewStruct {
                 "file_item_tree_query",
                 "real_span_map",
                 "crate_local_def_map",
-                "TraitImpls < 'db >::for_crate_",
+                "trait_impls_for_crate",
                 "UnstableFeatures::query_",
             ]
         "#]],
@@ -322,7 +322,7 @@ $0",
             let _crate_def_map = module.def_map(&db);
             TraitImpls::for_crate(&db, module.krate(&db));
         },
-        &[("TraitImpls < 'db >::for_crate_", 1)],
+        &[("trait_impls_for_crate", 1)],
         expect_test::expect![[r#"
             [
                 "source_root_crates",
@@ -331,7 +331,7 @@ $0",
                 "HirFileId::ast_id_map_",
                 "EditionedFileId::parse_",
                 "real_span_map",
-                "TraitImpls < 'db >::for_crate_",
+                "trait_impls_for_crate",
                 "lang_items",
                 "crate_lang_items",
                 "UnstableFeatures::query_",
@@ -364,7 +364,7 @@ pub enum SomeEnum {
             let _crate_def_map = module.def_map(&db);
             TraitImpls::for_crate(&db, module.krate(&db));
         },
-        &[("TraitImpls < 'db >::for_crate_", 1)],
+        &[("trait_impls_for_crate", 1)],
         expect_test::expect![[r#"
             [
                 "EditionedFileId::parse_",
@@ -372,7 +372,7 @@ pub enum SomeEnum {
                 "file_item_tree_query",
                 "real_span_map",
                 "crate_local_def_map",
-                "TraitImpls < 'db >::for_crate_",
+                "trait_impls_for_crate",
                 "UnstableFeatures::query_",
             ]
         "#]],
@@ -400,7 +400,7 @@ $0",
             let _crate_def_map = module.def_map(&db);
             TraitImpls::for_crate(&db, module.krate(&db));
         },
-        &[("TraitImpls < 'db >::for_crate_", 1)],
+        &[("trait_impls_for_crate", 1)],
         expect_test::expect![[r#"
             [
                 "source_root_crates",
@@ -409,7 +409,7 @@ $0",
                 "HirFileId::ast_id_map_",
                 "EditionedFileId::parse_",
                 "real_span_map",
-                "TraitImpls < 'db >::for_crate_",
+                "trait_impls_for_crate",
                 "lang_items",
                 "crate_lang_items",
                 "UnstableFeatures::query_",
@@ -439,7 +439,7 @@ fn bar() -> f32 {
             let _crate_def_map = module.def_map(&db);
             TraitImpls::for_crate(&db, module.krate(&db));
         },
-        &[("TraitImpls < 'db >::for_crate_", 1)],
+        &[("trait_impls_for_crate", 1)],
         expect_test::expect![[r#"
             [
                 "EditionedFileId::parse_",
@@ -447,7 +447,7 @@ fn bar() -> f32 {
                 "file_item_tree_query",
                 "real_span_map",
                 "crate_local_def_map",
-                "TraitImpls < 'db >::for_crate_",
+                "trait_impls_for_crate",
                 "UnstableFeatures::query_",
             ]
         "#]],
@@ -479,7 +479,7 @@ $0",
             let _crate_def_map = module.def_map(&db);
             TraitImpls::for_crate(&db, module.krate(&db));
         },
-        &[("TraitImpls < 'db >::for_crate_", 1)],
+        &[("trait_impls_for_crate", 1)],
         expect_test::expect![[r#"
             [
                 "source_root_crates",
@@ -488,7 +488,7 @@ $0",
                 "HirFileId::ast_id_map_",
                 "EditionedFileId::parse_",
                 "real_span_map",
-                "TraitImpls < 'db >::for_crate_",
+                "trait_impls_for_crate",
                 "lang_items",
                 "crate_lang_items",
                 "UnstableFeatures::query_",
@@ -526,7 +526,7 @@ impl SomeStruct {
             let _crate_def_map = module.def_map(&db);
             TraitImpls::for_crate(&db, module.krate(&db));
         },
-        &[("TraitImpls < 'db >::for_crate_", 1)],
+        &[("trait_impls_for_crate", 1)],
         expect_test::expect![[r#"
             [
                 "EditionedFileId::parse_",
@@ -534,7 +534,7 @@ impl SomeStruct {
                 "file_item_tree_query",
                 "real_span_map",
                 "crate_local_def_map",
-                "TraitImpls < 'db >::for_crate_",
+                "trait_impls_for_crate",
                 "UnstableFeatures::query_",
             ]
         "#]],
@@ -626,9 +626,9 @@ fn main() {
                 "StructSignature::with_source_map_",
                 "AttrFlags::query_",
                 "GenericPredicates::query_with_diagnostics_",
-                "InherentImpls < 'db >::for_crate_",
+                "inherent_impls_for_crate",
                 "TraitImpls < 'db >::for_crate_and_deps_",
-                "TraitImpls < 'db >::for_crate_",
+                "trait_impls_for_crate",
                 "impl_trait_with_diagnostics",
                 "ImplSignature::of_",
                 "ImplSignature::with_source_map_",
@@ -716,8 +716,8 @@ fn main() {
                 "StructSignature::with_source_map_",
                 "AttrFlags::query_",
                 "GenericPredicates::query_with_diagnostics_",
-                "InherentImpls < 'db >::for_crate_",
-                "TraitImpls < 'db >::for_crate_",
+                "inherent_impls_for_crate",
+                "trait_impls_for_crate",
                 "ImplSignature::with_source_map_",
                 "ImplSignature::of_",
                 "impl_trait_with_diagnostics",

@@ -1489,13 +1489,17 @@ impl DefWithBody {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 enum AnyFunctionId {
     FunctionId(FunctionId),
     BuiltinDeriveImplMethod { method: BuiltinDeriveImplMethod, impl_: BuiltinDeriveImplId },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// A function is saved as what names it: the id of the function, or the impl and the method of a
+/// builtin derive that has none. The ids are saved with the database, so the next process gives
+/// the same function the same id.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct Function {
     pub(crate) id: AnyFunctionId,
 }
@@ -1519,6 +1523,22 @@ impl Function {
         match self.id {
             AnyFunctionId::FunctionId(id) => id.module(db).into(),
             AnyFunctionId::BuiltinDeriveImplMethod { impl_, .. } => impl_.module(db).into(),
+        }
+    }
+
+    /// Whether the function is still written in its file. The id of one that an edit removed can
+    /// still be held (by a memo a saved database restored), and reading its source panics.
+    pub fn is_written(self, db: &dyn HirDatabase) -> bool {
+        fn written<N: AstIdNode>(db: &dyn HirDatabase, id: hir_expand::AstId<N>) -> bool {
+            id.file_id.ast_id_map(db).contains_erased(id.value.erase())
+        }
+        match self.id {
+            AnyFunctionId::FunctionId(id) => written(db, hir_def::AstIdLoc::ast_id(id.loc(db))),
+            AnyFunctionId::BuiltinDeriveImplMethod { impl_, .. } => match impl_.loc(db).adt {
+                AdtId::StructId(it) => written(db, hir_def::AstIdLoc::ast_id(it.loc(db))),
+                AdtId::EnumId(it) => written(db, hir_def::AstIdLoc::ast_id(it.loc(db))),
+                AdtId::UnionId(it) => written(db, hir_def::AstIdLoc::ast_id(it.loc(db))),
+            },
         }
     }
 
