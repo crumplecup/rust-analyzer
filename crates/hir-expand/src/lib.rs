@@ -21,6 +21,7 @@ pub mod mod_path;
 pub mod name;
 pub mod proc_macro;
 pub mod span_map;
+pub mod stable;
 
 mod cfg_process;
 mod fixup;
@@ -115,7 +116,7 @@ impl_intern_lookup!(MacroCallId, MacroCallLoc);
 
 pub type ExpandResult<T> = ValueResult<T, ExpandError>;
 
-#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[derive(Debug, PartialEq, Eq, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ExpandError {
     inner: Arc<(ExpandErrorKind, Span)>,
 }
@@ -139,7 +140,7 @@ impl ExpandError {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[derive(Debug, PartialEq, Eq, Clone, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ExpandErrorKind {
     /// Attribute macro expansion is disabled.
     ProcMacroAttrExpansionDisabled,
@@ -251,7 +252,7 @@ impl From<mbe::ExpandError> for ExpandError {
         ExpandError { inner: Arc::new((ExpandErrorKind::Mbe(mbe.inner.1.clone()), mbe.inner.0)) }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct MacroCallLoc {
     pub def: MacroDefId,
     pub krate: Crate,
@@ -264,7 +265,7 @@ pub struct MacroCallLoc {
     pub macro_depth: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct MacroDefId {
     pub krate: Crate,
     pub edition: Edition,
@@ -273,7 +274,7 @@ pub struct MacroDefId {
     pub allow_internal_unsafe: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum MacroDefKind {
     Declarative(AstId<ast::Macro>, MacroCallStyles),
     BuiltIn(AstId<ast::Macro>, BuiltinFnLikeExpander),
@@ -303,7 +304,7 @@ impl MacroDefKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct EagerCallInfo {
     /// The expanded argument of the eager macro.
     arg: tt::TopSubtree,
@@ -314,7 +315,7 @@ pub struct EagerCallInfo {
     span: Span,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum MacroCallKind {
     FnLike {
         ast_id: AstId<ast::MacroCall>,
@@ -350,7 +351,7 @@ pub enum MacroCallKind {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct AttrMacroAttrIds(AttrMacroAttrIdsRepr);
 
 impl AttrMacroAttrIds {
@@ -369,7 +370,7 @@ impl AttrMacroAttrIds {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 enum AttrMacroAttrIdsRepr {
     One(AttrId),
     ManyDerives(ThinVec<AttrId>),
@@ -409,7 +410,7 @@ impl MacroCallKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum MacroKind {
     /// `macro_rules!` or Macros 2.0 macro.
     Declarative,
@@ -681,6 +682,13 @@ impl MacroCallId {
             MacroDefKind::ProcMacro(..) => {
                 return self.expand_proc_macro(db).as_ref().map(|it| (Cow::Borrowed(it), None));
             }
+            MacroDefKind::Declarative(..)
+            | MacroDefKind::BuiltInDerive(..)
+            | MacroDefKind::BuiltInAttr(..) => {
+                return expand_pure_macro_of(db, self)
+                    .as_ref()
+                    .map(|(tt, matched_arm)| (Cow::Borrowed(tt), *matched_arm));
+            }
             _ => {
                 let (macro_arg, undo_info, span) =
                     self.macro_arg_considering_derives(db, &loc.kind);
@@ -751,44 +759,94 @@ impl MacroCallId {
     /// proc macros, since they are not deterministic in general, and
     /// non-determinism breaks salsa in a very, very, very bad way.
     /// @edwin0cheng heroically debugged this once! See #4315 for details
-    #[salsa::tracked(returns(ref))]
-    fn expand_proc_macro(self, db: &dyn SourceDatabase) -> ExpandResult<tt::TopSubtree> {
-        let loc = self.loc(db);
-        let (macro_arg, undo_info, span) = self.macro_arg_considering_derives(db, &loc.kind);
-
-        let (ast, expander) = match loc.def.kind {
-            MacroDefKind::ProcMacro(ast, expander, _) => (ast, expander),
-            _ => unreachable!(),
-        };
-
-        let attr_arg = match &loc.kind {
-            MacroCallKind::Attr { attr_args: Some(attr_args), .. } => Some(&**attr_args),
-            _ => None,
-        };
-
-        let ExpandResult { value: mut tt, err } = {
-            let span = proc_macro_span(db, ast);
-            expander.expand(
-                db,
-                loc.def.krate,
-                loc.krate,
-                macro_arg,
-                attr_arg,
-                span_with_def_site_ctxt(db, span, self.into(), loc.def.edition),
-                span_with_call_site_ctxt(db, span, self.into(), loc.def.edition),
-                span_with_mixed_site_ctxt(db, span, self.into(), loc.def.edition),
-            )
-        };
-
-        // Set a hard limit for the expanded tt
-        if let Err(value) = check_tt_count(&tt) {
-            return value.map(|()| tt::TopSubtree::empty(tt::DelimSpan::from_single(*span)));
-        }
-
-        fixup::reverse_fixups(&mut tt, undo_info);
-
-        ExpandResult { value: tt, err }
+    fn expand_proc_macro(self, db: &dyn SourceDatabase) -> &ExpandResult<tt::TopSubtree> {
+        expand_proc_macro_of(db, self)
     }
+}
+
+/// What a proc macro call expands to. Saved with the database: an expansion is a round trip to
+/// the proc macro server, and the next run that has the same input and the same macro asks for
+/// it again.
+#[salsa::tracked(returns(ref), persist)]
+fn expand_proc_macro_of(
+    db: &dyn SourceDatabase,
+    call: MacroCallId,
+) -> ExpandResult<tt::TopSubtree> {
+    let loc = call.loc(db);
+    let (macro_arg, undo_info, span) = call.macro_arg_considering_derives(db, &loc.kind);
+
+    let (ast, expander) = match loc.def.kind {
+        MacroDefKind::ProcMacro(ast, expander, _) => (ast, expander),
+        _ => unreachable!(),
+    };
+
+    let attr_arg = match &loc.kind {
+        MacroCallKind::Attr { attr_args: Some(attr_args), .. } => Some(&**attr_args),
+        _ => None,
+    };
+
+    let ExpandResult { value: mut tt, err } = {
+        let span = proc_macro_span(db, ast);
+        expander.expand(
+            db,
+            loc.def.krate,
+            loc.krate,
+            macro_arg,
+            attr_arg,
+            span_with_def_site_ctxt(db, span, call.into(), loc.def.edition),
+            span_with_call_site_ctxt(db, span, call.into(), loc.def.edition),
+            span_with_mixed_site_ctxt(db, span, call.into(), loc.def.edition),
+        )
+    };
+
+    // Set a hard limit for the expanded tt
+    if let Err(value) = check_tt_count(&tt) {
+        return value.map(|()| tt::TopSubtree::empty(tt::DelimSpan::from_single(*span)));
+    }
+
+    fixup::reverse_fixups(&mut tt, undo_info);
+
+    ExpandResult { value: tt, err }
+}
+
+/// What a call to a declarative macro, a built-in derive or a built-in attribute expands to, as a
+/// token tree. These are functions of the call's input and the macro's definition and nothing else,
+/// so, like a proc macro's, the expansion is saved with the database: it can be given to the cold
+/// store when memory is short, and a restored run decodes it instead of expanding again. The syntax
+/// tree built from it (`parse_macro_expansion`) is what is dropped and made again, which is cheap.
+/// The macros that read files or the environment (`include!`, `env!`) are not in it.
+#[salsa::tracked(returns(ref), persist)]
+fn expand_pure_macro_of(
+    db: &dyn SourceDatabase,
+    call: MacroCallId,
+) -> ExpandResult<(tt::TopSubtree, MatchedArmIndex)> {
+    let loc = call.loc(db);
+    let (macro_arg, undo_info, span) = call.macro_arg_considering_derives(db, &loc.kind);
+    let span = *span;
+    let arg = macro_arg;
+    let ExpandResult { value: (tt, matched_arm), err } = match loc.def.kind {
+        MacroDefKind::Declarative(id, _) => {
+            id.decl_macro_expander(db, loc.def.krate).expand(db, arg, call, span)
+        }
+        MacroDefKind::BuiltInDerive(_, it) => {
+            it.expand(db, call, arg, span).map_err(Into::into).zip_val(None)
+        }
+        MacroDefKind::BuiltInAttr(_, it) => {
+            let mut res = it.expand(db, call, arg, span);
+            fixup::reverse_fixups(&mut res.value, undo_info);
+            res.zip_val(None)
+        }
+        _ => unreachable!("only the macros `macro_expand` routes here"),
+    };
+
+    // Set a hard limit for the expanded tt, as `macro_expand` does for the rest.
+    if let Err(value) = check_tt_count(&tt) {
+        return value
+            .map(|()| tt::TopSubtree::empty(tt::DelimSpan::from_single(span)))
+            .zip_val(matched_arm);
+    }
+
+    ExpandResult { value: (tt, matched_arm), err }
 }
 
 impl MacroCallId {
@@ -1513,7 +1571,7 @@ pub fn resolve_span(db: &dyn SourceDatabase, Span { range, anchor, ctx: _ }: Spa
 ///
 /// `ExpandTo` captures this bit of information about a particular macro call
 /// site.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ExpandTo {
     Statements,
     Items,
@@ -1567,7 +1625,7 @@ impl ExpandTo {
 ///
 /// We encode macro definitions into ids of macro calls, this what allows us
 /// to be incremental.
-#[salsa::interned(unsafe(no_lifetime), debug, revisions = usize::MAX)]
+#[salsa::interned(unsafe(no_lifetime), debug, revisions = usize::MAX, persist)]
 #[doc(alias = "MacroFileId")]
 pub struct MacroCallId {
     #[returns(ref)]
@@ -1588,7 +1646,9 @@ impl From<MacroCallId> for span::MacroCallId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype, serde::Serialize, serde::Deserialize,
+)]
 pub enum HirFileId {
     FileId(EditionedFileId),
     MacroFile(MacroCallId),

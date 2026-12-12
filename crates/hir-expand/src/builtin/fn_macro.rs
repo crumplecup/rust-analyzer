@@ -26,7 +26,7 @@ use crate::{
 
 macro_rules! register_builtin {
     ( $EXPANDER:ident: $(($name:ident, $kind: ident) => $expand:ident),* $(,)? ) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
         pub enum $EXPANDER {
             $($kind),*
         }
@@ -899,7 +899,8 @@ fn include_str_expand(
     };
 
     let text = db.file_text(file_id.file_id(db));
-    let text = &**text.text(db);
+    let text = text.text(db);
+    let text = &*text;
 
     ExpandResult::ok(quote!(call_site =>#text))
 }

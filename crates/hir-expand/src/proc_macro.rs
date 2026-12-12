@@ -13,7 +13,9 @@ use triomphe::Arc;
 
 use crate::{ExpandError, ExpandErrorKind, ExpandResult, tt};
 
-#[derive(Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Debug, Hash)]
+#[derive(
+    Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Debug, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum ProcMacroKind {
     CustomDerive,
     Bang,
@@ -37,6 +39,75 @@ pub trait ProcMacroExpander: fmt::Debug + Send + Sync + RefUnwindSafe + Any {
     ) -> Result<tt::TopSubtree, ProcMacroExpansionError>;
 
     fn eq_dyn(&self, other: &dyn ProcMacroExpander) -> bool;
+
+    /// What makes this expander the same as one made in another process: the dylib it runs and
+    /// which macro in it, so that a saved database can tell that what it expanded with is what
+    /// would expand now. An expander without one is never saved.
+    fn identity(&self) -> Option<&str> {
+        None
+    }
+
+    /// Give an expander that was restored from a saved database, and so has no server, the
+    /// live expander made for it in this process. Returns whether this took it.
+    fn attach(&self, _live: &sync::Arc<dyn ProcMacroExpander>) -> bool {
+        false
+    }
+}
+
+/// An expander restored from a saved database: it is known by its identity, and expands once
+/// the expander made for it in this process has been attached.
+#[derive(Debug)]
+pub struct RestoredExpander {
+    identity: String,
+    live: std::sync::RwLock<Option<sync::Arc<dyn ProcMacroExpander>>>,
+}
+
+impl RestoredExpander {
+    pub fn new(identity: String) -> Self {
+        Self { identity, live: std::sync::RwLock::new(None) }
+    }
+}
+
+impl ProcMacroExpander for RestoredExpander {
+    fn expand(
+        &self,
+        db: &dyn SourceDatabase,
+        subtree: &tt::TopSubtree,
+        attrs: Option<&tt::TopSubtree>,
+        env: &Env,
+        def_site: Span,
+        call_site: Span,
+        mixed_site: Span,
+        current_dir: String,
+    ) -> Result<tt::TopSubtree, ProcMacroExpansionError> {
+        let live = self.live.read().ok().and_then(|live| live.clone());
+        match live {
+            Some(live) => {
+                live.expand(db, subtree, attrs, env, def_site, call_site, mixed_site, current_dir)
+            }
+            None => Err(ProcMacroExpansionError::System(
+                "the proc-macro server was not started for a restored expander".to_owned(),
+            )),
+        }
+    }
+
+    fn eq_dyn(&self, other: &dyn ProcMacroExpander) -> bool {
+        other.identity() == Some(self.identity.as_str())
+    }
+
+    fn identity(&self) -> Option<&str> {
+        Some(&self.identity)
+    }
+
+    fn attach(&self, live: &sync::Arc<dyn ProcMacroExpander>) -> bool {
+        match self.live.write() {
+            Ok(mut slot) => {
+                *slot = Some(sync::Arc::clone(live));
+                true
+            }
+            Err(_) => false,
+        }
+    }
 }
 
 impl PartialEq for dyn ProcMacroExpander {
@@ -92,11 +163,41 @@ impl ProcMacrosBuilder {
             .map(|(krate, proc_macro)| (crates_id_map[&krate], proc_macro))
             .collect::<FxHashMap<_, _>>();
         map.shrink_to_fit();
-        ProcMacros::try_get(db)
+        let proc_macros = ProcMacros::try_get(db);
+
+        // The expanders made now are handles to a server started now, so they are never equal
+        // to what an earlier process made, but a database restored from one holds the same
+        // macros known by their identities (the dylib, its modification time, which macro).
+        // When every crate's macros are the same, the new expanders are attached to the saved
+        // ones and nothing is written: writing would make everything that expanded a macro
+        // stale, whether or not the macro changed.
+        if let Some(proc_macros) = proc_macros {
+            let saved = proc_macros.by_crate(db);
+            if saved.len() == map.len()
+                && map.iter().all(|(krate, new)| {
+                    saved.get(krate).is_some_and(|old| **old == **new && Self::attach_all(old, new))
+                })
+            {
+                return;
+            }
+        }
+
+        proc_macros
             .unwrap_or_else(|| ProcMacros::new(db, Default::default()))
             .set_by_crate(db)
             .with_durability(Durability::HIGH)
             .to(map);
+    }
+
+    /// Hand each of `new`'s expanders to the saved expander it is equal to.
+    fn attach_all(saved: &CrateProcMacros, new: &CrateProcMacros) -> bool {
+        match (&saved.0, &new.0) {
+            (Ok(saved), Ok(new)) => {
+                saved.iter().zip(new.iter()).all(|(old, new)| old.expander.attach(&new.expander))
+            }
+            // Errors have nothing to attach.
+            _ => true,
+        }
     }
 }
 
@@ -114,7 +215,87 @@ impl FromIterator<(CrateBuilderId, ProcMacroLoadResult)> for ProcMacrosBuilder {
 pub struct CrateProcMacros(StoredProcMacroLoadResult);
 
 /// The proc macros. Do not use [`Self::get`]! Use [`Self::get_for_crate`] instead.
-#[salsa::input(singleton, debug)]
+type ProcMacrosFields = (FxHashMap<Crate, Arc<CrateProcMacros>>,);
+
+/// What of a crate's proc macros is saved: which macros, and what each is expanded by. The
+/// expanders are handles to a running server and cannot be saved; their identities can, and
+/// when the workspace is loaded again an expander with the same identity is attached to the
+/// saved one instead of the input being written (see [`ProcMacrosBuilder::build_in`]).
+#[derive(serde::Serialize, serde::Deserialize)]
+enum SavedCrate {
+    Macros(Vec<SavedMacro>),
+    Error(ProcMacroLoadingError),
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedMacro {
+    name: String,
+    kind: ProcMacroKind,
+    disabled: bool,
+    identity: String,
+}
+
+fn serialize_proc_macros<S: serde::Serializer>(
+    fields: &ProcMacrosFields,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut saved: Vec<(Crate, SavedCrate)> = fields
+        .0
+        .iter()
+        .filter_map(|(krate, proc_macros)| {
+            let saved = match &proc_macros.0 {
+                Ok(macros) => SavedCrate::Macros(
+                    macros
+                        .iter()
+                        .map(|it| {
+                            Some(SavedMacro {
+                                name: it.name.as_str().to_owned(),
+                                kind: it.kind,
+                                disabled: it.disabled,
+                                identity: it.expander.identity()?.to_owned(),
+                            })
+                        })
+                        .collect::<Option<Vec<_>>>()?,
+                ),
+                Err(error) => SavedCrate::Error(error.clone()),
+            };
+            Some((*krate, saved))
+        })
+        .collect();
+    saved.sort_by_key(|(krate, _)| *krate);
+    serde::Serialize::serialize(&saved, serializer)
+}
+
+fn deserialize_proc_macros<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ProcMacrosFields, D::Error> {
+    let saved: Vec<(Crate, SavedCrate)> = serde::Deserialize::deserialize(deserializer)?;
+    let map = saved
+        .into_iter()
+        .map(|(krate, saved)| {
+            let stored = match saved {
+                SavedCrate::Macros(macros) => Ok(macros
+                    .into_iter()
+                    .map(|saved| ProcMacro {
+                        name: Symbol::intern(&saved.name),
+                        kind: saved.kind,
+                        expander: sync::Arc::new(RestoredExpander::new(saved.identity)),
+                        disabled: saved.disabled,
+                    })
+                    .collect()),
+                SavedCrate::Error(error) => Err(error),
+            };
+            (krate, Arc::new(CrateProcMacros(stored)))
+        })
+        .collect();
+    Ok((map,))
+}
+
+#[salsa::input(
+    singleton,
+    debug,
+    persist(serialize = serialize_proc_macros, deserialize = deserialize_proc_macros)
+)]
 pub struct ProcMacros {
     #[returns(ref)]
     pub by_crate: FxHashMap<Crate, Arc<CrateProcMacros>>,
@@ -214,7 +395,7 @@ impl PartialEq for ProcMacro {
 }
 
 /// A custom proc-macro expander handle. This handle together with its crate resolves to a [`ProcMacro`]
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CustomProcMacroExpander {
     proc_macro_id: u32,
 }
