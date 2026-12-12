@@ -64,7 +64,9 @@ use tracing::{Level, span};
 /// Handle to a file in [`Vfs`]
 ///
 /// Most functions in rust-analyzer use this when they need to refer to a file.
-#[derive(Copy, Clone, Debug, Ord, PartialOrd, Eq, PartialEq, Hash)]
+#[derive(
+    Copy, Clone, Debug, Ord, PartialOrd, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct FileId(u32);
 // pub struct FileId(NonMaxU32);
 
@@ -203,6 +205,12 @@ impl Vfs {
     /// Panics if the id is not present in the `Vfs`.
     pub fn file_path(&self, file_id: FileId) -> &VfsPath {
         self.interner.lookup(file_id)
+    }
+
+    /// Every path that has been given an id, in id order, deleted ones included: the
+    /// paths a new `Vfs` must be given, in this order, to hand out the same ids.
+    pub fn interned_paths(&self) -> impl Iterator<Item = &VfsPath> + '_ {
+        (0..self.data.len()).map(|index| self.interner.lookup(FileId(index as u32)))
     }
 
     /// The detected line-ending convention.
