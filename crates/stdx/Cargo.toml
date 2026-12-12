@@ -21,6 +21,7 @@ tracing.workspace = true
 crossbeam-utils = "0.8.21"
 thin-vec.workspace = true
 salsa = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 # Think twice before adding anything here
 
 [target.'cfg(unix)'.dependencies]
@@ -35,6 +36,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation"] }
 # default = [ "backtrace" ]
 force-always-assert = []
 salsa = ["dep:salsa"]
+serde = ["dep:serde"]
 
 [lints]
 workspace = true

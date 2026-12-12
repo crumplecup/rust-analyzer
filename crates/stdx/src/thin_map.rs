@@ -1,6 +1,8 @@
 //! A map that is optimized for having few elements: when the length is low, it is stored as a `ThinVec`.
 #![deny(unsafe_code)]
 
+#[cfg(feature = "serde")]
+mod serde_impls;
 mod set;
 #[cfg(test)]
 mod tests;
