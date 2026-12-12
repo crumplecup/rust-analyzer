@@ -3,7 +3,8 @@
 //! What it runs is `rust-analyzer analysis-stats <workload>`, which reports what it costs as
 //! `METRIC` lines (the same that `cargo xtask metrics` reads). Each build runs each workload the
 //! same number of times, and in turn, with the order rotated each round so that no build is always
-//! the first (when what it reads is not yet in the cache of the machine) or the last.
+//! the first or the last. Each also runs once before the rounds that are counted, since the first run
+//! on a tree is not like the ones after it.
 //!
 //! Instructions are what two builds are compared by: they do not move with what else the machine is
 //! doing, where time does. They still move, by up to a percent or two, with how a build happens to
@@ -95,6 +96,15 @@ impl flags::BenchCompare {
         let mut measurements = Measurements::new();
         for workload in &workloads {
             let target = workload_path(sh, workload)?;
+            // Each build runs once before the rounds that are counted. The first run on a tree
+            // is not like the ones after it: it is the one that makes what the others find
+            // (the build scripts' output, the files in the cache of the machine).
+            for build in &builds {
+                eprintln!("[{workload}] warming up: {}", build.label);
+                let _env = sh.push_env("RA_METRICS", "1");
+                let path = &build.path;
+                cmd!(sh, "{path} -q analysis-stats {target}").quiet().ignore_stdout().run()?;
+            }
             for round in 0..rounds {
                 for turn in 0..builds.len() {
                     let build = &builds[(turn + round) % builds.len()];
