@@ -5,25 +5,27 @@
 //! process would. What is then counted is the queries that execute: asking the restored database
 //! what the first one was asked must execute nothing, and after an edit
 //!
-//! * the answers are those of a database that starts from nothing, and
-//! * no query executes more often than it does in that database.
+//! * the answers are those of a database that starts from nothing,
+//! * no query executes more often than it does in that database, and
+//! * the queries that are saved (the definition maps and the impl indexes) execute no more often
+//!   than they do in a database that was never saved.
 //!
-//! What a restored database does not keep is the early cutoff through queries that are not saved.
-//! A saved query that read an unsaved one (the item tree of a file, say) is remembered as having
-//! read the files, so editing a file runs it again even where the item tree would have come out as
-//! it was, and that is what a database that was never saved does not have to do. It happens once
-//! for each file, and `a_body_edit_after_a_restore_runs_what_read_the_file` pins down how much it
-//! is.
+//! The last is what saving the item tree, and a query of its own for what each macro and each impl
+//! is indexed under, are for. What is saved is read by the queries that are saved, and what is not
+//! saved is read through a saved query that answers as it did before, so that editing a file runs
+//! the queries that read the file and not those that read them.
 
 use std::collections::BTreeMap;
 
 use base_db::{FileId, SourceDatabase, all_crates};
 use expect_test::{Expect, expect};
-use hir_def::nameres::crate_def_map;
+use hir_def::{ModuleDefId, nameres::crate_def_map};
+use hir_expand::name::Name;
 use test_fixture::WithFixture;
 
 use crate::{
     method_resolution::{InherentImpls, TraitImpls},
+    next_solver::{SimplifiedType, SolverDefId},
     test_db::TestDB,
 };
 
@@ -185,10 +187,31 @@ fn assert_no_dearer_than_a_cold_start(
     restored_executed
 }
 
-/// Make an edit to a restored database, and check what it costs.
+/// The saved queries execute no more often in `restored` than in `live`, which was never saved.
+fn assert_saved_queries_no_dearer_than_live(live: &TestDB, restored: &TestDB, context: &str) {
+    let (live_answer, live_executed) = ask(live);
+    let (restored_answer, restored_executed) = ask(restored);
+    assert_eq!(restored_answer, live_answer, "{context}: answers differ from the live database");
+    let (live_counts, restored_counts) = (counts(&live_executed), counts(&restored_executed));
+    for query in SAVED {
+        let (live_n, restored_n) = (
+            live_counts.get(query).copied().unwrap_or(0),
+            restored_counts.get(query).copied().unwrap_or(0),
+        );
+        assert!(
+            restored_n <= live_n,
+            "{context}: {query} executed {restored_n} times, more than {live_n} in the live database\nrestored: {restored_executed:#?}\nlive: {live_executed:#?}"
+        );
+    }
+}
+
+/// Make an edit to a restored database and to the live one it was restored from, and check what
+/// it costs: no more than a cold start, and no more of the saved queries than the live database.
 fn assert_edit_costs_no_more_than_a_cold_start(file: u32, new_text: &str) -> Vec<String> {
-    let (_live, mut restored, _) = live_and_restored();
+    let (mut live, mut restored, _) = live_and_restored();
+    edit(&mut live, file, new_text);
     edit(&mut restored, file, new_text);
+    assert_saved_queries_no_dearer_than_live(&live, &restored, "after one edit");
     assert_no_dearer_than_a_cold_start(&restored, &[(file, new_text)], "after one edit")
 }
 
@@ -262,15 +285,12 @@ fn a_run_of_edits_costs_no_more_than_a_cold_start_at_each_step() {
     }
 }
 
-/// The cost of the first edit to a file after a restore, written down. The queries that read the
-/// file are run again whether or not what they read from it has changed, because what a restored
-/// query remembers is the file and not the item tree it was made from. A body edit does not change
-/// the item tree, so a database that was never saved stops there; this one does not.
-///
-/// If this fails because the saved queries no longer execute, that is an improvement: save the item
-/// tree, and change what is asserted.
+/// The first edit to a file after a restore does not run the queries that read what is in the
+/// file: the definition map, and the impl indexes of the crate. It runs what is made from the file
+/// itself (its syntax, its item tree, its signatures), and the key of each impl in it, which is
+/// what the indexes read.
 #[test]
-fn a_body_edit_after_a_restore_runs_what_read_the_file() {
+fn a_body_edit_after_a_restore_runs_no_saved_aggregate() {
     let (mut live, mut restored, _) = live_and_restored();
     let text = with_a_body_edit(&text_of(&live, MAIN));
     edit(&mut live, MAIN, &text);
@@ -281,23 +301,104 @@ fn a_body_edit_after_a_restore_runs_what_read_the_file() {
 
     for query in SAVED {
         assert_eq!(count(&live_executed, query), 0, "the live database re-executed {query}");
+        assert_eq!(count(&restored_executed, query), 0, "the restored one re-executed {query}");
     }
-    let main_only: Vec<_> =
-        SAVED.iter().map(|query| (*query, count(&restored_executed, query))).collect();
-    assert_eq!(
-        main_only,
-        [
-            ("crate_local_def_map", 1),
-            ("block_def_map", 0),
-            ("inherent_impls_for_crate", 1),
-            ("trait_impls_for_crate", 1),
-        ],
-        "{restored_executed:#?}"
-    );
+    // `main` has one impl of each kind; `other`, which has an inherent impl, was not edited.
+    assert_eq!(count(&restored_executed, "inherent_impl_key"), 1, "{restored_executed:#?}");
+    assert_eq!(count(&restored_executed, "trait_impl_key"), 1, "{restored_executed:#?}");
 }
 
-/// What a restored database loses is the cutoff for the first edit to a file. After it, the file
-/// is read as it is in a database that was never saved, and the next edit costs the same.
+/// A comment at the top of a file moves everything in it, which a body edit does not.
+#[test]
+fn a_comment_at_the_top_after_a_restore_runs_no_saved_aggregate() {
+    let (mut live, mut restored, _) = live_and_restored();
+    let text = format!("// a comment\n{}", text_of(&live, MAIN));
+    edit(&mut live, MAIN, &text);
+    edit(&mut restored, MAIN, &text);
+
+    assert_saved_queries_no_dearer_than_live(&live, &restored, "a comment at the top");
+    let (_, executed) = ask(&restored);
+    for query in SAVED {
+        assert_eq!(count(&executed, query), 0, "{query} was executed again: {executed:#?}");
+    }
+}
+
+/// How many inherent impls of `main` are for the struct `name`, and how many impls of `Thing`.
+fn impls_for(db: &TestDB, name: &str) -> (usize, usize) {
+    crate::attach_db(db, || {
+        let module = db.module_for_file(FileId::from_raw(MAIN));
+        let krate = module.krate(db);
+        let Some(ModuleDefId::AdtId(adt)) =
+            module.def_map(db)[module].scope.get(&Name::new_root(name)).take_types()
+        else {
+            panic!("there is no struct {name}")
+        };
+        let dep = db.module_for_file(FileId::from_raw(DEP));
+        let Some(ModuleDefId::TraitId(thing)) =
+            dep.def_map(db)[dep].scope.get(&Name::new_root("Thing")).take_types()
+        else {
+            panic!("there is no trait Thing")
+        };
+        let self_ty = SimplifiedType::Adt(SolverDefId::AdtId(adt));
+        let inherent = InherentImpls::for_crate(db, krate).for_self_ty(&self_ty).len();
+        let traits =
+            TraitImpls::for_crate(db, krate).for_trait_and_self_ty(thing, &self_ty).0.len();
+        (inherent, traits)
+    })
+}
+
+/// Not running the indexes is only right if what an impl is indexed under has not changed. When
+/// it has, the restored database must follow it, and agree with one that starts from nothing.
+#[test]
+fn an_edit_that_changes_what_an_impl_is_for_changes_the_index_after_a_restore() {
+    let (_live, mut restored, _) = live_and_restored();
+    assert_eq!(impls_for(&restored, "Local"), (1, 1));
+    assert_eq!(impls_for(&restored, "Made"), (0, 0));
+
+    let text = text_of(&restored, MAIN)
+        .replace("impl Thing for Local {}", "impl Thing for Made {}")
+        .replace("impl Local {", "impl Made {");
+    edit(&mut restored, MAIN, &text);
+
+    assert_eq!(impls_for(&restored, "Local"), (0, 0));
+    assert_eq!(impls_for(&restored, "Made"), (1, 1));
+    let executed = assert_no_dearer_than_a_cold_start(&restored, &[(MAIN, &text)], "moved impls");
+    assert_eq!(count(&executed, "crate_local_def_map"), 0, "{executed:#?}");
+}
+
+#[test]
+fn an_added_impl_is_in_the_index_after_a_restore() {
+    let (_live, mut restored, _) = live_and_restored();
+    let text = format!(
+        "{}\nimpl Local {{ pub fn another(&self) {{}} }}\nimpl Thing for Made {{}}\n",
+        text_of(&restored, MAIN)
+    );
+    edit(&mut restored, MAIN, &text);
+
+    assert_eq!(impls_for(&restored, "Local"), (2, 1));
+    assert_eq!(impls_for(&restored, "Made"), (0, 1));
+    assert_no_dearer_than_a_cold_start(&restored, &[(MAIN, &text)], "added impls");
+}
+
+/// A body edit in one file leaves the impls of another file in the crate alone. (An edit that adds
+/// an item changes the definition map, which what is indexed is found through, and the keys are
+/// made again for it, as they should be.)
+#[test]
+fn a_body_edit_to_a_module_leaves_the_impls_of_the_crate_root_alone_after_a_restore() {
+    let (_live, mut restored, _) = live_and_restored();
+    let text = text_of(&restored, INNER).replace("{ 2 }", "{ 2 + 2 }");
+    assert!(text.contains("2 + 2"));
+    edit(&mut restored, INNER, &text);
+
+    let (_, executed) = ask(&restored);
+
+    for query in SAVED {
+        assert_eq!(count(&executed, query), 0, "{query} was executed again: {executed:#?}");
+    }
+    assert_eq!(count(&executed, "inherent_impl_key"), 0, "{executed:#?}");
+    assert_eq!(count(&executed, "trait_impl_key"), 0, "{executed:#?}");
+}
+
 #[test]
 fn the_second_body_edit_after_a_restore_costs_what_it_costs_a_live_database() {
     let (mut live, mut restored, _) = live_and_restored();
@@ -332,30 +433,27 @@ fn what_a_body_edit_executes_after_a_restore() {
     let expected: Expect = expect![[r#"
         [
             "AstId < ast :: Macro >::decl_macro_expander_",
+            "AstId < ast :: Macro >::decl_macro_rule_styles_",
             "AttrFlags::query_",
             "EditionedFileId::parse_",
             "HirFileId::ast_id_map_",
             "ImplSignature::of_",
             "ImplSignature::with_source_map_",
             "MacroCallId::macro_arg_",
-            "MacroCallId::parse_macro_expansion_",
-            "MacroId::definition_",
             "StructSignature::of_",
             "StructSignature::with_source_map_",
             "TraitSignature::of_",
             "TraitSignature::with_source_map_",
-            "UnstableFeatures::query_",
             "crate_extern_prelude",
             "crate_lang_items",
-            "crate_local_def_map",
             "expand_pure_macro_of",
             "file_item_tree_query",
             "impl_self_ty_with_diagnostics",
             "impl_trait_with_diagnostics",
-            "inherent_impls_for_crate",
+            "inherent_impl_key",
             "lang_items",
             "real_span_map",
-            "trait_impls_for_crate",
+            "trait_impl_key",
         ]"#]];
     expected.assert_eq(&format!("{executed:#?}"));
 }
