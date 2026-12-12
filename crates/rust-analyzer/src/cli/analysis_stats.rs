@@ -147,6 +147,7 @@ impl flags::AnalysisStats {
         let source_roots = krates
             .iter()
             .cloned()
+            .filter(|krate| !self.only_sysroot || krate.origin(db).is_lang())
             .map(|krate| (db.file_source_root(krate.root_file(db)).source_root_id(db), krate))
             .unique_by(|(source_root_id, _)| *source_root_id);
 
