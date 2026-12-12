@@ -2504,6 +2504,7 @@ dependencies = [
  "project-model",
  "ra-ap-rustc_type_ir",
  "rayon",
+ "rmp-serde",
  "rustc-hash 2.1.2",
  "scip",
  "semver",

@@ -45,7 +45,7 @@ use crate::cli::{
     flags::{self, OutputFormat},
     full_name_of_item, print_memory_usage,
     progress_report::ProgressReport,
-    report_metric,
+    report_metric, saved_database,
 };
 
 impl flags::AnalysisStats {
@@ -112,8 +112,20 @@ impl flags::AnalysisStats {
             Some(build_scripts_sw.elapsed())
         };
 
-        let (db, vfs, _proc_macro) =
-            load_workspace(workspace.clone(), &cargo_config.extra_env, &load_cargo_config)?;
+        let (db, vfs, _proc_macro) = match &self.restore {
+            Some(saved) => {
+                let mut restore_sw = self.stop_watch();
+                let loaded = saved_database::restore(
+                    saved,
+                    workspace.clone(),
+                    &cargo_config.extra_env,
+                    &load_cargo_config,
+                )?;
+                report_metric("restore time", restore_sw.elapsed().time.as_millis() as u64, "ms");
+                loaded
+            }
+            None => load_workspace(workspace.clone(), &cargo_config.extra_env, &load_cargo_config)?,
+        };
         eprint!("{:<20} {}", "Database loaded:", db_load_sw.elapsed());
         eprint!(" (metadata {metadata_time}");
         if let Some(build_scripts_time) = build_scripts_time {
@@ -395,6 +407,13 @@ impl flags::AnalysisStats {
             report_metric("total instructions", instructions, "#instr");
         }
         report_metric("total memory", total_span.memory.allocated.megabytes() as u64, "MB");
+
+        if let Some(path) = &self.save {
+            let mut save_sw = self.stop_watch();
+            let bytes = saved_database::save(host.raw_database_mut(), &vfs, path)?;
+            report_metric("save time", save_sw.elapsed().time.as_millis() as u64, "ms");
+            report_metric("saved size", bytes / (1024 * 1024), "MB");
+        }
 
         if verbosity.is_verbose() {
             print_memory_usage(host, vfs);

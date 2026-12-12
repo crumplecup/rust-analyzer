@@ -11,6 +11,7 @@ mod parse;
 mod prime_caches;
 mod run_tests;
 mod rustc_tests;
+mod saved_database;
 mod scip;
 mod ssr;
 mod symbols;

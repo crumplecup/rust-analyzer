@@ -1,0 +1,72 @@
+//! A database saved to a file and restored from it: what `analysis-stats --save` writes at the end
+//! of a run, and `--restore` starts the next run from, so that what persistence is worth can be
+//! measured as a process starts, which is how it is used.
+//!
+//! The file holds what is kept outside Salsa (the files, the crates, and the paths of the VFS in
+//! the order of their ids, which a VFS seeded with them gives the same ids), and then the database.
+
+use std::{
+    fs::File,
+    io::{BufReader, BufWriter, Write as _},
+    path::Path,
+};
+
+use anyhow::Context as _;
+use ide_db::{
+    RootDatabase,
+    base_db::{FilesDump, SourceDatabase as _, UniqueCrateData, salsa},
+};
+use load_cargo::{LoadCargoConfig, load_workspace_into_db_with_vfs};
+use proc_macro_api::client::ProcMacroClient;
+use project_model::ProjectWorkspace;
+use rustc_hash::FxHashMap;
+use vfs::{Vfs, VfsPath};
+
+#[derive(serde_derive::Serialize, serde_derive::Deserialize)]
+struct Header {
+    paths: Vec<String>,
+    files: FilesDump,
+    crates: Vec<(UniqueCrateData, u64)>,
+}
+
+/// Writes the database, and says how many bytes it is.
+pub(crate) fn save(db: &mut RootDatabase, vfs: &Vfs, path: &Path) -> anyhow::Result<u64> {
+    let header = Header {
+        paths: vfs.interned_paths().map(ToString::to_string).collect(),
+        files: db.files().dump(),
+        crates: db.crates_map().dump(),
+    };
+    let file = File::create(path).with_context(|| format!("can't create {}", path.display()))?;
+    let mut out = BufWriter::new(file);
+    rmp_serde::encode::write(&mut out, &header)?;
+    rmp_serde::encode::write(&mut out, &<dyn salsa::Database>::as_serialize(db))?;
+    out.flush()?;
+    Ok(out.into_inner()?.metadata()?.len())
+}
+
+/// Reads the database, and loads the workspace into it: what has changed since it was saved is
+/// what is done again.
+pub(crate) fn restore(
+    path: &Path,
+    ws: ProjectWorkspace,
+    extra_env: &FxHashMap<String, Option<String>>,
+    load_config: &LoadCargoConfig,
+) -> anyhow::Result<(RootDatabase, Vfs, Option<ProcMacroClient>)> {
+    let file = File::open(path).with_context(|| format!("can't open {}", path.display()))?;
+    let mut input = BufReader::new(file);
+    let header: Header = rmp_serde::from_read(&mut input)?;
+
+    let mut db = RootDatabase::empty();
+    <dyn salsa::Database>::deserialize(&mut db, &mut rmp_serde::Deserializer::new(input))
+        .map_err(|e| anyhow::anyhow!("can't restore the database: {e}"))?;
+    db.files().restore(header.files);
+    db.crates_map().restore(header.crates);
+
+    let mut vfs = Vfs::default();
+    for path in header.paths {
+        vfs.set_file_contents(VfsPath::new_real_path(path), None);
+    }
+    let (vfs, proc_macro) =
+        load_workspace_into_db_with_vfs(ws, extra_env, load_config, &mut db, vfs)?;
+    Ok((db, vfs, proc_macro))
+}

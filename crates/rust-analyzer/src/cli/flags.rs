@@ -65,6 +65,12 @@ xflags::xflags! {
             /// Run type inference in parallel.
             optional --parallel
 
+            /// Save the database to this file when the analysis is done.
+            optional --save save: PathBuf
+            /// Start from the database that an earlier run saved to this file, and do again only
+            /// what has changed since.
+            optional --restore restore: PathBuf
+
             /// Only analyze items matching this path.
             optional -o, --only path: String
             /// Also analyze all dependencies.
@@ -259,6 +265,8 @@ pub struct AnalysisStats {
     pub output: Option<OutputFormat>,
     pub randomize: bool,
     pub parallel: bool,
+    pub save: Option<PathBuf>,
+    pub restore: Option<PathBuf>,
     pub only: Option<String>,
     pub with_deps: bool,
     pub no_sysroot: bool,
