@@ -75,6 +75,9 @@ xflags::xflags! {
             optional -o, --only path: String
             /// Also analyze all dependencies.
             optional --with-deps
+            /// Analyze only the sysroot crates (`std`, `core` & friends), not the workspace: for a
+            /// database to restore them from, so that a later run is measured on the rest.
+            optional --only-sysroot
             /// Don't load sysroot crates (`std`, `core` & friends).
             optional --no-sysroot
             /// Don't set #[cfg(test)].
@@ -269,6 +272,7 @@ pub struct AnalysisStats {
     pub restore: Option<PathBuf>,
     pub only: Option<String>,
     pub with_deps: bool,
+    pub only_sysroot: bool,
     pub no_sysroot: bool,
     pub no_test: bool,
     pub disable_build_scripts: bool,

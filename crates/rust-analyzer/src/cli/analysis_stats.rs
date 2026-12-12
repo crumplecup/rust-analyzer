@@ -236,7 +236,12 @@ impl flags::AnalysisStats {
 
             let source_root = db.file_source_root(file_id.file_id(db)).source_root_id(db);
             let source_root = db.source_root(source_root).source_root(db);
-            if !source_root.is_library || self.with_deps {
+            let wanted = if self.only_sysroot {
+                krate.origin(db).is_lang()
+            } else {
+                !source_root.is_library || self.with_deps
+            };
+            if wanted {
                 num_crates += 1;
                 visit_queue.push(module);
             }
