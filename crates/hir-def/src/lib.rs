@@ -705,7 +705,9 @@ pub struct TupleFieldId {
     pub index: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct TypeOrConstParamId {
     // FIXME: Store this as an erased `salsa::Id` to save space
     pub parent: GenericDefId,
@@ -713,7 +715,7 @@ pub struct TypeOrConstParamId {
 }
 
 /// A TypeOrConstParamId with an invariant that it actually belongs to a type
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TypeParamId(TypeOrConstParamId);
 
 impl TypeParamId {
@@ -774,7 +776,7 @@ impl From<ConstParamId> for TypeOrConstParamId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct LifetimeParamId {
     // FIXME: Store this as an erased `salsa::Id` to save space
     pub parent: GenericDefId,
@@ -954,7 +956,19 @@ impl From<DefWithBodyId> for ModuleDefId {
 }
 
 /// The defs which have a body.
-#[derive(Debug, PartialOrd, Ord, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype)]
+#[derive(
+    Debug,
+    PartialOrd,
+    Ord,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    salsa::Supertype,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum DefWithBodyId {
     /// A function body.
     FunctionId(FunctionId),
@@ -1007,7 +1021,17 @@ impl_from!(
 );
 
 #[derive(
-    Debug, PartialOrd, Ord, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype, serde::Serialize,
+    Debug,
+    PartialOrd,
+    Ord,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    salsa::Supertype,
+    serde::Serialize,
+    serde::Deserialize,
 )]
 pub enum GenericDefId {
     AdtId(AdtId),

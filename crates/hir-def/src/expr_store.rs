@@ -47,7 +47,7 @@ pub use self::lower::{
 };
 
 /// A wrapper around [`span::SyntaxContext`] that is intended only for comparisons.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct HygieneId(span::SyntaxContext);
 
 impl HygieneId {
@@ -97,7 +97,7 @@ pub type TypeSource = InFile<TypePtr>;
 pub type LifetimePtr = AstPtr<ast::Lifetime>;
 pub type LifetimeSource = InFile<LifetimePtr>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct ExprRoot {
     root: ExprId,
     // We store, for each root, the range of exprs (and pats and bindings) it holds.
@@ -110,7 +110,7 @@ struct ExprRoot {
 
 // We split the store into types-only and expressions, because most stores (e.g. generics)
 // don't store any expressions and this saves memory. Same thing for the source map.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct ExpressionOnlyStore {
     exprs: Arena<Expr>,
     pats: Arena<Pat>,
@@ -156,7 +156,7 @@ struct ExpressionOnlyStore {
     expr_roots: SmallVec<[ExprRoot; 1]>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExpressionStore {
     expr_only: Option<Box<ExpressionOnlyStore>>,
     pub types: Arena<TypeRef>,

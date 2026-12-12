@@ -14,10 +14,11 @@ use crate::{
         ExpressionStore, ExpressionStoreSourceMap, SelfParamPtr, lower::lower_body, pretty,
     },
     hir::{BindingId, ExprId, PatId},
+    signatures::{GONE, fingerprint_of, still_there},
     src::HasSource,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Param<Id> {
     /// The id of the formal parameter. In analysis, you want to use this: it has a special status as a parameter,
     /// while [`user_written`][Self::user_written] is just a local variable.
@@ -36,7 +37,7 @@ impl<Id: Copy> Param<Id> {
 }
 
 /// The body of an item (function, const etc.).
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Body {
     pub store: ExpressionStore,
     /// The patterns for the function's parameters. While the parameter types are
@@ -134,10 +135,35 @@ impl Body {
         (Arc::new(body), source_map)
     }
 
-    #[salsa::tracked(returns(deref))]
+    #[salsa::tracked(returns(deref), persist)]
+    #[allow(unused_lifetimes)]
     pub fn of(db: &dyn SourceDatabase, def: DefWithBodyId) -> Arc<Body> {
+        body_fingerprint(db, def);
         Self::with_source_map(db, def).0.clone()
     }
+}
+
+/// The fingerprint of a body, saved with the database. It is registered as the cutoff of
+/// [`Body::with_source_map`] (see `register_cutoffs`), so that what is saved and read the body is
+/// saved as having read this, and an edit to the file that leaves the body as it was leaves it
+/// alone, as it does in a database that was not restored.
+///
+/// That holds for what reads the body, and not for what reads the source map, which says where
+/// each part of the body was written and which an edit can move without changing the body. A saved
+/// query must read a body through [`Body::of`], which is why nothing saves the source map.
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn body_fingerprint(db: &dyn SourceDatabase, def: DefWithBodyId) -> u64 {
+    let there = match def {
+        DefWithBodyId::FunctionId(it) => still_there(db, it.lookup(db)),
+        DefWithBodyId::ConstId(it) => still_there(db, it.lookup(db)),
+        DefWithBodyId::StaticId(it) => still_there(db, it.lookup(db)),
+        DefWithBodyId::VariantId(it) => still_there(db, it.lookup(db)),
+    };
+    if !there {
+        return GONE;
+    }
+    fingerprint_of(&*Body::with_source_map(db, def).0)
 }
 
 impl Body {

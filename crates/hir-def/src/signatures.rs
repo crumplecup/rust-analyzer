@@ -634,12 +634,13 @@ pub(crate) const CUTOFFS: &[(&str, &str)] = &[
     ("ImplSignature::signature_", "impl_signature_fingerprint"),
     ("FunctionSignature::signature_", "function_signature_fingerprint"),
     ("TypeAliasSignature::signature_", "type_alias_signature_fingerprint"),
+    ("Body::with_source_map_", "body_fingerprint"),
 ];
 
 /// What a value is, as a number that is the same in every process: the hash of what it is saved
 /// as, which says each thing it holds and nothing that is only this process's (the ids that a
 /// process happens to give; a signature holds none).
-fn fingerprint_of<T: serde::Serialize>(value: &T) -> u64 {
+pub(crate) fn fingerprint_of<T: serde::Serialize>(value: &T) -> u64 {
     match fingerprint_of_bytes(value) {
         GONE => GONE + 1,
         it => it,
@@ -650,10 +651,10 @@ fn fingerprint_of<T: serde::Serialize>(value: &T) -> u64 {
 /// memo's dependencies are checked in no order, so the fingerprint of an item that an edit removed
 /// can be asked for before the definition map that would have said that it is gone: it must say
 /// so itself, and not fail to find the item. It is what no signature's fingerprint is.
-const GONE: u64 = 0;
+pub(crate) const GONE: u64 = 0;
 
 /// Whether the item is still written where its loc says.
-fn still_there<L: crate::AstIdLoc>(db: &dyn SourceDatabase, loc: &L) -> bool {
+pub(crate) fn still_there<L: crate::AstIdLoc>(db: &dyn SourceDatabase, loc: &L) -> bool {
     let id = loc.ast_id();
     id.file_id.ast_id_map(db).contains_erased(id.value.erase())
 }
@@ -783,7 +784,7 @@ pub struct FunctionSignature {
     pub store: ExpressionStore,
     pub params: Box<[TypeRefId]>,
     pub ret_type: Option<TypeRefId>,
-    #[serde(serialize_with = "crate::hir::type_ref::abi_as_str::serialize")]
+    #[serde(with = "crate::hir::type_ref::abi_as_str")]
     pub abi: ExternAbi,
     pub flags: FnFlags,
 }
