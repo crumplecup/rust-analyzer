@@ -35,6 +35,8 @@ inherits = "release"
 debug = 2
 
 [patch.'crates-io']
+# The persistence work needs the fork of salsa that can save and restore memos.
+salsa = { git = "https://github.com/crumplecup/salsa", branch = "persistence" }
 # rowan = { path = "../rowan" }
 
 # line-index = { path = "lib/line-index" }
@@ -105,11 +107,11 @@ anyhow = "1.0.98"
 arrayvec = "0.7.6"
 bitflags = "2.9.1"
 cargo_metadata = "0.23.1"
-camino = "1.2.2"
+camino = { version = "1.2.2", features = ["serde1"] }
 crossbeam-channel = "0.5.15"
 dissimilar = "1.0.10"
 dot = "0.1.4"
-either = "1.15.0"
+either = { version = "1.15.0", features = ["serde"] }
 expect-test = "1.5.1"
 indexmap = { version = "2.9.0", features = ["serde"] }
 itertools = "0.15.0"
@@ -130,20 +132,22 @@ salsa = { version = "0.28.6", default-features = false, features = [
     "macros",
     "inventory",
     "triomphe",
+    "persistence",
 ] }
-semver = "1.0.26"
+semver = { version = "1.0.26", features = ["serde"] }
 serde = { version = "1.0.219" }
 serde_derive = { version = "1.0.219" }
 serde_json = "1.0.140"
 rustc-hash = "2.1.1"
 rustc-literal-escaper = "0.0.8"
 smallvec = { version = "1.15.1", features = [
+    "serde",
     "const_new",
     "union",
     "const_generics",
 ] }
 smol_str = "0.3.2"
-text-size = "1.1.1"
+text-size = { version = "1.1.1", features = ["serde"] }
 toml = "1.1.2"
 tracing = { version = "0.1.41", default-features = false, features = ["std"] }
 tracing-tree = "0.4.0"
@@ -155,7 +159,7 @@ tracing-subscriber = { version = "0.3.20", default-features = false, features = 
     "time",
     "tracing-log",
 ] }
-triomphe = { version = "0.1.14", default-features = false, features = ["std"] }
+triomphe = { version = "0.1.14", default-features = false, features = ["std", "serde"] }
 url = "2.5.4"
 xshell = "0.2.7"
 thin-vec = { version = "0.2.16", features = ["const_new"] }
