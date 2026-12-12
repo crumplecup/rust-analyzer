@@ -131,6 +131,11 @@ impl SourceDatabase for RootDatabase {
         files.set_file_text(self, file_id, text);
     }
 
+    fn set_file_text_arc(&mut self, file_id: vfs::FileId, text: Arc<str>) {
+        let files = Arc::clone(&self.files);
+        files.set_file_text_arc(self, file_id, text);
+    }
+
     fn set_file_text_with_durability(
         &mut self,
         file_id: vfs::FileId,
@@ -192,6 +197,23 @@ impl Default for RootDatabase {
 }
 
 impl RootDatabase {
+    /// A database holding no inputs at all, to be filled by Salsa's `deserialize` and
+    /// the tables saved with it. [`Self::new`] allocates singleton inputs, which a
+    /// restore must not find already there.
+    pub fn empty() -> RootDatabase {
+        RootDatabase {
+            storage: ManuallyDrop::new(salsa::Storage::default()),
+            files: Default::default(),
+            crates_map: Default::default(),
+            nonce: Nonce::new(),
+        }
+    }
+
+    /// The handles to file inputs, which live outside Salsa.
+    pub fn files(&self) -> &Arc<Files> {
+        &self.files
+    }
+
     pub fn new(lru_capacity: Option<u16>) -> RootDatabase {
         let mut db = RootDatabase {
             storage: ManuallyDrop::new(salsa::Storage::default()),
@@ -267,7 +289,7 @@ pub fn line_index(db: &dyn SourceDatabase, file_id: FileId) -> &Arc<LineIndex> {
         file_id: InternedFileId<'db>,
     ) -> Arc<LineIndex> {
         let text = db.file_text(file_id.id(db)).text(db);
-        Arc::new(LineIndex::new(text))
+        Arc::new(LineIndex::new(&text))
     }
     line_index(db, InternedFileId::new(db, file_id))
 }
