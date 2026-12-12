@@ -13,6 +13,7 @@ mod mir;
 mod never_type;
 mod opaque_types;
 mod patterns;
+mod persistence;
 mod regression;
 mod simple;
 mod trait_aliases;

@@ -44,6 +44,7 @@ hir-analysis.workspace = true
 
 [dev-dependencies]
 expect-test = "1.5.1"
+rmp-serde = "1.3.1"
 project-model.workspace = true
 
 # local deps

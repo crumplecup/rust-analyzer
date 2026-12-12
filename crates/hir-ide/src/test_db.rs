@@ -25,10 +25,13 @@ pub(crate) struct TestDB {
     nonce: Nonce,
 }
 
-impl Default for TestDB {
-    fn default() -> Self {
+impl TestDB {
+    /// A database that holds no inputs at all, which the events of are logged. [`Self::default`]
+    /// allocates singleton inputs; a database that a saved one is restored into must not find
+    /// them already there.
+    fn bare() -> Self {
         let events = <Arc<Mutex<Option<Vec<salsa::Event>>>>>::default();
-        let mut this = Self {
+        Self {
             storage: salsa::Storage::new(Some(Box::new({
                 let events = events.clone();
                 move |event| {
@@ -42,7 +45,44 @@ impl Default for TestDB {
             files: Default::default(),
             crates_map: Default::default(),
             nonce: Nonce::new(),
-        };
+        }
+    }
+}
+
+/// What one database leaves for the next, as the bytes it would be written as.
+pub(crate) struct SavedState {
+    /// MessagePack, not JSON: what is saved has maps whose keys are not strings.
+    salsa: Vec<u8>,
+    files: Vec<u8>,
+    crates: Vec<u8>,
+}
+
+impl TestDB {
+    /// Save the database: what Salsa holds, and the handles to inputs kept outside it.
+    pub(crate) fn save(&mut self) -> SavedState {
+        let files = rmp_serde::to_vec(&self.files.dump()).unwrap();
+        let crates = rmp_serde::to_vec(&self.crates_map.dump()).unwrap();
+        let salsa = rmp_serde::to_vec(&<dyn salsa::Database>::as_serialize(self)).unwrap();
+        SavedState { salsa, files, crates }
+    }
+
+    /// A new database holding what `saved` was made from.
+    pub(crate) fn restore(saved: &SavedState) -> Self {
+        let mut db = Self::bare();
+        <dyn salsa::Database>::deserialize(
+            &mut db,
+            &mut rmp_serde::Deserializer::new(saved.salsa.as_slice()),
+        )
+        .unwrap();
+        db.files.restore(rmp_serde::from_slice(&saved.files).unwrap());
+        db.crates_map.restore(rmp_serde::from_slice(&saved.crates).unwrap());
+        db
+    }
+}
+
+impl Default for TestDB {
+    fn default() -> Self {
+        let mut this = Self::bare();
         hir_def::set_expand_proc_attr_macros(&mut this, true);
         // This needs to be here otherwise `CrateGraphBuilder` panics.
         set_all_crates_with_durability(&mut this, std::iter::empty(), Durability::HIGH);
