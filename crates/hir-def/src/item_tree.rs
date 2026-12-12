@@ -188,7 +188,9 @@ fn file_item_tree_query(
     }
 }
 
-#[salsa::tracked(returns(ref))]
+/// The item tree of a block, saved as the item tree of a file is, so that the definition map of
+/// the block, which reads it, is left alone when an edit leaves it as it was.
+#[salsa::tracked(returns(ref), persist)]
 pub(crate) fn block_item_tree_query(
     db: &dyn SourceDatabase,
     block: BlockId,
