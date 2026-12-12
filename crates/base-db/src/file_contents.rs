@@ -106,3 +106,100 @@ impl FileContents {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    /// A file that is on the disk, and what it holds.
+    fn this_file() -> (PathBuf, String) {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/file_contents.rs");
+        let text = std::fs::read_to_string(&path).expect("this file");
+        (path, text)
+    }
+
+    #[test]
+    fn a_text_with_no_source_is_not_dropped() {
+        let contents = FileContents::resident(Arc::from("fn main() {}"));
+        assert_eq!(contents.drop_resident(), 0);
+        assert!(contents.is_resident());
+        assert_eq!(&*contents.get(), "fn main() {}");
+    }
+
+    #[test]
+    fn a_cold_text_is_read_again_when_it_is_asked_for_and_stays_in_memory() {
+        let (path, text) = this_file();
+        let contents = FileContents::resident(Arc::from(text.as_str()));
+        assert_eq!(contents.make_cold(path), text.len(), "the bytes that left memory");
+        assert!(!contents.is_resident());
+        assert_eq!(contents.len(), text.len(), "its length is known without reading it");
+
+        assert_eq!(&*contents.get(), text);
+        assert!(contents.is_resident());
+        // It can be dropped again, and read again.
+        assert_eq!(contents.drop_resident(), text.len());
+        assert_eq!(&*contents.get(), text);
+    }
+
+    #[test]
+    fn what_is_dropped_leaves_memory_once() {
+        let (path, text) = this_file();
+        let contents = FileContents::resident(Arc::from(text.as_str()));
+        assert_eq!(contents.make_cold(path.clone()), text.len());
+        assert_eq!(contents.make_cold(path), 0, "nothing was there to drop");
+        assert_eq!(contents.drop_resident(), 0);
+    }
+
+    #[test]
+    fn the_first_source_is_the_one_that_is_kept() {
+        let (path, text) = this_file();
+        let contents = FileContents::resident(Arc::from(text.as_str()));
+        contents.make_cold(path);
+        contents.get();
+        // Another path is not taken: the text was read from the first, and is the same as it.
+        contents.make_cold(PathBuf::from("/does/not/exist.rs"));
+        assert_eq!(&*contents.get(), text);
+    }
+
+    /// A clone is the same text: what one drops the other does not hold, and what one reads the
+    /// other has.
+    #[test]
+    fn a_clone_shares_what_is_resident() {
+        let (path, text) = this_file();
+        let contents = FileContents::resident(Arc::from(text.as_str()));
+        let clone = contents.clone();
+        contents.make_cold(path);
+        assert!(!clone.is_resident());
+        clone.get();
+        assert!(contents.is_resident());
+    }
+
+    /// What a function panics with, which is how a run that cannot trust a text ends.
+    fn panic_message(f: impl FnOnce()) -> String {
+        let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+            .expect_err("a run does not go on with a text that it cannot trust");
+        match error.downcast::<String>() {
+            Ok(message) => *message,
+            Err(error) => error.downcast_ref::<&str>().map(|it| it.to_string()).unwrap_or_default(),
+        }
+    }
+
+    #[test]
+    fn a_file_that_changed_under_the_run_is_not_trusted() {
+        let (path, _) = this_file();
+        let contents = FileContents::resident(Arc::from("not the length of this file"));
+        contents.make_cold(path);
+        let message = panic_message(|| drop(contents.get()));
+        assert!(message.contains("changed while the analysis ran"), "{message}");
+    }
+
+    #[test]
+    fn a_file_that_is_gone_is_not_trusted() {
+        let contents = FileContents::resident(Arc::from("gone"));
+        contents.make_cold(PathBuf::from("/does/not/exist.rs"));
+        let message = panic_message(|| drop(contents.get()));
+        assert!(message.contains("could not read"), "{message}");
+    }
+}
