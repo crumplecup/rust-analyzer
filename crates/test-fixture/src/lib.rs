@@ -1364,3 +1364,153 @@ impl ProcMacroExpander for DeriveInConstProcMacroExpander {
         other.type_id() == TypeId::of::<Self>()
     }
 }
+
+/// A stand-in for a proc macro server, for tests of what a database does when the server is not
+/// there, dies, comes back, or is built again.
+///
+/// It offers one derive, `Scripted`, which makes `struct {Name}By{version};` for the type that it
+/// is on, so that what expanded a type is to be seen in the definition map. It counts the calls
+/// made to it, and can be told to be down (the error of a server that has died or has not been
+/// started) or to panic (the error of a macro that fails, which is the same every time).
+pub struct ScriptedServer {
+    version: String,
+    up: std::sync::atomic::AtomicBool,
+    panics: std::sync::atomic::AtomicBool,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl ScriptedServer {
+    /// A server that is up, of the dylib that has this version: a database that has expanded with
+    /// another version has not expanded with this one.
+    pub fn new(version: &str) -> sync::Arc<Self> {
+        sync::Arc::new(Self {
+            version: version.to_owned(),
+            up: true.into(),
+            panics: false.into(),
+            calls: 0.into(),
+        })
+    }
+
+    pub fn go_down(&self) {
+        self.up.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn come_up(&self) {
+        self.up.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn make_the_macro_panic(&self, panics: bool) {
+        self.panics.store(panics, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// How many times the server has been asked to expand, whether it answered or not.
+    pub fn calls(&self) -> usize {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The fixture, loaded as a loader loads a workspace whose proc macros this server runs: the
+    /// fixture says `//- proc_macros: scripted` to have the derive.
+    pub fn load(
+        self: &sync::Arc<Self>,
+        #[rust_analyzer::rust_fixture] fixture: &str,
+    ) -> ChangeFixture {
+        ChangeFixture::parse_with_proc_macros(fixture, MiniCore::RAW_SOURCE, self.macros())
+    }
+
+    /// The macros of this server, as `ChangeFixture::parse_with_proc_macros` takes them; a
+    /// fixture says `//- proc_macros: scripted` to have them.
+    pub fn macros(self: &sync::Arc<Self>) -> Vec<(String, ProcMacro)> {
+        vec![(
+            r#"
+#[proc_macro_derive(Scripted)]
+pub fn scripted(input: TokenStream) -> TokenStream {
+    loop {}
+}
+"#
+            .into(),
+            ProcMacro {
+                name: Symbol::intern("Scripted"),
+                kind: ProcMacroKind::CustomDerive,
+                expander: sync::Arc::new(ScriptedExpander {
+                    identity: format!("scripted:{}", self.version),
+                    server: sync::Arc::clone(self),
+                }),
+                disabled: false,
+            },
+        )]
+    }
+}
+
+#[derive(Debug)]
+struct ScriptedExpander {
+    identity: String,
+    server: sync::Arc<ScriptedServer>,
+}
+
+impl std::fmt::Debug for ScriptedServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ScriptedServer({})", self.version)
+    }
+}
+
+impl ProcMacroExpander for ScriptedExpander {
+    fn identity(&self) -> Option<&str> {
+        Some(&self.identity)
+    }
+
+    fn expand(
+        &self,
+        _: &dyn SourceDatabase,
+        subtree: &TopSubtree,
+        _attrs: Option<&TopSubtree>,
+        _env: &Env,
+        _def_site: Span,
+        call_site: Span,
+        _mixed_site: Span,
+        _current_dir: String,
+    ) -> Result<TopSubtree, ProcMacroExpansionError> {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.server.calls.fetch_add(1, SeqCst);
+        if !self.server.up.load(SeqCst) {
+            return Err(ProcMacroExpansionError::System("the server is not running".into()));
+        }
+        if self.server.panics.load(SeqCst) {
+            return Err(ProcMacroExpansionError::Panic("the macro panicked".into()));
+        }
+        let mut iter = subtree.iter();
+        let ident = loop {
+            match iter.next() {
+                Some(TtElement::Leaf(tt::Leaf::Ident(keyword)))
+                    if matches!(keyword.sym.as_str(), "struct" | "enum" | "union") =>
+                {
+                    let Some(TtElement::Leaf(tt::Leaf::Ident(ident))) = iter.next() else {
+                        return Err(ProcMacroExpansionError::Panic("incorrect Input".into()));
+                    };
+                    break ident.clone();
+                }
+                Some(_) => {}
+                None => return Err(ProcMacroExpansionError::Panic("incorrect Input".into())),
+            }
+        };
+        let made = tt::Ident {
+            sym: Symbol::intern(&format!("{}By{}", ident.sym, self.server.version)),
+            span: call_site,
+            kind: tt::IdentKind::Normal,
+        };
+        Ok(quote! { call_site =>
+            pub struct #made;
+        })
+    }
+
+    /// The same macro of the same dylib, and the same server: what a server that is started again
+    /// made is not what the one that died made, though what they expand is the same.
+    fn eq_dyn(&self, other: &dyn ProcMacroExpander) -> bool {
+        let other_any: &dyn std::any::Any = other;
+        match other_any.downcast_ref::<Self>() {
+            Some(other) => {
+                self.identity == other.identity && sync::Arc::ptr_eq(&self.server, &other.server)
+            }
+            None => other.identity() == Some(self.identity.as_str()),
+        }
+    }
+}
