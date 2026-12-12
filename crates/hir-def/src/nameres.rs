@@ -57,8 +57,6 @@ pub mod proc_macro;
 pub mod stable;
 
 #[cfg(test)]
-mod module_lookup;
-#[cfg(test)]
 mod tests;
 
 use std::ops::{Deref, DerefMut, Index, IndexMut};
@@ -299,7 +297,7 @@ impl std::ops::Index<ModuleIdLt<'_>> for DefMap {
     type Output = ModuleData;
 
     fn index(&self, id: ModuleIdLt<'_>) -> &ModuleData {
-        self.modules.module_data(id).unwrap_or_else(|| {
+        self.modules.get(&unsafe { id.to_static() }).unwrap_or_else(|| {
             // Said as an event first, so that the log has the steps that were running, which the
             // panic's message does not.
             let module_crate = salsa::with_attached_database(|db| id.krate(db))
@@ -944,15 +942,6 @@ impl ModulesMap {
 
     fn iter_mut(&mut self) -> impl Iterator<Item = (ModuleId, &mut ModuleData)> + '_ {
         self.inner.iter_mut().map(|(&k, v)| (k, v))
-    }
-
-    /// The data of a module, or `None` if the map has none for it: the lookup that `Index` makes,
-    /// for code that has something to do when there is none, so that it does not take the
-    /// lifetime off an id itself.
-    pub fn module_data(&self, id: ModuleIdLt<'_>) -> Option<&ModuleData> {
-        // SAFETY: the id with its lifetime off is compared with the keys, by its number, with no
-        // field of it read, and is gone when the lookup is: it is not kept, and not given out.
-        self.inner.get(&unsafe { id.to_static() })
     }
 }
 
