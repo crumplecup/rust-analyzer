@@ -134,6 +134,31 @@ fn a_server_that_dies_and_is_started_again_does_not_leave_its_failures() {
     assert_eq!(count(&executed, "expand_proc_macro_of"), 1);
 }
 
+/// A server that is started again runs the same dylib, so what the one before it expanded is
+/// what it would expand: that is kept, and the next expansion is the new server's.
+#[test]
+fn a_server_that_is_started_again_keeps_what_the_one_before_it_expanded() {
+    let server = ScriptedServer::new("1");
+    let mut db = built(&server, FIXTURE);
+    ask_saved(&db);
+    assert_eq!(server.calls(), 2);
+    server.go_down();
+
+    let again = ScriptedServer::new("1");
+    load(&mut db, &again, FIXTURE);
+    let (answer, executed) = ask_saved(&db);
+    assert!(made_by(&answer, "ABy1") && made_by(&answer, "BBy1"), "{answer}");
+    assert_eq!(again.calls(), 0, "nothing was expanded again: {executed:#?}");
+    assert_eq!(count(&executed, "expand_proc_macro_of"), 0, "{executed:#?}");
+
+    // What is expanded now is expanded by the server that is running, and only what changed.
+    load(&mut db, &again, EDITED);
+    let (after, _) = ask_saved(&db);
+    assert!(made_by(&after, "ABy1") && made_by(&after, "BBy1"), "{after}");
+    assert_eq!(again.calls(), 1);
+    assert_eq!(server.calls(), 2, "the server that died was asked again");
+}
+
 #[test]
 fn a_server_that_dies_in_a_database_that_was_not_restored_does_not_leave_its_failures() {
     let server = ScriptedServer::new("1");
@@ -146,8 +171,10 @@ fn a_server_that_dies_in_a_database_that_was_not_restored_does_not_leave_its_fai
 
     let again = ScriptedServer::new("1");
     load(&mut db, &again, EDITED);
-    let (up, _) = ask_saved(&db);
-    assert!(made_by(&up, "ABy1"), "{up}");
+    let (up, executed) = ask_saved(&db);
+    assert!(made_by(&up, "ABy1") && made_by(&up, "BBy1"), "{up}");
+    assert_eq!(again.calls(), 1, "only the derive whose expansion failed is expanded again");
+    assert_eq!(count(&executed, "expand_proc_macro_of"), 1, "{executed:#?}");
 }
 
 #[test]
