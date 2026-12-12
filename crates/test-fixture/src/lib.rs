@@ -709,6 +709,21 @@ pub fn generate_suffixed_type(_attr: TokenStream, input: TokenStream) -> TokenSt
                 disabled: false,
             },
         ),
+        (
+            r#"
+#[proc_macro_derive(DeriveInConst)]
+pub fn derive_in_const(input: TokenStream) -> TokenStream {
+    loop {}
+}
+"#
+            .into(),
+            ProcMacro {
+                name: Symbol::intern("DeriveInConst"),
+                kind: ProcMacroKind::CustomDerive,
+                expander: sync::Arc::new(DeriveInConstProcMacroExpander),
+                disabled: false,
+            },
+        ),
     ])
 }
 
@@ -1283,6 +1298,66 @@ impl ProcMacroExpander for GenerateSuffixedTypeProcMacroExpander {
         };
 
         Ok(ret)
+    }
+
+    fn eq_dyn(&self, other: &dyn ProcMacroExpander) -> bool {
+        other.type_id() == TypeId::of::<Self>()
+    }
+}
+
+/// A derive that does what the derives of libraries do: it puts the impls in an unnamed const,
+/// `const _: () = { ... };`, one of each kind. It is for types that have no generics, and the trait
+/// is `dep::Thing`, so that a fixture needs a crate called `dep` that has one.
+#[derive(Debug)]
+struct DeriveInConstProcMacroExpander;
+impl ProcMacroExpander for DeriveInConstProcMacroExpander {
+    fn identity(&self) -> Option<&str> {
+        Some("test-fixture:DeriveInConstProcMacroExpander")
+    }
+
+    fn expand(
+        &self,
+        _: &dyn SourceDatabase,
+        subtree: &TopSubtree,
+        _attrs: Option<&TopSubtree>,
+        _env: &Env,
+        _def_site: Span,
+        call_site: Span,
+        _mixed_site: Span,
+        _current_dir: String,
+    ) -> Result<TopSubtree, ProcMacroExpansionError> {
+        let mut iter = subtree.iter();
+        let ident = loop {
+            match iter.next() {
+                Some(TtElement::Leaf(tt::Leaf::Ident(keyword)))
+                    if matches!(keyword.sym.as_str(), "struct" | "enum" | "union") =>
+                {
+                    let Some(TtElement::Leaf(tt::Leaf::Ident(ident))) = iter.next() else {
+                        return Err(ProcMacroExpansionError::Panic("incorrect Input".into()));
+                    };
+                    break tt::Ident {
+                        sym: ident.sym.clone(),
+                        span: ident.span,
+                        kind: tt::IdentKind::Normal,
+                    };
+                }
+                Some(_) => {}
+                None => return Err(ProcMacroExpansionError::Panic("incorrect Input".into())),
+            }
+        };
+
+        // `quote!` has no way to write the `_` token, which is an identifier in a token tree.
+        let underscore =
+            tt::Ident { sym: Symbol::intern("_"), span: call_site, kind: tt::IdentKind::Normal };
+        let for_trait = ident.clone();
+        Ok(quote! { call_site =>
+            const #underscore: () = {
+                impl #ident {
+                    pub fn derived(&self) {}
+                }
+                impl ::dep::Thing for #for_trait {}
+            };
+        })
     }
 
     fn eq_dyn(&self, other: &dyn ProcMacroExpander) -> bool {
