@@ -86,6 +86,11 @@ impl SourceDatabase for TestDB {
         files.set_file_text(self, file_id, text);
     }
 
+    fn set_file_text_arc(&mut self, file_id: base_db::FileId, text: Arc<str>) {
+        let files = Arc::clone(&self.files);
+        files.set_file_text_arc(self, file_id, text);
+    }
+
     fn set_file_text_with_durability(
         &mut self,
         file_id: base_db::FileId,
@@ -176,7 +181,7 @@ impl TestDB {
             .into_iter()
             .filter_map(|file_id| {
                 let text = self.file_text(file_id.file_id(self));
-                let annotations = extract_annotations(text.text(self));
+                let annotations = extract_annotations(&text.text(self));
                 if annotations.is_empty() {
                     return None;
                 }
