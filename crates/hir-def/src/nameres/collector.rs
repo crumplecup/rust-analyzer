@@ -2569,8 +2569,7 @@ impl ModCollector<'_, '_> {
         } else {
             // Case 2: normal `macro_rules!` macro
             let id = InFile::new(self.file_id(), ast_id);
-            let decl_expander = id.upcast().decl_macro_expander(self.def_collector.db, krate);
-            let styles = decl_expander.mac.rule_styles();
+            let styles = id.upcast().decl_macro_rule_styles(self.def_collector.db, krate);
             MacroExpander::Declarative { styles }
         };
         let allow_internal_unsafe = attrs.by_key(sym::allow_internal_unsafe).exists();
@@ -2645,8 +2644,7 @@ impl ModCollector<'_, '_> {
         } else {
             // Case 2: normal `macro`
             let id = InFile::new(self.file_id(), ast_id);
-            let decl_expander = id.upcast().decl_macro_expander(self.def_collector.db, krate);
-            let styles = decl_expander.mac.rule_styles();
+            let styles = id.upcast().decl_macro_rule_styles(self.def_collector.db, krate);
             MacroExpander::Declarative { styles }
         };
         let allow_internal_unsafe = attrs.by_key(sym::allow_internal_unsafe).exists();

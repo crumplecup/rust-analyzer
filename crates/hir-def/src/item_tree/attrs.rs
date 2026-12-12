@@ -25,7 +25,7 @@ use tt::literal_from_str;
 
 use crate::item_tree::lower::Ctx;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum AttrsOrCfg {
     Enabled {
         attrs: AttrsOwned,
@@ -156,7 +156,7 @@ impl AttrsOrCfg {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct AttrsOwned(Box<[Attr]>);
 
 #[derive(Debug, Clone, Copy)]

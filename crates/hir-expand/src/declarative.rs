@@ -95,6 +95,22 @@ impl DeclarativeMacroExpander {
 
 #[salsa::tracked]
 impl AstId<ast::Macro> {
+    /// The styles of the rules of this decl macro, which is all that resolving a name to the
+    /// macro needs of its expander.
+    ///
+    /// This is a query of its own, and saved, so that what resolves names does not read the
+    /// expander, which is not saved, and so does not run again with it: after the file is
+    /// edited the expander is made again, the styles come out as they were, and the def map that
+    /// read them is left alone.
+    #[salsa::tracked(returns(copy), persist)]
+    pub fn decl_macro_rule_styles(
+        self,
+        db: &dyn SourceDatabase,
+        def_crate: Crate,
+    ) -> mbe::MacroCallStyles {
+        self.decl_macro_expander(db, def_crate).mac.rule_styles()
+    }
+
     /// Fetches (and compiles) the expander of this decl macro.
     #[salsa::tracked(returns(ref))]
     pub fn decl_macro_expander(

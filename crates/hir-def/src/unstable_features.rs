@@ -47,7 +47,12 @@ impl UnstableFeatures {
     ///
     /// This is also available as `DefMap::features()`. Use that if you have a DefMap available.
     /// Otherwise, use this, to not draw a dependency to the def map.
-    #[salsa::tracked(returns(ref))]
+    ///
+    /// Saved with the database, so that what reads the features of a crate (the lang items, and
+    /// through them the impl indexes of every crate that depends on it) is left alone when the
+    /// crate is edited and its features are as they were.
+    #[salsa::tracked(returns(ref), persist)]
+    #[allow(unused_lifetimes)] // the lifetime that `persist` adds to the query is not used here
     pub fn query(db: &dyn SourceDatabase, krate: Crate) -> UnstableFeatures {
         crate::crate_def_map(db, krate).features().clone()
     }
