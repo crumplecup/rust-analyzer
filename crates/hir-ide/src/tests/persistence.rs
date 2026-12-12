@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 
 use base_db::{FileId, SourceDatabase, all_crates};
 use expect_test::{Expect, expect};
-use hir_def::{ModuleDefId, nameres::crate_def_map};
+use hir_def::{ModuleDefId, expr_store::Body, nameres::crate_def_map};
 use hir_expand::name::Name;
 use test_fixture::WithFixture;
 
@@ -58,15 +58,79 @@ impl Alone {
 }
 "#;
 
-/// What the database says about every crate: its definition map, written out, after its impl
-/// indexes have been read.
-fn answers(db: &TestDB) -> String {
+/// What the database says about every crate: its definition map, written out; what the impl
+/// indexes hold, by what the impls are for and what they are of, and how many they hold in all;
+/// and, if asked, the definition map of every block in the body of every function. Reading these
+/// is what makes the queries that are saved run. Finding the blocks needs the bodies, which are not
+/// saved, so a restored database is asked for them only to compare its answers, and not to count
+/// what it executes to give what it was saved with.
+fn answers(db: &TestDB, with_blocks: bool) -> String {
     crate::attach_db(db, || {
         let mut out = String::new();
-        for &krate in all_crates(db).iter() {
-            out += &crate_def_map(db, krate).dump(db);
-            InherentImpls::for_crate(db, krate);
-            TraitImpls::for_crate(db, krate);
+        let crates = all_crates(db);
+        let (mut adts, mut traits) = (Vec::new(), Vec::new());
+        for (c, &krate) in crates.iter().enumerate() {
+            let def_map = crate_def_map(db, krate);
+            out += &def_map.dump(db);
+            for (m, (module_id, data)) in def_map.modules().enumerate() {
+                for (name, per_ns) in data.scope.entries() {
+                    match per_ns.take_types() {
+                        Some(ModuleDefId::AdtId(adt)) => {
+                            adts.push((format!("{c}:{m}:{}", name.as_str()), adt))
+                        }
+                        Some(ModuleDefId::TraitId(it)) => {
+                            traits.push((format!("{c}:{m}:{}", name.as_str()), it))
+                        }
+                        _ => {}
+                    }
+                }
+                let mut functions = Vec::new();
+                if !with_blocks {
+                    continue;
+                }
+                super::visit_module(db, def_map, module_id, &mut |def| {
+                    if let ModuleDefId::FunctionId(function) = def {
+                        functions.push(function);
+                    }
+                });
+                for function in functions {
+                    for (_, block_def_map) in Body::of(db, function.into()).blocks(db) {
+                        out += &format!("block in {c}:{m}\n{}", block_def_map.dump(db));
+                    }
+                }
+            }
+        }
+        for (c, &krate) in crates.iter().enumerate() {
+            let inherent = InherentImpls::for_crate(db, krate);
+            let of_traits = TraitImpls::for_crate(db, krate);
+            out += &format!(
+                "crate {c}: {} inherent, {} trait impls\n",
+                inherent.impl_count(),
+                of_traits.impl_count()
+            );
+            for (label, adt) in &adts {
+                let self_ty = SimplifiedType::Adt(SolverDefId::AdtId(*adt));
+                let n = inherent.for_self_ty(&self_ty).len();
+                if n != 0 {
+                    out += &format!("crate {c}: inherent impls of {label}: {n}\n");
+                }
+                for (trait_label, it) in &traits {
+                    let (impls, derived) = of_traits.for_trait_and_self_ty(*it, &self_ty);
+                    if !impls.is_empty() || !derived.is_empty() {
+                        out += &format!(
+                            "crate {c}: {trait_label} for {label}: {} + {} derived\n",
+                            impls.len(),
+                            derived.len()
+                        );
+                    }
+                }
+            }
+            for (trait_label, it) in &traits {
+                let n = of_traits.blanket_impls(*it).len();
+                if n != 0 {
+                    out += &format!("crate {c}: blanket impls of {trait_label}: {n}\n");
+                }
+            }
         }
         out
     })
@@ -74,8 +138,17 @@ fn answers(db: &TestDB) -> String {
 
 /// The answers, and the queries that executed to give them, in a fixed order.
 fn ask(db: &TestDB) -> (String, Vec<String>) {
+    ask_with(db, true)
+}
+
+/// As [`ask`], for what is saved alone: this is what a restored database gives without work.
+fn ask_saved(db: &TestDB) -> (String, Vec<String>) {
+    ask_with(db, false)
+}
+
+fn ask_with(db: &TestDB, with_blocks: bool) -> (String, Vec<String>) {
     let mut answer = String::new();
-    let (mut executed, _) = db.log_executed(|| answer = answers(db));
+    let (mut executed, _) = db.log_executed(|| answer = answers(db, with_blocks));
     executed.sort();
     (answer, executed)
 }
@@ -96,7 +169,7 @@ fn edit(db: &mut TestDB, file: u32, text: &str) {
 /// bytes. Both have been asked nothing since, and what the first answered is returned.
 fn live_and_restored() -> (TestDB, TestDB, String) {
     let mut live = TestDB::with_files(FIXTURE);
-    let (answer, executed) = ask(&live);
+    let (answer, executed) = ask_saved(&live);
     assert!(!executed.is_empty(), "the first question should have had work to do");
     let restored = TestDB::restore(&live.save());
     (live, restored, answer)
@@ -106,7 +179,7 @@ fn live_and_restored() -> (TestDB, TestDB, String) {
 fn a_restored_database_executes_nothing_to_answer_what_it_was_asked() {
     let (_live, restored, answer) = live_and_restored();
 
-    let (restored_answer, executed) = ask(&restored);
+    let (restored_answer, executed) = ask_saved(&restored);
 
     assert_eq!(restored_answer, answer);
     assert!(executed.is_empty(), "a restored database re-executed: {executed:#?}");
@@ -118,13 +191,13 @@ fn a_restored_database_that_is_saved_again_still_executes_nothing() {
     // Nothing is asked of it before it is saved: what it holds is what it was restored from.
     let mut twice = TestDB::restore(&restored.save());
 
-    let (twice_answer, executed) = ask(&twice);
+    let (twice_answer, executed) = ask_saved(&twice);
     assert_eq!(twice_answer, answer);
     assert!(executed.is_empty(), "a database restored twice re-executed: {executed:#?}");
 
     // And one that was asked, and saved after that.
     let thrice = TestDB::restore(&twice.save());
-    let (thrice_answer, executed) = ask(&thrice);
+    let (thrice_answer, executed) = ask_saved(&thrice);
     assert_eq!(thrice_answer, answer);
     assert!(executed.is_empty(), "a database restored three times re-executed: {executed:#?}");
 }
@@ -138,7 +211,7 @@ fn setting_the_text_a_file_already_has_executes_nothing() {
     let same = text_of(&restored, INNER);
     edit(&mut restored, INNER, &same);
 
-    let (restored_answer, executed) = ask(&restored);
+    let (restored_answer, executed) = ask_saved(&restored);
     assert_eq!(restored_answer, answer);
     assert!(executed.is_empty(), "setting unchanged text re-executed: {executed:#?}");
 }
@@ -427,7 +500,7 @@ fn what_a_body_edit_executes_after_a_restore() {
     let text = with_a_body_edit(&text_of(&TestDB::with_files(FIXTURE), MAIN));
     let (_live, mut restored, _) = live_and_restored();
     edit(&mut restored, MAIN, &text);
-    let (_, mut executed) = ask(&restored);
+    let (_, mut executed) = ask_saved(&restored);
     executed.dedup();
 
     let expected: Expect = expect![[r#"
@@ -457,3 +530,5 @@ fn what_a_body_edit_executes_after_a_restore() {
         ]"#]];
     expected.assert_eq(&format!("{executed:#?}"));
 }
+
+mod shapes;
