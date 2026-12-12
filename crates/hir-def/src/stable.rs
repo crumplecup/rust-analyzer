@@ -8,8 +8,8 @@
 use hir_expand::stable::{StableCx, StableHash};
 
 use crate::{
-    AdtId, AssocItemLoc, BlockId, BuiltinDeriveImplId, BuiltinDeriveImplLoc, EnumVariantLoc,
-    ItemContainerId, ItemLoc, Macro2Loc, MacroId, MacroRulesLoc, ModuleDefId, ModuleId,
+    AdtId, AssocItemLoc, BlockIdLt, BuiltinDeriveImplId, BuiltinDeriveImplLoc, EnumVariantLoc,
+    ItemContainerId, ItemLoc, Macro2Loc, MacroId, MacroRulesLoc, ModuleDefId, ModuleIdLt,
     ProcMacroLoc, visibility::Visibility,
 };
 use span::AstIdNode;
@@ -88,27 +88,25 @@ impl StableHash for BuiltinDeriveImplId {
     }
 }
 
-impl StableHash for ModuleId {
+// For an id of any lifetime, and not the one that has it taken off: what is read from one (the
+// block it is in, the module above it) has the lifetime of the borrow of the database, and is
+// hashed as it is.
+impl StableHash for ModuleIdLt<'_> {
     fn stable_hash(&self, cx: &mut StableCx<'_>) {
         // A module is its crate, the block it is in if it is in one, its name and where it is.
         cx.tag("module");
         self.krate(cx.db).stable_hash(cx);
-        // SAFETY: it is hashed while the query that made it is still running, and not kept.
-        self.block(cx.db).map(|block| unsafe { block.to_static() }).stable_hash(cx);
+        self.block(cx.db).stable_hash(cx);
         self.name_or_empty(cx.db).stable_hash(cx);
-        // SAFETY: it is hashed while the query that made it is still running, and not kept.
-        self.containing_module_inside_def_map(cx.db)
-            .map(|parent| unsafe { parent.to_static() })
-            .stable_hash(cx);
+        self.containing_module_inside_def_map(cx.db).stable_hash(cx);
     }
 }
 
-impl StableHash for BlockId {
+impl StableHash for BlockIdLt<'_> {
     fn stable_hash(&self, cx: &mut StableCx<'_>) {
         cx.tag("block");
         self.ast_id(cx.db).stable_hash(cx);
-        // SAFETY: as above.
-        unsafe { self.module(cx.db).to_static() }.stable_hash(cx);
+        self.module(cx.db).stable_hash(cx);
     }
 }
 

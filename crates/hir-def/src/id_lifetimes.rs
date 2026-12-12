@@ -46,7 +46,7 @@ fn made<'db>(db: &'db dyn SourceDatabase, krate: Crate) -> Made<'db> {
     Made { root, block, in_block, child }
 }
 
-fn hash_of(db: &TestDB, module: ModuleId) -> u64 {
+fn hash_of(db: &TestDB, module: ModuleIdLt<'_>) -> u64 {
     let mut cx = StableCx::new(db);
     module.stable_hash(&mut cx);
     cx.finish().hash
@@ -99,8 +99,8 @@ fn ids_with_the_lifetime_off_are_found_by_those_that_are_made_again() {
 fn a_module_is_hashed_by_what_it_is_in_the_same_way_each_time() {
     let db = TestDB::with_files("//- /main.rs crate:main\n");
     let made = made(&db, db.fetch_test_crate());
-    let [root, in_block, child] =
-        [made.root, made.in_block, made.child].map(|it| unsafe { it.to_static() });
+    // Hashed as they are: no lifetime is taken off to do it.
+    let (root, in_block, child) = (made.root, made.in_block, made.child);
 
     assert_eq!(hash_of(&db, root), hash_of(&db, root));
     assert_eq!(hash_of(&db, in_block), hash_of(&db, in_block));
