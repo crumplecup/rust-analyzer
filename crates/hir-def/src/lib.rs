@@ -70,6 +70,8 @@ mod id_lifetimes;
 #[cfg(test)]
 mod macro_expansion_tests;
 #[cfg(test)]
+mod restore_errors;
+#[cfg(test)]
 mod test_db;
 
 use std::{
