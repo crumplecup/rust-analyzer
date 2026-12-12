@@ -10,7 +10,7 @@ type DefaultSpan = span::Span;
 #[cfg(not(feature = "in-ra"))]
 pub enum DefaultSpan {}
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 // The discriminants are important for `storage.rs` decoding.
 pub enum IdentKind {
@@ -65,14 +65,14 @@ pub struct DelimSpan<Span = DefaultSpan> {
     pub close: Span,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Delimiter<Span = DefaultSpan> {
     pub open: Span,
     pub close: Span,
     pub kind: DelimiterKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 // The discriminants are important for decoding for `storage.rs`.
 pub enum DelimiterKind {
@@ -162,7 +162,7 @@ impl<Span> Literal<Span> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Punct<Span = DefaultSpan> {
     pub char: char,
     pub spacing: Spacing,
@@ -174,7 +174,7 @@ pub struct Punct<Span = DefaultSpan> {
 /// guide pretty-printing, which is where the `JointHidden` value (which isn't
 /// part of `proc_macro::Spacing`) comes in useful.
 // The discriminants are important for decoding for `storage.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Spacing {
     /// The token cannot join with the following token to form a compound
@@ -232,7 +232,7 @@ pub enum Spacing {
 }
 
 /// Identifier or keyword.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Ident<Span = DefaultSpan> {
     pub sym: Symbol,
     pub span: Span,

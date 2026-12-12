@@ -17,7 +17,7 @@ cov-mark = "2.0.0"
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["derive"] }
 smallvec.workspace = true
-arrayvec.workspace = true
+arrayvec = { workspace = true, features = ["serde"] }
 ra-ap-rustc_lexer.workspace = true
 salsa.workspace = true
 bitflags.workspace = true
