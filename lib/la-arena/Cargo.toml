@@ -9,5 +9,11 @@ categories = ["data-structures", "memory-management", "rust-patterns"]
 edition = "2024"
 rust-version = "1.85"
 
+[dependencies]
+serde = { version = "1.0.219", optional = true }
+
+[features]
+serde = ["dep:serde"]
+
 [lints]
 workspace = true

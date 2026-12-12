@@ -302,3 +302,17 @@ impl<'a, IDX, V> OccupiedEntry<'a, IDX, V> {
         self.slot.take().expect("Occupied")
     }
 }
+
+#[cfg(feature = "serde")]
+impl<IDX, V: serde::Serialize> serde::Serialize for ArenaMap<IDX, V> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.v.serialize(serializer)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de, IDX, V: serde::Deserialize<'de>> serde::Deserialize<'de> for ArenaMap<IDX, V> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Vec::<Option<V>>::deserialize(deserializer).map(|v| ArenaMap { v, _ty: PhantomData })
+    }
+}

@@ -40,7 +40,7 @@ salsa = { git = "https://github.com/crumplecup/salsa", branch = "persistence" }
 # rowan = { path = "../rowan" }
 
 # line-index = { path = "lib/line-index" }
-# la-arena = { path = "lib/la-arena" }
+la-arena = { path = "lib/la-arena" }
 # lsp-server = { path = "lib/lsp-server" }
 
 

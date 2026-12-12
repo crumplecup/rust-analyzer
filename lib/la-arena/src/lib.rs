@@ -522,3 +522,44 @@ impl<T> Extend<T> for Arena<T> {
         }
     }
 }
+
+#[cfg(feature = "serde")]
+mod serde_impls {
+    use super::{Arena, Idx, RawIdx};
+
+    impl serde::Serialize for RawIdx {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            self.0.serialize(serializer)
+        }
+    }
+
+    impl<'de> serde::Deserialize<'de> for RawIdx {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            u32::deserialize(deserializer).map(RawIdx)
+        }
+    }
+
+    impl<T> serde::Serialize for Idx<T> {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            self.raw.serialize(serializer)
+        }
+    }
+
+    impl<'de, T> serde::Deserialize<'de> for Idx<T> {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            RawIdx::deserialize(deserializer).map(Idx::from_raw)
+        }
+    }
+
+    impl<T: serde::Serialize> serde::Serialize for Arena<T> {
+        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            self.data.serialize(serializer)
+        }
+    }
+
+    impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for Arena<T> {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            Vec::<T>::deserialize(deserializer).map(|data| Arena { data })
+        }
+    }
+}
