@@ -131,6 +131,23 @@ pub(crate) struct ExpandProcAttrMacros {
     pub(crate) enabled: bool,
 }
 
+/// Say which saved queries stand for which that are not. A saved query that read a signature is
+/// saved as having read its fingerprint, so that an edit to the file of an item that leaves its
+/// signature as it was leaves alone what read it (see `signatures::fingerprint_of`).
+///
+/// This is a choice of the host, and not kept by a database that is saved: call it on every
+/// database made, whether it is empty or restored, before it is saved. Returns whether every one
+/// was found.
+pub fn register_cutoffs(db: &dyn SourceDatabase) -> bool {
+    let db: &dyn salsa::Database = db.as_dyn_database();
+    // Every one is registered, even after one that is not found.
+    let mut all = true;
+    for &(query, fingerprint) in signatures::CUTOFFS {
+        all &= <dyn salsa::Database>::register_cutoff(db, query, fingerprint);
+    }
+    all
+}
+
 pub fn set_expand_proc_attr_macros(db: &mut dyn SourceDatabase, enabled: bool) {
     if let Some(expand_proc_attr_macros) = ExpandProcAttrMacros::try_get(db) {
         if expand_proc_attr_macros.enabled(db) != enabled {
@@ -688,7 +705,7 @@ pub struct TupleFieldId {
     pub index: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
 pub struct TypeOrConstParamId {
     // FIXME: Store this as an erased `salsa::Id` to save space
     pub parent: GenericDefId,
@@ -696,7 +713,7 @@ pub struct TypeOrConstParamId {
 }
 
 /// A TypeOrConstParamId with an invariant that it actually belongs to a type
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 pub struct TypeParamId(TypeOrConstParamId);
 
 impl TypeParamId {
@@ -757,7 +774,7 @@ impl From<ConstParamId> for TypeOrConstParamId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 pub struct LifetimeParamId {
     // FIXME: Store this as an erased `salsa::Id` to save space
     pub parent: GenericDefId,
@@ -989,7 +1006,9 @@ impl_from!(
     for ModuleDefId
 );
 
-#[derive(Debug, PartialOrd, Ord, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype)]
+#[derive(
+    Debug, PartialOrd, Ord, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype, serde::Serialize,
+)]
 pub enum GenericDefId {
     AdtId(AdtId),
     // consts can have type parameters from their parents (i.e. associated consts of traits)
@@ -1163,7 +1182,9 @@ impl CallableDefId {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, salsa::Supertype)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, salsa::Supertype, serde::Serialize, serde::Deserialize,
+)]
 pub enum AttrDefId {
     ModuleId(ModuleId),
     AdtId(AdtId),

@@ -12,7 +12,7 @@ use hir_expand::{
 };
 use intern::Interned;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum Path {
     /// `BarePath` is used when the path has neither generics nor type anchor, since the vast majority of paths
     /// are in this category, and splitting `Path` this way allows it to be more thin. When the path has either generics
@@ -33,14 +33,14 @@ const _: () = {
     assert!(size_of::<Option<Path>>() == 24);
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 pub struct NormalPath {
     pub generic_args: Box<[Option<GenericArgs>]>,
     pub type_anchor: Option<TypeRefId>,
     pub mod_path: Interned<ModPath>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum GenericArgsParentheses {
     No,
     /// Bounds of the form `Type::method(..): Send` or `impl Trait<method(..): Send>`,
@@ -55,7 +55,7 @@ pub enum GenericArgsParentheses {
 
 /// Generic arguments to a path segment (e.g. the `i32` in `Option<i32>`). This
 /// also includes bindings of associated types, like in `Iterator<Item = Foo>`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 pub struct GenericArgs {
     pub args: Box<[GenericArg]>,
     /// This specifies whether the args contain a Self type as the first
@@ -71,7 +71,7 @@ pub struct GenericArgs {
 }
 
 /// An associated type binding like in `Iterator<Item = T>`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 pub struct AssociatedTypeBinding {
     /// The name of the associated type.
     pub name: Name,
@@ -88,7 +88,7 @@ pub struct AssociatedTypeBinding {
 }
 
 /// A single generic argument.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum GenericArg {
     Type(TypeRefId),
     Lifetime(LifetimeRefId),

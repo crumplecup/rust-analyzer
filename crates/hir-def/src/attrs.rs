@@ -289,7 +289,7 @@ fn match_attr_flags(attr_flags: &mut AttrFlags, attr: ast::Meta) -> ControlFlow<
 }
 
 bitflags::bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
     pub struct AttrFlags: u64 {
         const RUST_ANALYZER_SKIP = 1 << 0;
 
@@ -605,7 +605,8 @@ fn extract_cfgs(result: &mut Vec<CfgExpr>, attr: ast::Meta) -> ControlFlow<Infal
 
 #[salsa::tracked]
 impl AttrFlags {
-    #[salsa::tracked(returns(copy))]
+    #[salsa::tracked(returns(copy), persist)]
+    #[allow(unused_lifetimes)]
     pub fn query(db: &dyn SourceDatabase, owner: AttrDefId) -> AttrFlags {
         let mut attr_flags = AttrFlags::empty();
         collect_attrs(db, owner, |attr| match_attr_flags(&mut attr_flags, attr));

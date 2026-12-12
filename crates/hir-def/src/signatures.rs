@@ -41,7 +41,7 @@ fn as_name_opt(name: Option<ast::Name>) -> Name {
     name.map_or_else(Name::missing, |it| it.as_name())
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct StructSignature {
     pub name: Name,
     pub generic_params: GenericParams,
@@ -51,7 +51,7 @@ pub struct StructSignature {
 }
 
 bitflags! {
-    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize)]
     pub struct StructFlags: u16 {
         /// Indicates whether this struct has `#[repr]`.
         const HAS_REPR = 1 << 0;
@@ -74,10 +74,25 @@ bitflags! {
     }
 }
 
+/// The fingerprint of the signature of a struct, saved with the database: see [`trait_signature_fingerprint`].
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn struct_signature_fingerprint(db: &dyn SourceDatabase, id: StructId) -> u64 {
+    if !still_there(db, id.lookup(db)) {
+        return GONE;
+    }
+    fingerprint_of(StructSignature::signature(db, id))
+}
+
 #[salsa::tracked]
 impl StructSignature {
+    pub fn of(db: &dyn SourceDatabase, id: StructId) -> &Self {
+        struct_signature_fingerprint(db, id);
+        Self::signature(db, id)
+    }
+
     #[salsa::tracked(returns(deref))]
-    pub fn of(db: &dyn SourceDatabase, id: StructId) -> Arc<Self> {
+    fn signature(db: &dyn SourceDatabase, id: StructId) -> Arc<Self> {
         Self::with_source_map(db, id).0.clone()
     }
 
@@ -155,7 +170,7 @@ fn adt_shape(adt_kind: ast::StructKind) -> FieldsShape {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct UnionSignature {
     pub name: Name,
     pub generic_params: GenericParams,
@@ -163,10 +178,25 @@ pub struct UnionSignature {
     pub flags: StructFlags,
 }
 
+/// The fingerprint of the signature of an union, saved with the database: see [`trait_signature_fingerprint`].
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn union_signature_fingerprint(db: &dyn SourceDatabase, id: UnionId) -> u64 {
+    if !still_there(db, id.lookup(db)) {
+        return GONE;
+    }
+    fingerprint_of(UnionSignature::signature(db, id))
+}
+
 #[salsa::tracked]
 impl UnionSignature {
+    pub fn of(db: &dyn SourceDatabase, id: UnionId) -> &Self {
+        union_signature_fingerprint(db, id);
+        Self::signature(db, id)
+    }
+
     #[salsa::tracked(returns(deref))]
-    pub fn of(db: &dyn SourceDatabase, id: UnionId) -> Arc<Self> {
+    fn signature(db: &dyn SourceDatabase, id: UnionId) -> Arc<Self> {
         Self::with_source_map(db, id).0.clone()
     }
 
@@ -220,7 +250,7 @@ impl UnionSignature {
 }
 
 bitflags! {
-    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    #[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize)]
     pub struct EnumFlags: u8 {
         /// Indicates whether this enum has `#[repr]`.
         const HAS_REPR = 1 << 0;
@@ -231,7 +261,7 @@ bitflags! {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct EnumSignature {
     pub name: Name,
     pub generic_params: GenericParams,
@@ -239,10 +269,25 @@ pub struct EnumSignature {
     pub flags: EnumFlags,
 }
 
+/// The fingerprint of the signature of an enum, saved with the database: see [`trait_signature_fingerprint`].
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn enum_signature_fingerprint(db: &dyn SourceDatabase, id: EnumId) -> u64 {
+    if !still_there(db, id.lookup(db)) {
+        return GONE;
+    }
+    fingerprint_of(EnumSignature::signature(db, id))
+}
+
 #[salsa::tracked]
 impl EnumSignature {
+    pub fn of(db: &dyn SourceDatabase, id: EnumId) -> &Self {
+        enum_signature_fingerprint(db, id);
+        Self::signature(db, id)
+    }
+
     #[salsa::tracked(returns(deref))]
-    pub fn of(db: &dyn SourceDatabase, id: EnumId) -> Arc<Self> {
+    fn signature(db: &dyn SourceDatabase, id: EnumId) -> Arc<Self> {
         Self::with_source_map(db, id).0.clone()
     }
 
@@ -305,14 +350,14 @@ impl EnumSignature {
     }
 }
 bitflags::bitflags! {
-    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
+    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default, serde::Serialize)]
     pub struct ConstFlags: u8 {
         const HAS_BODY = 1 << 1;
         const RUSTC_ALLOW_INCOHERENT_IMPL = 1 << 7;
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ConstSignature {
     pub name: Option<Name>,
     // generic_params: GenericParams,
@@ -321,10 +366,25 @@ pub struct ConstSignature {
     pub flags: ConstFlags,
 }
 
+/// The fingerprint of the signature of a const, saved with the database: see [`trait_signature_fingerprint`].
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn const_signature_fingerprint(db: &dyn SourceDatabase, id: ConstId) -> u64 {
+    if !still_there(db, id.lookup(db)) {
+        return GONE;
+    }
+    fingerprint_of(ConstSignature::signature(db, id))
+}
+
 #[salsa::tracked]
 impl ConstSignature {
+    pub fn of(db: &dyn SourceDatabase, id: ConstId) -> &Self {
+        const_signature_fingerprint(db, id);
+        Self::signature(db, id)
+    }
+
     #[salsa::tracked(returns(deref))]
-    pub fn of(db: &dyn SourceDatabase, id: ConstId) -> Arc<Self> {
+    fn signature(db: &dyn SourceDatabase, id: ConstId) -> Arc<Self> {
         Self::with_source_map(db, id).0.clone()
     }
 
@@ -368,7 +428,7 @@ impl ConstSignature {
 }
 
 bitflags::bitflags! {
-    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
+    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default, serde::Serialize)]
     pub struct StaticFlags: u8 {
         const HAS_BODY = 1 << 1;
         const MUTABLE    = 1 << 3;
@@ -379,7 +439,7 @@ bitflags::bitflags! {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct StaticSignature {
     pub name: Name,
 
@@ -389,10 +449,25 @@ pub struct StaticSignature {
     pub flags: StaticFlags,
 }
 
+/// The fingerprint of the signature of a static, saved with the database: see [`trait_signature_fingerprint`].
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn static_signature_fingerprint(db: &dyn SourceDatabase, id: StaticId) -> u64 {
+    if !still_there(db, id.lookup(db)) {
+        return GONE;
+    }
+    fingerprint_of(StaticSignature::signature(db, id))
+}
+
 #[salsa::tracked]
 impl StaticSignature {
+    pub fn of(db: &dyn SourceDatabase, id: StaticId) -> &Self {
+        static_signature_fingerprint(db, id);
+        Self::signature(db, id)
+    }
+
     #[salsa::tracked(returns(deref))]
-    pub fn of(db: &dyn SourceDatabase, id: StaticId) -> Arc<Self> {
+    fn signature(db: &dyn SourceDatabase, id: StaticId) -> Arc<Self> {
         Self::with_source_map(db, id).0.clone()
     }
 
@@ -444,7 +519,7 @@ impl StaticSignature {
 }
 
 bitflags::bitflags! {
-    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
+    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default, serde::Serialize)]
     pub struct ImplFlags: u8 {
         const NEGATIVE = 1 << 1;
         const DEFAULT = 1 << 2;
@@ -452,7 +527,7 @@ bitflags::bitflags! {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ImplSignature {
     pub generic_params: GenericParams,
     pub store: ExpressionStore,
@@ -461,10 +536,25 @@ pub struct ImplSignature {
     pub flags: ImplFlags,
 }
 
+/// The fingerprint of the signature of an impl, saved with the database: see [`trait_signature_fingerprint`].
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn impl_signature_fingerprint(db: &dyn SourceDatabase, id: ImplId) -> u64 {
+    if !still_there(db, id.lookup(db)) {
+        return GONE;
+    }
+    fingerprint_of(ImplSignature::signature(db, id))
+}
+
 #[salsa::tracked]
 impl ImplSignature {
+    pub fn of(db: &dyn SourceDatabase, id: ImplId) -> &Self {
+        impl_signature_fingerprint(db, id);
+        Self::signature(db, id)
+    }
+
     #[salsa::tracked(returns(deref))]
-    pub fn of(db: &dyn SourceDatabase, id: ImplId) -> Arc<Self> {
+    fn signature(db: &dyn SourceDatabase, id: ImplId) -> Arc<Self> {
         Self::with_source_map(db, id).0.clone()
     }
 
@@ -510,7 +600,7 @@ impl ImplSignature {
 }
 
 bitflags::bitflags! {
-    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
+    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default, serde::Serialize)]
     pub struct TraitFlags: u16 {
         const RUSTC_HAS_INCOHERENT_INHERENT_IMPLS = 1 << 1;
         const FUNDAMENTAL = 1 << 2;
@@ -524,7 +614,7 @@ bitflags::bitflags! {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct TraitSignature {
     pub name: Name,
     pub generic_params: GenericParams,
@@ -532,10 +622,73 @@ pub struct TraitSignature {
     pub flags: TraitFlags,
 }
 
+/// The signature queries, and the saved fingerprints that stand for them, by the names they are
+/// declared with.
+pub(crate) const CUTOFFS: &[(&str, &str)] = &[
+    ("TraitSignature::signature_", "trait_signature_fingerprint"),
+    ("StructSignature::signature_", "struct_signature_fingerprint"),
+    ("UnionSignature::signature_", "union_signature_fingerprint"),
+    ("EnumSignature::signature_", "enum_signature_fingerprint"),
+    ("ConstSignature::signature_", "const_signature_fingerprint"),
+    ("StaticSignature::signature_", "static_signature_fingerprint"),
+    ("ImplSignature::signature_", "impl_signature_fingerprint"),
+    ("FunctionSignature::signature_", "function_signature_fingerprint"),
+    ("TypeAliasSignature::signature_", "type_alias_signature_fingerprint"),
+];
+
+/// What a value is, as a number that is the same in every process: the hash of what it is saved
+/// as, which says each thing it holds and nothing that is only this process's (the ids that a
+/// process happens to give; a signature holds none).
+fn fingerprint_of<T: serde::Serialize>(value: &T) -> u64 {
+    match fingerprint_of_bytes(value) {
+        GONE => GONE + 1,
+        it => it,
+    }
+}
+
+/// What the fingerprint of the signature of an item that is no longer in its file is. A saved
+/// memo's dependencies are checked in no order, so the fingerprint of an item that an edit removed
+/// can be asked for before the definition map that would have said that it is gone: it must say
+/// so itself, and not fail to find the item. It is what no signature's fingerprint is.
+const GONE: u64 = 0;
+
+/// Whether the item is still written where its loc says.
+fn still_there<L: crate::AstIdLoc>(db: &dyn SourceDatabase, loc: &L) -> bool {
+    let id = loc.ast_id();
+    id.file_id.ast_id_map(db).contains_erased(id.value.erase())
+}
+
+fn fingerprint_of_bytes<T: serde::Serialize>(value: &T) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let bytes = rmp_serde::to_vec(value).expect("a signature is saved as bytes");
+    let mut hasher = rustc_hash::FxHasher::default();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The fingerprint of a trait's signature, saved with the database. A saved query that read the
+/// signature is saved as having read this instead (see `register_cutoffs`), so that it is left
+/// alone by an edit to the file of the trait that leaves the signature as it was, which is all
+/// that a restored database can know of what the signature read: that it read the file.
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn trait_signature_fingerprint(db: &dyn SourceDatabase, id: TraitId) -> u64 {
+    if !still_there(db, id.lookup(db)) {
+        return GONE;
+    }
+    fingerprint_of(TraitSignature::signature(db, id))
+}
+
 #[salsa::tracked]
 impl TraitSignature {
+    pub fn of(db: &dyn SourceDatabase, id: TraitId) -> &Self {
+        // Asked for first, so that it has a value to be saved by whenever the signature has.
+        trait_signature_fingerprint(db, id);
+        Self::signature(db, id)
+    }
+
     #[salsa::tracked(returns(deref))]
-    pub fn of(db: &dyn SourceDatabase, id: TraitId) -> Arc<Self> {
+    fn signature(db: &dyn SourceDatabase, id: TraitId) -> Arc<Self> {
         Self::with_source_map(db, id).0.clone()
     }
 
@@ -586,7 +739,7 @@ impl TraitSignature {
 }
 
 bitflags! {
-    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
+    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default, serde::Serialize)]
     pub struct FnFlags: u16 {
         const HAS_BODY = 1 << 1;
         const DEFAULT = 1 << 2;
@@ -609,21 +762,37 @@ bitflags! {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct FunctionSignature {
     pub name: Name,
     pub generic_params: GenericParams,
     pub store: ExpressionStore,
     pub params: Box<[TypeRefId]>,
     pub ret_type: Option<TypeRefId>,
+    #[serde(serialize_with = "crate::hir::type_ref::abi_as_str::serialize")]
     pub abi: ExternAbi,
     pub flags: FnFlags,
 }
 
+/// The fingerprint of the signature of a function, saved with the database: see [`trait_signature_fingerprint`].
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn function_signature_fingerprint(db: &dyn SourceDatabase, id: FunctionId) -> u64 {
+    if !still_there(db, id.lookup(db)) {
+        return GONE;
+    }
+    fingerprint_of(FunctionSignature::signature(db, id))
+}
+
 #[salsa::tracked]
 impl FunctionSignature {
+    pub fn of(db: &dyn SourceDatabase, id: FunctionId) -> &Self {
+        function_signature_fingerprint(db, id);
+        Self::signature(db, id)
+    }
+
     #[salsa::tracked(returns(deref))]
-    pub fn of(db: &dyn SourceDatabase, id: FunctionId) -> Arc<Self> {
+    fn signature(db: &dyn SourceDatabase, id: FunctionId) -> Arc<Self> {
         Self::with_source_map(db, id).0.clone()
     }
 
@@ -788,7 +957,7 @@ impl FunctionSignature {
 }
 
 bitflags! {
-    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
+    #[derive(Debug, Clone, Copy, Eq, PartialEq, Default, serde::Serialize)]
     pub struct TypeAliasFlags: u8 {
         const RUSTC_HAS_INCOHERENT_INHERENT_IMPL = 1 << 1;
         const IS_EXTERN = 1 << 6;
@@ -796,7 +965,7 @@ bitflags! {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 pub struct TypeAliasSignature {
     pub name: Name,
     pub generic_params: GenericParams,
@@ -806,10 +975,25 @@ pub struct TypeAliasSignature {
     pub flags: TypeAliasFlags,
 }
 
+/// The fingerprint of the signature of a typealias, saved with the database: see [`trait_signature_fingerprint`].
+#[salsa::tracked(persist, returns(copy))]
+#[allow(unused_lifetimes)]
+fn type_alias_signature_fingerprint(db: &dyn SourceDatabase, id: TypeAliasId) -> u64 {
+    if !still_there(db, id.lookup(db)) {
+        return GONE;
+    }
+    fingerprint_of(TypeAliasSignature::signature(db, id))
+}
+
 #[salsa::tracked]
 impl TypeAliasSignature {
+    pub fn of(db: &dyn SourceDatabase, id: TypeAliasId) -> &Self {
+        type_alias_signature_fingerprint(db, id);
+        Self::signature(db, id)
+    }
+
     #[salsa::tracked(returns(deref))]
-    pub fn of(db: &dyn SourceDatabase, id: TypeAliasId) -> Arc<Self> {
+    fn signature(db: &dyn SourceDatabase, id: TypeAliasId) -> Arc<Self> {
         Self::with_source_map(db, id).0.clone()
     }
 

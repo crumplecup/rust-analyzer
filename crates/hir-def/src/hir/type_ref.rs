@@ -12,7 +12,7 @@ use crate::{
     hir::{ExprId, PatId},
 };
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub enum Mutability {
     Shared,
     Mut,
@@ -54,7 +54,7 @@ impl Mutability {
     }
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub enum Rawness {
     RawPtr,
     Ref,
@@ -70,7 +70,7 @@ impl Rawness {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 /// A `TypeRefId` that is guaranteed to always be `TypeRef::Path`. We use this for things like
 /// impl's trait, that are always paths but need to be traced back to source code.
 pub struct PathId(TypeRefId);
@@ -87,12 +87,12 @@ impl PathId {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub struct TraitRef {
     pub path: PathId,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 /// A fn pointer.
 pub struct FnType {
     pub binder: Option<Box<[Name]>>,
@@ -100,7 +100,21 @@ pub struct FnType {
     pub params: Box<[(Option<Name>, TypeRefId)]>,
     pub is_varargs: bool,
     pub is_unsafe: bool,
+    #[serde(serialize_with = "abi_as_str::serialize")]
     pub abi: ExternAbi,
+}
+
+/// `ExternAbi` is saved as the string that spells it: what it is in the source, and the same in
+/// every process.
+pub(crate) mod abi_as_str {
+    use rustc_abi::ExternAbi;
+
+    pub(crate) fn serialize<S: serde::Serializer>(
+        abi: &ExternAbi,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(abi.as_str())
+    }
 }
 
 impl FnType {
@@ -111,13 +125,13 @@ impl FnType {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub struct ArrayType {
     pub ty: TypeRefId,
     pub len: ConstRef,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub struct RefType {
     pub ty: TypeRefId,
     pub lifetime: Option<LifetimeRefId>,
@@ -125,7 +139,7 @@ pub struct RefType {
 }
 
 /// Compare ty::Ty
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub enum TypeRef {
     Never,
     Placeholder,
@@ -152,7 +166,7 @@ pub type TypeRefId = Idx<TypeRef>;
 
 pub type LifetimeRefId = Idx<LifetimeRef>;
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub enum LifetimeRef {
     Named(Name),
     Static,
@@ -161,7 +175,7 @@ pub enum LifetimeRef {
     Error,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub enum TypeBound {
     Path(PathId, TraitBoundModifier),
     ForLifetime(ThinVec<Name>, PathId),
@@ -173,7 +187,7 @@ pub enum TypeBound {
 #[cfg(target_pointer_width = "64")]
 const _: [(); 16] = [(); size_of::<TypeBound>()];
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub enum UseArgRef {
     Name(Name),
     Lifetime(LifetimeRefId),
@@ -181,7 +195,7 @@ pub enum UseArgRef {
 
 /// A modifier on a bound, currently this is only used for `?Sized`, where the
 /// modifier is `Maybe`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize)]
 pub enum TraitBoundModifier {
     None,
     Maybe,
@@ -203,7 +217,7 @@ impl TypeBound {
     }
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 pub struct ConstRef {
     pub expr: ExprId,
 }

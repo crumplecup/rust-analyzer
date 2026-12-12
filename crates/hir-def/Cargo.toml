@@ -14,15 +14,16 @@ doctest = false
 
 [dependencies]
 arrayvec.workspace = true
-bitflags.workspace = true
+bitflags = { workspace = true, features = ["serde"] }
 cov-mark = "2.0.0"
 drop_bomb = "0.1.5"
 either.workspace = true
 fst = { version = "0.4.7", default-features = false }
 indexmap.workspace = true
 itertools.workspace = true
-la-arena.workspace = true
+la-arena = { workspace = true, features = ["serde"] }
 rustc-hash.workspace = true
+rmp-serde = "1.3.1"
 serde = { workspace = true, features = ["derive", "rc"] }
 tracing = { workspace = true, features = ["attributes"] }
 smallvec.workspace = true
