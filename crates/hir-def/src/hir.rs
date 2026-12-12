@@ -46,7 +46,7 @@ pub type ExprId = Idx<Expr>;
 
 pub type PatId = Idx<Pat>;
 
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ExprOrPatId {
     ExprId(ExprId),
     PatId(PatId),

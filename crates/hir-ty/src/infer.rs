@@ -106,6 +106,7 @@ use crate::{
         abi::Safety,
         default_types,
         infer::{InferCtxt, ObligationInspector, traits::ObligationCause},
+        saved,
     },
     solver_errors::SolverDiagnostic,
     utils::TargetFeatureIsSafeInTarget,
@@ -263,9 +264,9 @@ fn infer_finalize<'db>(mut ctx: InferenceContext<'db>) -> InferenceResult<'db> {
     ctx.resolve_all()
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ByRef {
-    Yes(Mutability),
+    Yes(#[serde(with = "saved::mutability")] Mutability),
     No,
 }
 
@@ -274,10 +275,12 @@ pub enum ByRef {
 /// and the final binding mode that we infer after type inference/match ergonomics.
 /// `.0` is the by-reference mode (`ref`, `ref mut`, or by value),
 /// `.1` is the mutability of the binding.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct BindingMode(pub ByRef, pub Mutability);
+#[derive(Copy, Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BindingMode(pub ByRef, #[serde(with = "saved::mutability")] pub Mutability);
 
-#[derive(Debug, PartialEq, Eq, Clone, TypeVisitable, TypeFoldable)]
+#[derive(
+    Debug, PartialEq, Eq, Clone, TypeVisitable, TypeFoldable, serde::Serialize, serde::Deserialize,
+)]
 pub enum InferenceDiagnostic {
     NoSuchField {
         #[type_visitable(ignore)]
@@ -552,13 +555,13 @@ pub enum InferenceDiagnostic {
     },
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub enum ReturnKind {
     ReturnExpr,
     BecomeExpr,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone, serde::Serialize, serde::Deserialize)]
 pub enum ExplicitDropMethodUseKind {
     MethodCall(ExprId),
     Path(ExprOrPatIdPacked),
@@ -604,7 +607,7 @@ pub enum ExplicitDropMethodUseKind {
 ///    At some point, of course, `Box` should move out of the compiler, in which
 ///    case this is analogous to transforming a struct. E.g., Box<[i32; 4]> ->
 ///    Box<[i32]> is an `Adjust::Unsize` with the target `Box<[i32]>`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Adjustment {
     pub kind: Adjust,
     pub target: StoredTy,
@@ -638,14 +641,14 @@ impl Adjustment {
 /// new code via two-phase borrows, so we try to limit where we create two-phase
 /// capable mutable borrows.
 /// See #49434 for tracking.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum AllowTwoPhase {
     // FIXME: We should use this when appropriate.
     Yes,
     No,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Adjust {
     /// Go from ! to any type.
     NeverToAny,
@@ -660,10 +663,10 @@ pub enum Adjust {
 /// call, with the signature `&'a T -> &'a U` or `&'a mut T -> &'a mut U`.
 /// The target type is `U` in both cases, with the region and mutability
 /// being those shared by both the receiver and the returned reference.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct OverloadedDeref(pub Mutability);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct OverloadedDeref(#[serde(with = "saved::mutability")] pub Mutability);
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum AutoBorrowMutability {
     Mut { allow_two_phase_borrow: AllowTwoPhase },
     Not,
@@ -690,15 +693,15 @@ impl From<AutoBorrowMutability> for Mutability {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum AutoBorrow {
     /// Converts from T to &T.
     Ref(AutoBorrowMutability),
     /// Converts from T to *T.
-    RawPtr(Mutability),
+    RawPtr(#[serde(with = "saved::mutability")] Mutability),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PointerCast {
     /// Go from a fn-item type to a fn-pointer type.
     ReifyFnPointer,
@@ -708,7 +711,7 @@ pub enum PointerCast {
 
     /// Go from a non-capturing closure to an fn pointer or an unsafe fn pointer.
     /// It cannot convert a closure that requires unsafe.
-    ClosureFnPointer(Safety),
+    ClosureFnPointer(#[serde(with = "saved::safety")] Safety),
 
     /// Go from a mut raw pointer to a const raw pointer.
     MutToConstPointer,
@@ -732,7 +735,7 @@ pub enum PointerCast {
 
 /// Represents an implicit coercion applied to the scrutinee of a match before testing a pattern
 /// against it. Currently, this is used only for implicit dereferences.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PatAdjustment {
     pub kind: PatAdjust,
     /// The type of the scrutinee before the adjustment is applied, or the "adjusted type" of the
@@ -741,7 +744,7 @@ pub struct PatAdjustment {
 }
 
 /// Represents implicit coercions of patterns' types, rather than values' types.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum PatAdjust {
     /// An implicit dereference before matching, such as when matching the pattern `0` against a
     /// scrutinee of type `&u8` or `&mut u8`.
@@ -756,7 +759,7 @@ pub enum PatAdjust {
 /// When you add a field that stores types (including `Substitution` and the like), don't forget
 /// `resolve_completely()`'ing  them in `InferenceContext::resolve_all()`. Inference variables must
 /// not appear in the final inference result.
-#[derive(Clone, PartialEq, Eq, Debug, SalsaValue)]
+#[derive(Clone, PartialEq, Eq, Debug, SalsaValue, serde::Serialize, serde::Deserialize)]
 pub struct InferenceResult<'db> {
     /// For each method call expr, records the function it resolves to.
     method_resolutions: ThinFxHashMap<ExprId, (FunctionId, StoredGenericArgs)>,
@@ -820,7 +823,7 @@ pub struct InferenceResult<'db> {
     defined_anon_consts: ThinVec<AnonConstId<'db>>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ClosureData {
     /// Tracks the minimum captures required for a closure;
     /// see `MinCaptureInformationMap` for more details.
@@ -899,7 +902,7 @@ pub(crate) type RootVariableMinCaptureList = FxIndexMap<BindingId, MinCaptureLis
 pub(crate) type MinCaptureList = Vec<CapturedPlace>;
 
 /// A composite describing a `Place` that is captured by a closure.
-#[derive(Eq, PartialEq, Clone, Debug, Hash)]
+#[derive(Eq, PartialEq, Clone, Debug, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CapturedPlace {
     /// The `Place` that is captured.
     pub place: Place,
@@ -908,6 +911,7 @@ pub struct CapturedPlace {
     pub info: CaptureInfo,
 
     /// Represents if `place` can be mutated or not.
+    #[serde(with = "saved::mutability")]
     pub mutability: Mutability,
 }
 
@@ -946,6 +950,26 @@ impl CapturedPlace {
 
 #[derive(Clone)]
 pub struct CaptureSourceStack(CaptureSourceStackRepr);
+
+impl serde::Serialize for CaptureSourceStack {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        (**self).serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for CaptureSourceStack {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let ids = Vec::<ExprOrPatIdPacked>::deserialize(deserializer)?;
+        let (&first, rest) = ids
+            .split_first()
+            .ok_or_else(|| serde::de::Error::custom("a stack of sources has a source"))?;
+        let mut stack = Self::from_single(first);
+        for &id in rest {
+            stack.push(id);
+        }
+        Ok(stack)
+    }
+}
 
 #[derive(Clone)]
 enum CaptureSourceStackRepr {
@@ -1050,7 +1074,7 @@ impl CaptureSourceStack {
 /// Part of `MinCaptureInformationMap`; describes the capture kind (&, &mut, move)
 /// for a particular capture as well as identifying the part of the source code
 /// that triggered this capture to occur.
-#[derive(Eq, PartialEq, Clone, Debug, Hash)]
+#[derive(Eq, PartialEq, Clone, Debug, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CaptureInfo {
     pub sources: SmallVec<[CaptureSourceStack; 2]>,
 
@@ -1060,7 +1084,7 @@ pub struct CaptureInfo {
 
 /// Information describing the capture of an upvar. This is computed
 /// during `typeck`, specifically by `regionck`.
-#[derive(Eq, PartialEq, Clone, Debug, Copy, Hash)]
+#[derive(Eq, PartialEq, Clone, Debug, Copy, Hash, serde::Serialize, serde::Deserialize)]
 pub enum UpvarCapture {
     /// Upvar is captured by reference.
     ByRef(BorrowKind),
@@ -1092,8 +1116,12 @@ impl PartialOrd for UpvarCapture {
 
 #[salsa::tracked]
 impl<'db> InferenceResult<'db> {
-    #[salsa::tracked(returns(ref), cycle_result = infer_cycle_result)]
-    fn for_body(db: &dyn HirDatabase, def: DefWithBodyId) -> InferenceResult<'_> {
+    #[salsa::tracked(returns(ref), cycle_result = infer_cycle_result, persist)]
+    #[allow(
+        unused_lifetimes,
+        reason = "what persisting expands to does not use the lifetime of the impl"
+    )]
+    fn for_body(db: &'db dyn HirDatabase, def: DefWithBodyId) -> InferenceResult<'db> {
         infer_query(db, def)
     }
 
@@ -1102,7 +1130,11 @@ impl<'db> InferenceResult<'db> {
     /// Returns an `InferenceResult` containing type information for array lengths,
     /// const generic arguments, and other const expressions appearing in type
     /// positions within the item's signature.
-    #[salsa::tracked(returns(ref), cycle_result = infer_anon_const_cycle_result)]
+    #[salsa::tracked(returns(ref), cycle_result = infer_anon_const_cycle_result, persist)]
+    #[allow(
+        unused_lifetimes,
+        reason = "what persisting expands to does not use the lifetime of the impl"
+    )]
     fn for_anon_const(db: &'db dyn HirDatabase, def: AnonConstId<'db>) -> InferenceResult<'db> {
         infer_anon_const_query(db, def)
     }

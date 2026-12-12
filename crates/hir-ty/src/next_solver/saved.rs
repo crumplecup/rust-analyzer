@@ -17,7 +17,7 @@ use hir_def::{
 use rustc_abi::{ExternAbi, Size};
 use rustc_type_ir::{
     BoundConst, BoundRegion, BoundRegionKind, BoundTy, BoundTyKind, BoundVar, BoundVarIndexKind,
-    DebruijnIndex, FnSigTys, UniverseIndex,
+    DebruijnIndex, FnSigTys, PredicatePolarity, UniverseIndex,
     inherent::{IntoKind, SliceLike},
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -36,10 +36,10 @@ use crate::{
         ExprConst, FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper, GenericArg,
         GenericArgKind, GenericArgs, InherentAssocTyId, LateParamRegion, Mutability,
         OpaqueTyIdWrapper, ParamConst, ParamTy, PatList, Pattern, PatternKind, PlaceholderConst,
-        PlaceholderRegion, PlaceholderType, Region, RegionKind, SavedAdtDef, ScalarInt, StoredTy,
-        Symbol, Term, TermId, TermKind, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper, Ty,
-        TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst, abi::Safety,
-        is_db_attached,
+        PlaceholderRegion, PlaceholderType, Region, RegionKind, SavedAdtDef, ScalarInt,
+        StoredGenericArg, StoredGenericArgs, StoredTerm, StoredTy, StoredTys, Symbol, Term, TermId,
+        TermKind, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper, Ty, TyKind, TypeAliasIdWrapper,
+        Tys, UnevaluatedConst, ValTreeKind, ValueConst, abi::Safety, is_db_attached,
     },
 };
 
@@ -81,9 +81,29 @@ pub(crate) enum SavedTy {
 pub(crate) struct SavedFnPtr {
     vars: Vec<SavedBoundVar>,
     inputs_and_output: Vec<SavedTy>,
+    kind: SavedFnSigKind,
+}
+
+/// How a function is called: its ABI, whether it is safe to call, and whether it is variadic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct SavedFnSigKind {
     abi: SavedAbi,
     safety: SavedSafety,
     variadic: SavedVariadic,
+}
+
+impl SavedFnSigKind {
+    fn of(kind: FnSigKind<'_>) -> Self {
+        Self {
+            abi: SavedAbi(kind.abi().as_packed()),
+            safety: SavedSafety::of(kind.safety()),
+            variadic: SavedVariadic::of(kind.c_variadic()),
+        }
+    }
+
+    fn to<'db>(self) -> FnSigKind<'db> {
+        FnSigKind::new(ExternAbi::from_packed(self.abi.0), self.safety.to(), self.variadic.to())
+    }
 }
 
 /// How `rustc_abi` numbers an ABI. It is an index into its list and not its name, so a saved
@@ -257,8 +277,36 @@ pub(crate) enum SavedMutability {
     Mut,
 }
 
+/// For the fields of the types of this crate that hold a type of `rustc`, which has no serde: the
+/// field is saved as the type of this module that mirrors it (`#[serde(with = "..")]`).
+macro_rules! serde_through {
+    ($module:ident: $type:ty as $saved:ident) => {
+        pub(crate) mod $module {
+            use super::*;
+
+            pub(crate) fn serialize<S: Serializer>(
+                value: &$type,
+                serializer: S,
+            ) -> Result<S::Ok, S::Error> {
+                $saved::of(*value).serialize(serializer)
+            }
+
+            pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+                deserializer: D,
+            ) -> Result<$type, D::Error> {
+                Ok($saved::deserialize(deserializer)?.to())
+            }
+        }
+    };
+}
+
+serde_through!(mutability: Mutability as SavedMutability);
+serde_through!(safety: Safety as SavedSafety);
+serde_through!(polarity: PredicatePolarity as SavedPolarity);
+serde_through!(fn_sig_kind: FnSigKind<'static> as SavedFnSigKind);
+
 impl SavedMutability {
-    fn of(mutability: Mutability) -> Self {
+    pub(crate) fn of(mutability: Mutability) -> Self {
         match mutability {
             Mutability::Not => Self::Not,
             Mutability::Mut => Self::Mut,
@@ -284,6 +332,12 @@ pub(crate) struct RestoringInterner<'db>(DbInterner<'db>);
 impl<'db> RestoringInterner<'db> {
     pub(crate) fn current() -> Option<Self> {
         is_db_attached().then(|| Self(DbInterner::conjure()))
+    }
+
+    /// The interner to restore with, or the error that a deserializer gives when there is none.
+    pub(crate) fn expected<E: serde::de::Error>() -> Result<Self, E> {
+        Self::current()
+            .ok_or_else(|| E::custom("a type is restored with a database attached, and none is"))
     }
 }
 
@@ -343,9 +397,7 @@ impl SavedTy {
                     .iter()
                     .map(|&ty| Self::of(ty))
                     .collect::<Option<Vec<_>>>()?,
-                abi: SavedAbi(header.fn_sig_kind.abi().as_packed()),
-                safety: SavedSafety::of(header.fn_sig_kind.safety()),
-                variadic: SavedVariadic::of(header.fn_sig_kind.c_variadic()),
+                kind: SavedFnSigKind::of(header.fn_sig_kind),
             }),
             TyKind::Dynamic(predicates, region) => Self::Dynamic(
                 predicates
@@ -446,13 +498,7 @@ impl SavedTy {
                         FnSigTys { inputs_and_output: Tys::new_from_slice(&tys) },
                         SavedBoundVar::vars(&sig.vars),
                     ),
-                    FnHeader {
-                        fn_sig_kind: FnSigKind::new(
-                            ExternAbi::from_packed(sig.abi.0),
-                            sig.safety.to(),
-                            sig.variadic.to(),
-                        ),
-                    },
+                    FnHeader { fn_sig_kind: sig.kind.to() },
                 )
             }
             Self::Dynamic(predicates, region) => {
@@ -468,6 +514,28 @@ impl SavedTy {
             ),
             Self::Error => TyKind::Error(ErrorGuaranteed),
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SavedPolarity {
+    Positive,
+    Negative,
+}
+
+impl SavedPolarity {
+    fn of(polarity: PredicatePolarity) -> Self {
+        match polarity {
+            PredicatePolarity::Positive => Self::Positive,
+            PredicatePolarity::Negative => Self::Negative,
+        }
+    }
+
+    fn to(self) -> PredicatePolarity {
+        match self {
+            Self::Positive => PredicatePolarity::Positive,
+            Self::Negative => PredicatePolarity::Negative,
+        }
     }
 }
 
@@ -845,9 +913,84 @@ impl Serialize for StoredTy {
 impl<'de> Deserialize<'de> for StoredTy {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let saved = SavedTy::deserialize(deserializer)?;
-        let interner = RestoringInterner::current().ok_or_else(|| {
-            serde::de::Error::custom("a type is restored with a database attached, and none is")
-        })?;
-        Ok(saved.to(interner).store())
+        Ok(saved.to(RestoringInterner::expected()?).store())
+    }
+}
+
+impl Serialize for StoredGenericArgs {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match SavedArg::all(self.as_ref()) {
+            Some(saved) => saved.serialize(serializer),
+            None => Err(serde::ser::Error::custom(format!(
+                "the arguments {:?} hold what the process numbered, and cannot be saved",
+                self.as_ref()
+            ))),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for StoredGenericArgs {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let saved = Vec::<SavedArg>::deserialize(deserializer)?;
+        Ok(SavedArg::args(&saved, RestoringInterner::expected()?).store())
+    }
+}
+
+impl Serialize for StoredTys {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.as_ref().iter().map(SavedTy::of).collect::<Option<Vec<_>>>() {
+            Some(saved) => saved.serialize(serializer),
+            None => Err(serde::ser::Error::custom(format!(
+                "the types {:?} hold what the process numbered, and cannot be saved",
+                self.as_ref()
+            ))),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for StoredTys {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let saved = Vec::<SavedTy>::deserialize(deserializer)?;
+        let i = RestoringInterner::expected()?;
+        let tys: Vec<Ty<'_>> = saved.iter().map(|ty| ty.to(i)).collect();
+        Ok(Tys::new_from_slice(&tys).store())
+    }
+}
+
+impl Serialize for StoredTerm {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match SavedTerm::of(self.as_ref()) {
+            Some(saved) => saved.serialize(serializer),
+            None => Err(serde::ser::Error::custom(format!(
+                "the term {:?} holds what the process numbered, and cannot be saved",
+                self.as_ref()
+            ))),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for StoredTerm {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let saved = SavedTerm::deserialize(deserializer)?;
+        Ok(saved.to(RestoringInterner::expected()?).store())
+    }
+}
+
+impl Serialize for StoredGenericArg {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match SavedArg::of(self.as_ref()) {
+            Some(saved) => saved.serialize(serializer),
+            None => Err(serde::ser::Error::custom(format!(
+                "the argument {:?} holds what the process numbered, and cannot be saved",
+                self.as_ref()
+            ))),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for StoredGenericArg {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let saved = SavedArg::deserialize(deserializer)?;
+        Ok(saved.to(RestoringInterner::expected()?).store())
     }
 }

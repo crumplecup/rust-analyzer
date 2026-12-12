@@ -35,7 +35,7 @@ use crate::{
 
 type Result<T = (), E = ErrorGuaranteed> = std::result::Result<T, E>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ProjectionKind {
     /// A dereference of a pointer, reference or `Box<T>` of the given type.
     Deref,
@@ -58,7 +58,7 @@ pub enum ProjectionKind {
     UnwrapUnsafeBinder,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PlaceBase {
     /// A temporary variable.
     Rvalue,
@@ -70,7 +70,17 @@ pub enum PlaceBase {
     Upvar { closure: ExprId, var_id: BindingId },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, TypeVisitable, TypeFoldable)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    TypeVisitable,
+    TypeFoldable,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Projection {
     /// Type after the projection is applied.
     pub ty: StoredTy,
@@ -84,7 +94,17 @@ pub struct Projection {
 /// always correspond to a syntactic place expression. For example, when
 /// processing a pattern, a `Place` can be used to refer to the sub-value
 /// currently being inspected.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, TypeVisitable, TypeFoldable)]
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    TypeVisitable,
+    TypeFoldable,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Place {
     /// The type of the `PlaceBase`
     pub base_ty: StoredTy,
@@ -182,7 +202,7 @@ impl PlaceWithOrigin {
 }
 
 /// The `FakeReadCause` describes the type of pattern why a FakeRead statement exists.
-#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FakeReadCause {
     /// A fake read injected into a match guard to ensure that the discriminants
     /// that are being matched on aren't modified while the match guard is being

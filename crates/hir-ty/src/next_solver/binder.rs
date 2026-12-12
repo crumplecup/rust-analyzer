@@ -90,10 +90,21 @@ impl StoredPolyFnSig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, TypeVisitable, TypeFoldable)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Hash,
+    TypeVisitable,
+    TypeFoldable,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct StoredFnSig {
     inputs_and_output: StoredTys,
     #[type_visitable(ignore)]
+    #[serde(with = "super::saved::fn_sig_kind")]
     fn_sig_kind: FnSigKind<'static>,
 }
 
@@ -116,7 +127,18 @@ impl StoredFnSig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, TypeVisitable, TypeFoldable, SalsaValue)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Hash,
+    TypeVisitable,
+    TypeFoldable,
+    SalsaValue,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct StoredTraitRef {
     #[type_visitable(ignore)]
     def_id: TraitId,

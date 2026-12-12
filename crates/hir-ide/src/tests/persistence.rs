@@ -211,7 +211,6 @@ fn inferred(db: &TestDB) -> (String, Vec<String>) {
 /// Inference is the work that is most of an analysis, and a restored database has to be able to
 /// answer from what was saved, as it does for the definition maps. It is not saved yet.
 #[test]
-#[ignore = "the results of inference are not saved yet"]
 fn a_restored_database_executes_no_inference_for_what_it_was_asked() {
     let mut live = TestDB::with_files(FIXTURE);
     let (answer, executed) = inferred(&live);

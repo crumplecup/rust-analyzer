@@ -57,8 +57,13 @@ pub(crate) fn restore(
     let header: Header = rmp_serde::from_read(&mut input)?;
 
     let mut db = RootDatabase::empty();
-    <dyn salsa::Database>::deserialize(&mut db, &mut rmp_serde::Deserializer::new(input))
-        .map_err(|e| anyhow::anyhow!("can't restore the database: {e}"))?;
+    // The types that are restored are built with the interner of the database that is attached: an
+    // empty one, that nothing is asked of.
+    let scratch = RootDatabase::empty();
+    hir::attach_db(&scratch, || {
+        <dyn salsa::Database>::deserialize(&mut db, &mut rmp_serde::Deserializer::new(input))
+    })
+    .map_err(|e| anyhow::anyhow!("can't restore the database: {e}"))?;
     db.files().restore(header.files);
     db.crates_map().restore(header.crates);
 

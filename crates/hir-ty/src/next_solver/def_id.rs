@@ -552,7 +552,7 @@ pub enum TermRefId {
 }
 impl_from!(TypeRefId, ConstRef for TermRefId);
 
-#[derive(Copy, Clone, Hash, PartialEq, Eq)]
+#[derive(Copy, Clone, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TermRefIdPacked(u32);
 
 const _: () = assert!(std::mem::size_of::<TermRefIdPacked>() == std::mem::size_of::<u32>());

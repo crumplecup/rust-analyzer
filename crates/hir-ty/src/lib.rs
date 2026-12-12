@@ -493,7 +493,7 @@ where
 /// It has no meaning outside its body therefore it should not exit the pass it was created in
 /// (e.g. inference). It is usually associated with a solver obligation or an infer var, which
 /// should also not cross the pass they were created in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Span {
     ExprId(ExprId),
     PatId(PatId),

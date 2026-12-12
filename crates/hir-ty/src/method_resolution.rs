@@ -75,7 +75,9 @@ pub struct MethodResolutionContext<'a, 'db> {
     pub receiver_span: Span,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::SalsaValue)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::SalsaValue, serde::Serialize, serde::Deserialize,
+)]
 pub enum CandidateId {
     FunctionId(FunctionId),
     ConstId(ConstId),

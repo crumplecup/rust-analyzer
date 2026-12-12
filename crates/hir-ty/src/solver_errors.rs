@@ -16,16 +16,21 @@ use crate::{
             errors::{FulfillmentError, FulfillmentErrorCode},
             select::SelectionError,
         },
+        saved,
     },
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable, serde::Serialize, serde::Deserialize,
+)]
 pub struct SolverDiagnostic {
     pub span: Span,
     pub kind: SolverDiagnosticKind,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable, serde::Serialize, serde::Deserialize,
+)]
 pub enum SolverDiagnosticKind {
     TraitUnimplemented {
         trait_predicate: StoredTraitPredicate,
@@ -33,9 +38,12 @@ pub enum SolverDiagnosticKind {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable, serde::Serialize, serde::Deserialize,
+)]
 pub struct StoredTraitPredicate {
     pub trait_ref: StoredTraitRef,
+    #[serde(with = "saved::polarity")]
     pub polarity: PredicatePolarity,
 }
 

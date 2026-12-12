@@ -67,7 +67,7 @@ impl<'db> CastTy<'db> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub enum CastError {
     Unknown,
     CastToBool,
