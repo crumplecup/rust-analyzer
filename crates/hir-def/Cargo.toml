@@ -23,6 +23,7 @@ indexmap.workspace = true
 itertools.workspace = true
 la-arena.workspace = true
 rustc-hash.workspace = true
+serde = { workspace = true, features = ["derive", "rc"] }
 tracing = { workspace = true, features = ["attributes"] }
 smallvec.workspace = true
 triomphe.workspace = true
@@ -34,7 +35,7 @@ ra-ap-rustc_abi.workspace = true
 ra-ap-rustc_type_ir.workspace = true
 
 # local deps
-stdx.workspace = true
+stdx = { workspace = true, features = ["serde"] }
 intern.workspace = true
 base-db.workspace = true
 syntax.workspace = true

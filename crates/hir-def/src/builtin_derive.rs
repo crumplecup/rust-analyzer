@@ -15,12 +15,12 @@ use crate::{
 
 macro_rules! declare_enum {
     ( $( $trait:ident => [ $( $method:ident ),* ] ),* $(,)? ) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
         pub enum BuiltinDeriveImplTrait {
             $( $trait, )*
         }
 
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
         #[allow(non_camel_case_types)]
         pub enum BuiltinDeriveImplMethod {
             $( $( $method, )* )*

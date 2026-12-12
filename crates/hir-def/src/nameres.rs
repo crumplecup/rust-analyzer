@@ -54,6 +54,7 @@ pub mod diagnostics;
 mod mod_resolution;
 mod path_resolution;
 pub mod proc_macro;
+pub mod stable;
 
 #[cfg(test)]
 mod tests;
@@ -125,7 +126,7 @@ const PREDEFINED_TOOLS: &[SmolStr] = &[
 /// a dependency to the crate). Instead we split them out of the DefMap into a LocalDefMap struct.
 /// `crate_local_def_map()` returns both, and `crate_def_map()` returns only the external-relevant
 /// DefMap.
-#[derive(Debug, PartialEq, Eq, Default)]
+#[derive(Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct LocalDefMap {
     // FIXME: There are probably some other things that could be here, but this is less severe and you
     // need to be careful with things that block def maps also have.
@@ -170,7 +171,7 @@ impl LocalDefMap {
 /// computed by the `crate_def_map` query. Additionally, every block expression introduces the
 /// opportunity to write arbitrary item and module hierarchies, and thus gets its own `DefMap` that
 /// is computed by the `block_def_map` query.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DefMap {
     /// The crate this `DefMap` belongs to.
     krate: Crate,
@@ -210,7 +211,7 @@ pub struct DefMap {
 }
 
 /// Data that belongs to a crate which is shared between a crate's def map and all its block def maps.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct DefMapCrateData {
     /// Side table for resolving derive helpers.
     exported_derives: FxHashMap<MacroId, Box<[Name]>>,
@@ -268,7 +269,7 @@ impl DefMapCrateData {
 }
 
 /// For `DefMap`s computed for a block expression, this stores its location in the parent map.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct BlockInfo {
     /// The `BlockId` this `DefMap` was created from.
     block: BlockId,
@@ -276,13 +277,41 @@ struct BlockInfo {
     parent: ModuleId,
 }
 
+/// A crate said by its name and its number in both bases, so that a line of the log names it: a
+/// bare `Crate(Id(3c1f))` is a number to look up elsewhere, in a base the tables do not print.
+fn crate_label(krate: Crate) -> String {
+    salsa::with_attached_database(|db| {
+        use salsa::plumbing::AsId;
+        let bits = krate.as_id().as_bits();
+        let name = krate
+            .extra_data(db)
+            .display_name
+            .as_ref()
+            .map_or_else(|| "(unnamed)".to_owned(), ToString::to_string);
+        format!("{name} (crate {bits} = {bits:#x})")
+    })
+    .unwrap_or_else(|| "(no database attached)".to_owned())
+}
+
 impl std::ops::Index<ModuleIdLt<'_>> for DefMap {
     type Output = ModuleData;
 
     fn index(&self, id: ModuleIdLt<'_>) -> &ModuleData {
-        self.modules
-            .get(&unsafe { id.to_static() })
-            .unwrap_or_else(|| panic!("ModuleId not found in ModulesMap {:#?}: {id:#?}", self.root))
+        self.modules.get(&unsafe { id.to_static() }).unwrap_or_else(|| {
+            // Said as an event first, so that the log has the steps that were running, which the
+            // panic's message does not.
+            let module_crate = salsa::with_attached_database(|db| id.krate(db))
+                .map_or_else(|| "(no database attached)".to_owned(), crate_label);
+            tracing::error!(
+                target: "cordial::nameres",
+                def_map_crate = %crate_label(self.krate()),
+                module_crate = %module_crate,
+                def_map_root = ?self.root,
+                module = ?id,
+                "a module is not in the def map it was looked up in"
+            );
+            panic!("ModuleId not found in ModulesMap {:#?}: {id:#?}", self.root)
+        })
     }
 }
 
@@ -292,7 +321,7 @@ impl std::ops::IndexMut<ModuleId> for DefMap {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ModuleOrigin {
     CrateRoot {
         definition: EditionedFileId,
@@ -366,7 +395,7 @@ impl ModuleOrigin {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleData {
     /// Where does this module come from?
     pub origin: ModuleOrigin,
@@ -385,7 +414,7 @@ pub fn crate_def_map(db: &dyn SourceDatabase, crate_id: Crate) -> &DefMap {
     crate_local_def_map(db, crate_id).def_map(db)
 }
 
-#[salsa::tracked]
+#[salsa::tracked(persist)]
 pub(crate) struct DefMapPair<'db> {
     #[tracked]
     #[returns(ref)]
@@ -394,7 +423,7 @@ pub(crate) struct DefMapPair<'db> {
     pub(crate) local: LocalDefMap,
 }
 
-#[salsa::tracked(returns(ref))]
+#[salsa::tracked(returns(ref), persist)]
 pub(crate) fn crate_local_def_map(db: &dyn SourceDatabase, crate_id: Crate) -> DefMapPair<'_> {
     let krate = crate_id.data(db);
     let _p = tracing::info_span!(
@@ -428,7 +457,7 @@ pub(crate) fn crate_local_def_map(db: &dyn SourceDatabase, crate_id: Crate) -> D
     DefMapPair::new(db, def_map, local_def_map)
 }
 
-#[salsa::tracked(returns(ref))]
+#[salsa::tracked(returns(ref), persist)]
 pub fn block_def_map<'db>(db: &'db dyn SourceDatabase, block_id: BlockIdLt<'db>) -> DefMap {
     let block_id = unsafe { block_id.to_static() };
     let ast_id = block_id.ast_id(db);
@@ -439,6 +468,12 @@ pub fn block_def_map<'db>(db: &'db dyn SourceDatabase, block_id: BlockIdLt<'db>)
         ModuleData::new(ModuleOrigin::BlockExpr { block: ast_id, id: block_id }, visibility, None);
 
     let krate = module.krate(db);
+    tracing::trace!(
+        target: "cordial::nameres",
+        parent_crate = ?krate,
+        parent_module = ?module,
+        "computing the def map of a block"
+    );
     let local_def_map = crate_local_def_map(db, krate);
     let def_map = DefMap::empty(
         db,
@@ -891,7 +926,7 @@ fn sub_namespace_match(
 }
 
 /// A newtype wrapper around `ThinFxHashMap<ModuleId, ModuleData>` that implements `IndexMut`.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModulesMap {
     inner: ThinFxHashMap<ModuleId, ModuleData>,
 }
