@@ -132,4 +132,17 @@ pub(crate) fn print_written(stats: &SaveStats) {
             it.name
         );
     }
+
+    let mut slowest: Vec<_> = stats.ingredients.iter().collect();
+    slowest.sort_by_key(|it| std::cmp::Reverse(it.micros));
+    let all: u64 = stats.ingredients.iter().map(|it| it.micros).sum();
+    eprintln!("Time by ingredient ({} ms in all):", all / 1000);
+    for it in slowest.iter().take(12) {
+        eprintln!(
+            "  {:>8.1} ms  {:>5.1}%  {}",
+            it.micros as f64 / 1000.0,
+            it.micros as f64 * 100.0 / all.max(1) as f64,
+            it.name
+        );
+    }
 }
