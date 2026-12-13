@@ -122,6 +122,9 @@ impl flags::AnalysisStats {
                     &load_cargo_config,
                 )?;
                 report_metric("restore time", restore_sw.elapsed().time.as_millis() as u64, "ms");
+                if std::env::var_os("RA_METRICS").is_some() || verbosity.is_verbose() {
+                    saved_database::print_restore(&restored.timing);
+                }
                 (restored.db, restored.vfs, restored.proc_macro, Some(restored.file))
             }
             None => {

@@ -53,6 +53,15 @@ pub(crate) struct Restored {
     pub(crate) vfs: Vfs,
     pub(crate) proc_macro: Option<ProcMacroClient>,
     pub(crate) file: SavedFile,
+    pub(crate) timing: RestoreTiming,
+}
+
+/// Where the time of a restore went.
+pub(crate) struct RestoreTiming {
+    pub(crate) open: std::time::Duration,
+    pub(crate) database: std::time::Duration,
+    pub(crate) workspace: std::time::Duration,
+    pub(crate) stats: salsa::container::RestoreStats,
 }
 
 /// Reads the database, and loads the workspace into it: what has changed since it was saved is
@@ -63,15 +72,19 @@ pub(crate) fn restore(
     extra_env: &FxHashMap<String, Option<String>>,
     load_config: &LoadCargoConfig,
 ) -> anyhow::Result<Restored> {
+    let opening = std::time::Instant::now();
     let file = SavedFile::open(path).with_context(|| format!("can't open {}", path.display()))?;
     let header: Header = rmp_serde::from_slice(&file.host()?)?;
+    let open = opening.elapsed();
 
     let mut db = RootDatabase::empty();
     // The types that are restored are built with the interner of the database that is attached: an
     // empty one, that nothing is asked of.
     let scratch = RootDatabase::empty();
-    hir::attach_db(&scratch, || file.restore(&mut db, &|_| true))
+    let restoring = std::time::Instant::now();
+    let stats = hir::attach_db(&scratch, || file.restore(&mut db, &|_| true))
         .map_err(|e| anyhow::anyhow!("can't restore the database: {e}"))?;
+    let database = restoring.elapsed();
     db.files().restore(header.files);
     db.crates_map().restore(header.crates);
 
@@ -79,9 +92,17 @@ pub(crate) fn restore(
     for path in header.paths {
         vfs.set_file_contents(VfsPath::new_real_path(path), None);
     }
+    let loading = std::time::Instant::now();
     let (vfs, proc_macro) =
         load_workspace_into_db_with_vfs(ws, extra_env, load_config, &mut db, vfs)?;
-    Ok(Restored { db, vfs, proc_macro, file })
+    let workspace = loading.elapsed();
+    Ok(Restored {
+        db,
+        vfs,
+        proc_macro,
+        file,
+        timing: RestoreTiming { open, database, workspace, stats },
+    })
 }
 
 /// Says on stderr how large each ingredient of the database is as it is saved, the largest first.
@@ -100,6 +121,42 @@ pub(crate) fn print_sizes(db: &mut RootDatabase) {
             "  {:>7.1} MB  {:>5.1}%  {name}",
             *size as f64 / 1048576.0,
             *size as f64 * 100.0 / total as f64
+        );
+    }
+}
+
+/// Says on stderr where the time of a restore went: the file, the database, and the workspace that is loaded into it.
+#[allow(clippy::print_stderr, reason = "this is what the command prints")]
+pub(crate) fn print_restore(timing: &RestoreTiming) {
+    let ms = |d: std::time::Duration| d.as_millis();
+    let stats = &timing.stats;
+    eprintln!(
+        "Restore phases: open {} ms, database {} ms (header {} ms, commit {} ms), workspace {} ms",
+        ms(timing.open),
+        ms(timing.database),
+        stats.start_micros / 1000,
+        stats.commit_micros / 1000,
+        ms(timing.workspace)
+    );
+    let read: u64 = stats.ingredients.iter().map(|it| it.read_micros).sum();
+    let decode: u64 = stats.ingredients.iter().map(|it| it.decode_micros).sum();
+    eprintln!(
+        "  {} MB in {} chunks ({} skipped): reading {} ms, building {} ms",
+        stats.bytes_read >> 20,
+        stats.chunks_restored,
+        stats.chunks_skipped,
+        read / 1000,
+        decode / 1000
+    );
+    let mut slowest: Vec<_> = stats.ingredients.iter().collect();
+    slowest.sort_by_key(|it| std::cmp::Reverse(it.read_micros + it.decode_micros));
+    for it in slowest.iter().take(12) {
+        eprintln!(
+            "    {:>7.1} ms building, {:>6.1} ms reading, {:>6.1} MB  {}",
+            it.decode_micros as f64 / 1000.0,
+            it.read_micros as f64 / 1000.0,
+            it.bytes as f64 / 1048576.0,
+            it.name
         );
     }
 }
