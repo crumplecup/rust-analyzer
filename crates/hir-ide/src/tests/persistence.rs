@@ -609,6 +609,7 @@ fn what_a_body_edit_executes_after_a_restore() {
 }
 
 mod dimensions;
+mod layout_profile;
 mod servers;
 mod shapes;
 mod types;
