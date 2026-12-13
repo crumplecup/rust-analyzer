@@ -1,4 +1,5 @@
 //! Pre-type IR item generics
+use macros::SerializeIndexed;
 use std::{ops, sync::LazyLock};
 
 use base_db::SourceDatabase;
@@ -37,7 +38,7 @@ pub struct LifetimeParamData {
     pub bound_type: LifetimeBoundType,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Hash, serde::Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Hash, SerializeIndexed)]
 pub enum LifetimeBoundType {
     EarlyBound,
     LateBound,
@@ -63,14 +64,14 @@ pub struct ConstParamData {
     pub default: Option<ConstRef>,
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Hash, serde::Serialize)]
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Hash, SerializeIndexed)]
 pub enum TypeParamProvenance {
     TypeParamList,
     TraitSelf,
     ArgumentImplTrait,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Hash, SalsaValue, serde::Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Hash, SalsaValue, SerializeIndexed)]
 pub enum TypeOrConstParamData {
     TypeParamData(TypeParamData),
     ConstParamData(ConstParamData),
@@ -191,7 +192,7 @@ impl ops::Index<LocalLifetimeParamId> for GenericParams {
 /// where clauses like `where T: Foo + Bar` are turned into multiple of these.
 /// It might still result in multiple actual predicates though, because of
 /// associated type bindings like `Iterator<Item = u32>`.
-#[derive(Clone, PartialEq, Eq, Debug, Hash, serde::Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Hash, SerializeIndexed)]
 pub enum WherePredicate {
     TypeBound { lifetimes: Option<ThinVec<Name>>, target: TypeRefId, bound: TypeBound },
     Lifetime { target: LifetimeRefId, bound: LifetimeRefId },

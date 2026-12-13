@@ -5,6 +5,7 @@
 //!
 //! [`NextSolverError`]: crate::next_solver::fulfill::NextSolverError
 
+use macros::SerializeIndexed;
 use macros::{TypeFoldable, TypeVisitable};
 use rustc_type_ir::{PredicatePolarity, inherent::IntoKind};
 
@@ -29,7 +30,7 @@ pub struct SolverDiagnostic {
 }
 
 #[derive(
-    Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable, serde::Serialize, serde::Deserialize,
+    Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable, SerializeIndexed, serde::Deserialize,
 )]
 pub enum SolverDiagnosticKind {
     TraitUnimplemented {

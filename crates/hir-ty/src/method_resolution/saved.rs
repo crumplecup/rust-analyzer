@@ -16,13 +16,14 @@ use hir_def::{
     AdtId, BuiltinDeriveImplId, ConstId, EnumVariantId, FunctionId, ImplId, StaticId, StructId,
     TraitId, TypeAliasId,
 };
+use macros::SerializeIndexed;
 use salsa::SalsaValue;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{InherentImpls, OneTraitImpls, TraitImpls};
 use crate::next_solver::{Ctor, SimplifiedType, SolverDefId};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedDef {
     Adt(AdtId),
     Const(ConstId),
@@ -77,7 +78,7 @@ impl SavedDef {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, SerializeIndexed, Deserialize)]
 pub(super) enum SavedSimplified {
     Bool,
     Char,
@@ -104,7 +105,7 @@ pub(super) enum SavedSimplified {
     Error,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedInt {
     Isize,
     I8,
@@ -114,7 +115,7 @@ pub(crate) enum SavedInt {
     I128,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedUint {
     Usize,
     U8,
@@ -124,7 +125,7 @@ pub(crate) enum SavedUint {
     U128,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedFloat {
     F16,
     F32,

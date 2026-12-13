@@ -4,6 +4,7 @@ use base_db::SourceDatabase;
 use either::Either;
 use intern::sym;
 use itertools::{Itertools, izip};
+use macros::SerializeIndexed;
 use parser::SyntaxKind;
 use rustc_hash::{FxHashMap, FxHashSet};
 use span::{Edition, Span};
@@ -29,7 +30,7 @@ use syntax::{
 
 macro_rules! register_builtin {
     ( $($trait:ident => $expand:ident),* $(,)? ) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
         pub enum BuiltinDeriveExpander {
             $($trait),*
         }

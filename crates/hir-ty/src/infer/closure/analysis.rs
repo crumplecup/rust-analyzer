@@ -30,6 +30,7 @@
 //! then mean that all later passes would have to check for these figments
 //! and report an error, and it just seems like more mess in the end.)
 
+use macros::SerializeIndexed;
 use std::{cmp, iter, mem};
 
 use hir_def::{
@@ -89,7 +90,7 @@ impl<'db> UpvarArgs<'db> {
 }
 
 #[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, SerializeIndexed, serde::Deserialize,
 )]
 pub enum BorrowKind {
     /// Data must be immutable and is aliasable.

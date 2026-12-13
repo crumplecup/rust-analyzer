@@ -15,6 +15,7 @@ use hir_def::{
     resolver::ValueNs,
     upvars::UpvarsRef,
 };
+use macros::SerializeIndexed;
 use macros::{TypeFoldable, TypeVisitable};
 use rustc_type_ir::inherent::{IntoKind, Ty as _};
 use smallvec::{SmallVec, smallvec};
@@ -35,7 +36,7 @@ use crate::{
 
 type Result<T = (), E = ErrorGuaranteed> = std::result::Result<T, E>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ProjectionKind {
     /// A dereference of a pointer, reference or `Box<T>` of the given type.
     Deref,
@@ -58,7 +59,7 @@ pub enum ProjectionKind {
     UnwrapUnsafeBinder,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum PlaceBase {
     /// A temporary variable.
     Rvalue,
@@ -202,7 +203,7 @@ impl PlaceWithOrigin {
 }
 
 /// The `FakeReadCause` describes the type of pattern why a FakeRead statement exists.
-#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub enum FakeReadCause {
     /// A fake read injected into a match guard to ensure that the discriminants
     /// that are being matched on aren't modified while the match guard is being

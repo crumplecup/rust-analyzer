@@ -9,6 +9,7 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+macros.workspace = true
 serde = { workspace = true, features = ["derive"] }
 
 [lints]

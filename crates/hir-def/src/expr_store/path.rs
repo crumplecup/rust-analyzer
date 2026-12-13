@@ -1,5 +1,6 @@
 //! A desugared representation of paths like `crate::foo` or `<Type as Trait>::bar`.
 
+use macros::SerializeIndexed;
 use std::iter;
 
 use crate::{
@@ -12,7 +13,7 @@ use hir_expand::{
 };
 use intern::Interned;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum Path {
     /// `BarePath` is used when the path has neither generics nor type anchor, since the vast majority of paths
     /// are in this category, and splitting `Path` this way allows it to be more thin. When the path has either generics
@@ -40,7 +41,7 @@ pub struct NormalPath {
     pub mod_path: Interned<ModPath>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum GenericArgsParentheses {
     No,
     /// Bounds of the form `Type::method(..): Send` or `impl Trait<method(..): Send>`,
@@ -88,7 +89,7 @@ pub struct AssociatedTypeBinding {
 }
 
 /// A single generic argument.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum GenericArg {
     Type(TypeRefId),
     Lifetime(LifetimeRefId),

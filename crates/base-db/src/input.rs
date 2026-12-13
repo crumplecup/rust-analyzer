@@ -6,6 +6,7 @@
 //! actual IO. See `vfs` and `project_model` in the `rust-analyzer` crate for how
 //! actual IO is done and lowered to input.
 
+use macros::SerializeIndexed;
 use std::error::Error;
 use std::hash::BuildHasherDefault;
 use std::str::FromStr;
@@ -30,7 +31,7 @@ use crate::{
 pub type ProcMacroPaths =
     FxHashMap<CrateBuilderId, Result<(String, AbsPathBuf), ProcMacroLoadingError>>;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ProcMacroLoadingError {
     Disabled,
     FailedToBuild,
@@ -200,7 +201,7 @@ impl ops::Deref for CrateName {
 }
 
 /// Origin of the crates.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum CrateOrigin {
     /// Crates that are from the rustc workspace.
     Rustc { name: Symbol },
@@ -226,7 +227,7 @@ impl CrateOrigin {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum LangCrateOrigin {
     Alloc,
     Core,
@@ -309,7 +310,7 @@ impl CrateDisplayName {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum TargetKind {
     Bin,
     /// Any kind of Cargo lib crate-type (dylib, rlib, proc-macro, ...).

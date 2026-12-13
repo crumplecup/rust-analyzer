@@ -1,6 +1,7 @@
 //! Proc Macro Expander stuff
 
 use core::fmt;
+use macros::SerializeIndexed;
 use std::any::Any;
 use std::{panic::RefUnwindSafe, sync};
 
@@ -14,7 +15,7 @@ use triomphe::Arc;
 use crate::{ExpandError, ExpandErrorKind, ExpandResult, tt};
 
 #[derive(
-    Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Debug, Hash, serde::Serialize, serde::Deserialize,
+    Copy, Clone, Eq, PartialEq, PartialOrd, Ord, Debug, Hash, SerializeIndexed, serde::Deserialize,
 )]
 pub enum ProcMacroKind {
     CustomDerive,
@@ -229,7 +230,7 @@ type ProcMacrosFields = (FxHashMap<Crate, Arc<CrateProcMacros>>, u32);
 /// expanders are handles to a running server and cannot be saved; their identities can, and
 /// when the workspace is loaded again an expander with the same identity is attached to the
 /// saved one instead of the input being written (see [`ProcMacrosBuilder::build_in`]).
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(SerializeIndexed, serde::Deserialize)]
 enum SavedCrate {
     Macros(Vec<SavedMacro>),
     Error(ProcMacroLoadingError),

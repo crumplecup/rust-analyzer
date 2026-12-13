@@ -42,6 +42,7 @@ pub mod primitive;
 pub mod solver_errors;
 pub mod traits;
 
+use macros::SerializeIndexed;
 use std::{hash::Hash, ops::ControlFlow};
 
 use base_db::SourceDatabase;
@@ -207,7 +208,7 @@ pub fn lifetime_param_idx(db: &dyn HirDatabase, id: LifetimeParamId) -> u32 {
     generics::generics(db, id.parent).lifetime_param_idx(id, false).0
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ImplTraitId {
     ReturnTypeImplTrait(hir_def::FunctionId, next_solver::ImplTraitIdx),
     TypeAliasImplTrait(hir_def::TypeAliasId, next_solver::ImplTraitIdx),
@@ -493,7 +494,7 @@ where
 /// It has no meaning outside its body therefore it should not exit the pass it was created in
 /// (e.g. inference). It is usually associated with a solver obligation or an infer var, which
 /// should also not cross the pass they were created in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum Span {
     ExprId(ExprId),
     PatId(PatId),
@@ -537,7 +538,7 @@ impl Span {
     Ord,
     salsa::Supertype,
     SalsaValue,
-    serde::Serialize,
+    SerializeIndexed,
     serde::Deserialize,
 )]
 pub enum InferBodyId<'db> {

@@ -5,6 +5,7 @@
 use base_db::{SourceDatabase, TargetKind};
 use hir_expand::name::Name;
 use intern::{Symbol, sym};
+use macros::SerializeIndexed;
 use rustc_hash::FxHashMap;
 use rustc_type_ir::lang_items::{SolverAdtLangItem, SolverProjectionLangItem, SolverTraitLangItem};
 use stdx::impl_from;
@@ -17,7 +18,7 @@ use crate::{
     unstable_features::UnstableFeatures,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum LangItemTarget {
     EnumId(EnumId),
     FunctionId(FunctionId),

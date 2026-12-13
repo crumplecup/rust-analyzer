@@ -6,6 +6,7 @@
 use base_db::SourceDatabase;
 use hir_expand::{InFile, builtin::BuiltinDeriveExpander, name::Name};
 use intern::{Symbol, sym};
+use macros::SerializeIndexed;
 use tt::TextRange;
 
 use crate::{
@@ -15,12 +16,12 @@ use crate::{
 
 macro_rules! declare_enum {
     ( $( $trait:ident => [ $( $method:ident ),* ] ),* $(,)? ) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
         pub enum BuiltinDeriveImplTrait {
             $( $trait, )*
         }
 
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
         #[allow(non_camel_case_types)]
         pub enum BuiltinDeriveImplMethod {
             $( $( $method, )* )*

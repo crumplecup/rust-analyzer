@@ -3,7 +3,9 @@
 //! - Attribute macros, e.g. `#[foo]`
 //! - Derive macros, e.g. `#[derive(Foo)]`
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+use macros::SerializeIndexed;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub enum MacroCallStyle {
     FnLike,
     Attr,

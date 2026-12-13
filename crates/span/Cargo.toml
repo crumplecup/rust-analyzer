@@ -12,6 +12,7 @@ authors.workspace = true
 
 [dependencies]
 la-arena.workspace = true
+macros.workspace = true
 salsa = { workspace = true, optional = true }
 rustc-hash.workspace = true
 hashbrown.workspace = true

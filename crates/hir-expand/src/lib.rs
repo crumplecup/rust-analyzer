@@ -27,6 +27,7 @@ mod cfg_process;
 mod fixup;
 mod prettify_macro_expansion_;
 
+use macros::SerializeIndexed;
 use salsa::plumbing::{AsId, FromId};
 use thin_vec::ThinVec;
 use triomphe::Arc;
@@ -140,7 +141,7 @@ impl ExpandError {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, Clone, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ExpandErrorKind {
     /// Attribute macro expansion is disabled.
     ProcMacroAttrExpansionDisabled,
@@ -274,7 +275,7 @@ pub struct MacroDefId {
     pub allow_internal_unsafe: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum MacroDefKind {
     Declarative(AstId<ast::Macro>, MacroCallStyles),
     BuiltIn(AstId<ast::Macro>, BuiltinFnLikeExpander),
@@ -315,7 +316,7 @@ pub struct EagerCallInfo {
     span: Span,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum MacroCallKind {
     FnLike {
         ast_id: AstId<ast::MacroCall>,
@@ -370,7 +371,7 @@ impl AttrMacroAttrIds {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 enum AttrMacroAttrIdsRepr {
     One(AttrId),
     ManyDerives(ThinVec<AttrId>),
@@ -410,7 +411,7 @@ impl MacroCallKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum MacroKind {
     /// `macro_rules!` or Macros 2.0 macro.
     Declarative,
@@ -1576,7 +1577,7 @@ pub fn resolve_span(db: &dyn SourceDatabase, Span { range, anchor, ctx: _ }: Spa
 ///
 /// `ExpandTo` captures this bit of information about a particular macro call
 /// site.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ExpandTo {
     Statements,
     Items,
@@ -1652,7 +1653,7 @@ impl From<MacroCallId> for span::MacroCallId {
 }
 
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype, serde::Serialize, serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype, SerializeIndexed, serde::Deserialize,
 )]
 pub enum HirFileId {
     FileId(EditionedFileId),

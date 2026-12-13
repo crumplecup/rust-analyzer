@@ -74,6 +74,7 @@ mod restore_errors;
 #[cfg(test)]
 mod test_db;
 
+use macros::SerializeIndexed;
 use std::{
     fmt,
     hash::{Hash, Hasher},
@@ -512,7 +513,7 @@ impl<'de> serde::Deserialize<'de> for MacroRulesLocFlags {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum MacroExpander {
     Declarative { styles: MacroCallStyles },
     BuiltIn(BuiltinFnLikeExpander),
@@ -800,7 +801,7 @@ pub struct HrtbLifetimeParamId {
 }
 
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype, serde::Serialize, serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::Supertype, SerializeIndexed, serde::Deserialize,
 )]
 pub enum ItemContainerId {
     ExternBlockId(ExternBlockId),
@@ -821,7 +822,7 @@ impl_from!(ModuleId for ItemContainerId);
     Eq,
     Hash,
     salsa::Supertype,
-    serde::Serialize,
+    SerializeIndexed,
     serde::Deserialize,
 )]
 pub enum AdtId {
@@ -842,7 +843,7 @@ impl_from!(StructId, UnionId, EnumId for AdtId);
     Eq,
     Hash,
     salsa::Supertype,
-    serde::Serialize,
+    SerializeIndexed,
     serde::Deserialize,
 )]
 pub enum MacroId {
@@ -916,7 +917,7 @@ impl MacroId {
 }
 
 /// A generic param
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum GenericParamId {
     TypeParamId(TypeParamId),
     ConstParamId(ConstParamId),
@@ -925,7 +926,7 @@ pub enum GenericParamId {
 impl_from!(TypeParamId, LifetimeParamId, ConstParamId for GenericParamId);
 
 /// The defs which can be visible in the module.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ModuleDefId {
     ModuleId(ModuleId),
     FunctionId(FunctionId),
@@ -976,7 +977,7 @@ impl From<DefWithBodyId> for ModuleDefId {
     Eq,
     Hash,
     salsa::Supertype,
-    serde::Serialize,
+    SerializeIndexed,
     serde::Deserialize,
 )]
 pub enum DefWithBodyId {
@@ -1009,7 +1010,7 @@ impl DefWithBodyId {
 }
 
 #[derive(
-    Debug, Copy, Clone, PartialEq, Eq, Hash, salsa::Supertype, serde::Serialize, serde::Deserialize,
+    Debug, Copy, Clone, PartialEq, Eq, Hash, salsa::Supertype, SerializeIndexed, serde::Deserialize,
 )]
 pub enum AssocItemId {
     FunctionId(FunctionId),
@@ -1042,7 +1043,7 @@ impl_from!(
     Eq,
     Hash,
     salsa::Supertype,
-    serde::Serialize,
+    SerializeIndexed,
     serde::Deserialize,
 )]
 pub enum GenericDefId {
@@ -1082,7 +1083,7 @@ impl_from!(
     Hash,
     PartialOrd,
     Ord, /* !salsa::Supertype */
-    serde::Serialize,
+    SerializeIndexed,
     serde::Deserialize,
 )]
 pub enum ExpressionStoreOwnerId {
@@ -1230,7 +1231,7 @@ impl CallableDefId {
 }
 
 #[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, salsa::Supertype, serde::Serialize, serde::Deserialize,
+    Clone, Copy, Debug, PartialEq, Eq, Hash, salsa::Supertype, SerializeIndexed, serde::Deserialize,
 )]
 pub enum AttrDefId {
     ModuleId(ModuleId),
@@ -1281,7 +1282,7 @@ impl_from!(
     Hash,
     salsa::Supertype,
     salsa::SalsaValue,
-    serde::Serialize,
+    SerializeIndexed,
     serde::Deserialize,
 )]
 pub enum VariantId {

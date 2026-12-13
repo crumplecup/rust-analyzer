@@ -1,6 +1,7 @@
 //! Describes items defined or visible (ie, imported) in a certain scope.
 //! This is shared between modules and blocks.
 
+use macros::SerializeIndexed;
 use std::{fmt, sync::LazyLock};
 
 use base_db::{Crate, SourceDatabase};
@@ -32,7 +33,7 @@ pub struct PerNsGlobImports {
 
 mod stable;
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ImportOrExternCrate {
     Glob(GlobId),
     Import(ImportId),
@@ -73,7 +74,7 @@ impl ImportOrExternCrate {
     }
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ImportOrGlob {
     Glob(GlobId),
     Import(ImportId),
@@ -88,7 +89,7 @@ impl ImportOrGlob {
     }
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ImportOrDef {
     Import(ImportId),
     Glob(GlobId),

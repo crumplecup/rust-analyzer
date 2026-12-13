@@ -11,6 +11,7 @@ use hir_def::{
     },
     type_ref::{ConstRef, TypeRefId},
 };
+use macros::SerializeIndexed;
 use rustc_type_ir::inherent;
 use salsa::SalsaValue;
 use stdx::impl_from;
@@ -528,7 +529,7 @@ declare_ty_const_pair!(FreeTyAliasId, FreeConstAliasId, FreeTermAliasId);
 declare_ty_const_pair!(InherentAssocTyId, InherentAssocConstId, InherentAssocTermId);
 
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, SerializeIndexed, serde::Deserialize,
 )]
 pub enum TermId {
     TypeAliasId(TypeAliasId),

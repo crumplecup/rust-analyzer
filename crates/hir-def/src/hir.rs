@@ -18,6 +18,7 @@ pub mod format_args;
 pub mod generics;
 pub mod type_ref;
 
+use macros::SerializeIndexed;
 use std::{fmt, mem};
 
 use hir_expand::{MacroDefId, name::Name};
@@ -46,7 +47,7 @@ pub type ExprId = Idx<Expr>;
 
 pub type PatId = Idx<Pat>;
 
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub enum ExprOrPatId {
     ExprId(ExprId),
     PatId(PatId),
@@ -196,7 +197,7 @@ impl fmt::Display for FloatTypeWrapper {
     }
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum Literal {
     String(Symbol),
     ByteString(Box<[u8]>),
@@ -266,20 +267,20 @@ impl From<ast::LiteralKind> for Literal {
     }
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, Copy, SerializeIndexed, serde::Deserialize)]
 pub enum RecordSpread {
     None,
     FieldDefaults,
     Expr(ExprId),
 }
 
-#[derive(Debug, Clone, Copy, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum Unsafe {
     Yes,
     No,
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum Expr {
     /// This is produced if the syntax tree does not have a required expression piece.
     Missing,
@@ -463,7 +464,7 @@ impl Expr {
 }
 
 /// The loop type that yielded an `Expr::Loop`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub enum LoopSource {
     /// A `loop { .. }` loop.
     Loop,
@@ -486,7 +487,7 @@ pub struct InlineAsm {
     pub kind: InlineAsmKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum InlineAsmKind {
     /// `asm!()`.
     Asm,
@@ -559,7 +560,7 @@ impl std::fmt::Debug for AsmOptions {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum AsmOperand {
     In {
         reg: InlineAsmRegOrRegClass,
@@ -602,20 +603,20 @@ impl AsmOperand {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum InlineAsmRegOrRegClass {
     Reg(Symbol),
     RegClass(Symbol),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum CoroutineKind {
     Async,
     Gen,
     AsyncGen,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ClosureKind {
     Closure,
     OldCoroutine(Movability),
@@ -628,7 +629,7 @@ pub enum ClosureKind {
 ///
 /// This helps error messages but is also used to drive coercions in
 /// type-checking (see #60424).
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Copy, SerializeIndexed, serde::Deserialize)]
 pub enum CoroutineSource {
     /// An explicit `async`/`gen` block written by the user.
     Block,
@@ -640,7 +641,7 @@ pub enum CoroutineSource {
     Fn,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub enum CaptureBy {
     /// `move |x| y + x`.
     Value,
@@ -648,13 +649,13 @@ pub enum CaptureBy {
     Ref,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum Movability {
     Static,
     Movable,
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum Array {
     ElementList { elements: Box<[ExprId]> },
     Repeat { initializer: ExprId, repeat: ExprId },
@@ -673,7 +674,7 @@ pub struct RecordLitField {
     pub expr: ExprId,
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum Statement {
     Let {
         pat: PatId,
@@ -688,7 +689,7 @@ pub enum Statement {
     Item(Item),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub enum Item {
     MacroDef(Box<MacroDefId>),
     Other,
@@ -697,7 +698,7 @@ pub enum Item {
 /// Explicit binding annotations given in the HIR for a binding. Note
 /// that this is not the final binding *mode* that we infer after type
 /// inference.
-#[derive(Clone, PartialEq, Eq, Debug, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Copy, SerializeIndexed, serde::Deserialize)]
 pub enum BindingAnnotation {
     /// No binding annotation given: this means that the final binding mode
     /// will depend on whether we have skipped through a `&` reference
@@ -727,7 +728,7 @@ impl BindingAnnotation {
     }
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum BindingProblems {
     /// <https://doc.rust-lang.org/stable/error_codes/E0416.html>
     BoundMoreThanOnce,
@@ -754,7 +755,7 @@ pub struct RecordFieldPat {
 }
 
 /// Close relative to rustc's hir::PatKind
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum Pat {
     Missing,
     /// A rest pattern. Not valid outside special context.

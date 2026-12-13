@@ -21,6 +21,7 @@ mod benchmark;
 #[cfg(test)]
 mod tests;
 
+use macros::SerializeIndexed;
 use span::{Edition, Span, SyntaxContext};
 use syntax_bridge::to_parser_input;
 use tt::DelimSpan;
@@ -34,7 +35,7 @@ use crate::parser::{MetaTemplate, MetaVarKind, Op};
 
 pub use tt::{Delimiter, DelimiterKind, Punct};
 
-#[derive(Debug, PartialEq, Eq, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, Clone, SerializeIndexed, serde::Deserialize)]
 pub enum ParseError {
     UnexpectedToken(Box<str>),
     Expected(Box<str>),
@@ -67,7 +68,7 @@ impl fmt::Display for ParseError {
 pub struct ExpandError {
     pub inner: Arc<(Span, ExpandErrorKind)>,
 }
-#[derive(Debug, PartialEq, Eq, Clone, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, Clone, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ExpandErrorKind {
     BindingError(Box<Box<str>>),
     UnresolvedBinding(Box<Box<str>>),

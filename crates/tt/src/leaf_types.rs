@@ -1,5 +1,6 @@
 //! Types that are shared between rust-analyzer and the proc macro server.
 
+use macros::SerializeIndexed;
 use std::fmt;
 
 use arrayvec::ArrayString;
@@ -10,7 +11,7 @@ type DefaultSpan = span::Span;
 #[cfg(not(feature = "in-ra"))]
 pub enum DefaultSpan {}
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 #[repr(u8)]
 // The discriminants are important for `storage.rs` decoding.
 pub enum IdentKind {
@@ -37,7 +38,7 @@ impl IdentKind {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum LitKind {
     Byte,
     Char,
@@ -72,7 +73,7 @@ pub struct Delimiter<Span = DefaultSpan> {
     pub kind: DelimiterKind,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 #[repr(u8)]
 // The discriminants are important for decoding for `storage.rs`.
 pub enum DelimiterKind {
@@ -174,7 +175,7 @@ pub struct Punct<Span = DefaultSpan> {
 /// guide pretty-printing, which is where the `JointHidden` value (which isn't
 /// part of `proc_macro::Spacing`) comes in useful.
 // The discriminants are important for decoding for `storage.rs`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 #[repr(u8)]
 pub enum Spacing {
     /// The token cannot join with the following token to form a compound

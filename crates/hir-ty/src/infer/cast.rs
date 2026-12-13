@@ -5,6 +5,7 @@ use hir_def::{
     hir::ExprId,
     signatures::{TraitFlags, TraitSignature},
 };
+use macros::SerializeIndexed;
 use rustc_ast_ir::Mutability;
 use rustc_hash::FxHashSet;
 use rustc_type_ir::{
@@ -67,7 +68,7 @@ impl<'db> CastTy<'db> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, SerializeIndexed, serde::Deserialize)]
 pub enum CastError {
     Unknown,
     CastToBool,

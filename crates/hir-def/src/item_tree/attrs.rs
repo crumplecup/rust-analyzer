@@ -4,6 +4,7 @@
 //! for example, we skip doc comments (desugared to `#[doc = "..."]` attributes)
 //! and `#[inline]`. The filtered attributes are listed in [`hir_expand::attrs`].
 
+use macros::SerializeIndexed;
 use std::{
     borrow::Cow,
     convert::Infallible,
@@ -25,7 +26,7 @@ use tt::literal_from_str;
 
 use crate::item_tree::lower::Ctx;
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub(crate) enum AttrsOrCfg {
     Enabled {
         attrs: AttrsOwned,

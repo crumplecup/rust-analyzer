@@ -23,6 +23,7 @@
 //!
 //! For more information about GC see [`crate::gc`].
 
+use macros::SerializeIndexed;
 use std::{
     fmt::{self, Debug, Display},
     hash::{BuildHasher, Hash, Hasher},
@@ -376,7 +377,7 @@ pub use crate::_impl_internable as impl_internable;
 const MIN_ROW_BYTES: usize = 12;
 
 /// How an interned value is written: as the number of the row that has it, or as the value.
-#[derive(serde::Serialize)]
+#[derive(SerializeIndexed)]
 enum Written<'a, T> {
     R(u32),
     V(&'a T),

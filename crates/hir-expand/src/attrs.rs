@@ -14,6 +14,7 @@
 //! place (here) and one function ([`is_item_tree_filtered_attr()`]) that decides whether
 //! an attribute participate in name resolution.
 
+use macros::SerializeIndexed;
 use std::{borrow::Cow, cell::OnceCell, convert::Infallible, fmt, ops::ControlFlow};
 
 use ::tt::TextRange;
@@ -220,7 +221,7 @@ pub struct Attr {
     pub ctxt: SyntaxContext,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum AttrInput {
     /// `#[attr = "string"]`
     Literal(tt::Literal),

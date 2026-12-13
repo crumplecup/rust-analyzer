@@ -1,5 +1,6 @@
 //! Diagnostics emitted during DefMap construction.
 
+use macros::SerializeIndexed;
 use std::ops::Not;
 
 use cfg::{CfgExpr, CfgOptions};
@@ -9,7 +10,7 @@ use syntax::ast;
 
 use crate::{AstId, nameres::ModuleId};
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub enum DefDiagnosticKind {
     UnresolvedModule {
         ast: AstId<ast::Module>,

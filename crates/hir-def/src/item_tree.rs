@@ -36,6 +36,7 @@ mod pretty;
 #[cfg(test)]
 mod tests;
 
+use macros::SerializeIndexed;
 use std::{
     fmt::{self, Debug},
     hash::Hash,
@@ -289,7 +290,7 @@ struct ItemVisibilities {
     arena: ThinVec<RawVisibility>,
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 enum SmallModItem {
     Const(Const),
     Enum(Enum),
@@ -305,7 +306,7 @@ enum SmallModItem {
     Union(Union),
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 enum BigModItem {
     ExternCrate(ExternCrate),
     Mod(Mod),
@@ -509,7 +510,7 @@ pub struct UseTree {
 
 // FIXME: Would be nice to encode `None` into this
 // We could just use a `Name` where `_` well means `_` ..
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub enum ImportAlias {
     /// Unnamed alias, as in `use Foo as _;`
     Underscore,
@@ -537,7 +538,7 @@ impl fmt::Display for ImportAliasDisplay<'_> {
     }
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum UseTreeKind {
     /// ```ignore
     /// use path::to::Item;
@@ -583,7 +584,7 @@ pub struct Struct {
     pub(crate) value_ns_ctor: StructValueNsCtor,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub(crate) enum StructValueNsCtor {
     NoValueNsCtor,
     ValueNsCtorWithVis(RawVisibilityId),
@@ -602,7 +603,7 @@ pub struct Enum {
     pub(crate) visibility: RawVisibilityId,
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub enum FieldsShape {
     Record,
     Tuple,
@@ -620,7 +621,7 @@ impl FieldsShape {
 }
 
 /// Visibility of an item, not yet resolved.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum RawVisibility {
     /// `pub(in module)`, `pub(crate)` or `pub(super)`. Also private, which is
     /// equivalent to `pub(self)`.
@@ -635,7 +636,7 @@ pub enum RawVisibility {
 
 /// Whether the item was imported through an explicit `pub(crate) use` or just a `use` without
 /// visibility.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum VisibilityExplicitness {
     Explicit,
     Implicit,
@@ -684,7 +685,7 @@ pub struct Mod {
     pub(crate) kind: ModKind,
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub(crate) enum ModKind {
     /// `mod m { ... }`
     Inline { items: Box<[ModItemId]> },
@@ -713,7 +714,7 @@ pub struct Macro2 {
     pub(crate) visibility: RawVisibilityId,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum ImportKind {
     /// The `ModPath` is imported normally.
     Plain,

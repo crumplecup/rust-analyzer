@@ -59,6 +59,7 @@ pub mod stable;
 #[cfg(test)]
 mod tests;
 
+use macros::SerializeIndexed;
 use std::ops::{Deref, DerefMut, Index, IndexMut};
 
 use base_db::{Crate, SourceDatabase};
@@ -291,7 +292,7 @@ impl std::ops::IndexMut<ModuleId> for DefMap {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ModuleOrigin {
     CrateRoot {
         definition: EditionedFileId,

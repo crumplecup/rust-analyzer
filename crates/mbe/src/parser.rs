@@ -1,6 +1,7 @@
 //! Parser recognizes special macro syntax, `$var` and `$(repeat)*`, in token
 //! trees.
 
+use macros::SerializeIndexed;
 use std::sync::Arc;
 
 use arrayvec::ArrayVec;
@@ -90,7 +91,7 @@ impl MetaTemplate {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub(crate) enum Op {
     Var { name: Symbol, kind: Option<MetaVarKind>, id: Span },
     Ignore { name: Symbol, id: Span },
@@ -105,7 +106,7 @@ pub(crate) enum Op {
     Ident(tt::Ident),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub(crate) enum ConcatMetaVarExprElem {
     /// There is NO preceding dollar sign, which means that this identifier should be interpreted
     /// as a literal.
@@ -117,14 +118,14 @@ pub(crate) enum ConcatMetaVarExprElem {
     Literal(tt::Literal),
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub(crate) enum RepeatKind {
     ZeroOrMore,
     OneOrMore,
     ZeroOrOne,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub(crate) enum ExprKind {
     // Matches expressions using the post-edition 2024. Was written using
     // `expr` in edition 2024 or later.
@@ -134,7 +135,7 @@ pub(crate) enum ExprKind {
     Expr2021,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
 pub(crate) enum MetaVarKind {
     Path,
     Ty,
@@ -152,7 +153,7 @@ pub(crate) enum MetaVarKind {
     Literal,
 }
 
-#[derive(Clone, Debug, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Eq, SerializeIndexed, serde::Deserialize)]
 pub(crate) enum Separator {
     Literal(tt::Literal),
     Ident(tt::Ident),

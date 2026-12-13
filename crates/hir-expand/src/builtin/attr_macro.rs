@@ -1,6 +1,7 @@
 //! Builtin attributes.
 use base_db::SourceDatabase;
 use intern::sym;
+use macros::SerializeIndexed;
 use span::Span;
 
 use crate::{ExpandResult, MacroCallId, MacroCallKind, name, tt};
@@ -9,7 +10,7 @@ use super::quote;
 
 macro_rules! register_builtin {
     ($(($name:ident, $variant:ident) => $expand:ident),* $(,)? ) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
         pub enum BuiltinAttrExpander {
             $($variant),*
         }

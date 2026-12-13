@@ -14,6 +14,7 @@
 use hir_def::{
     ConstId, ConstParamId, LifetimeParamId, StaticId, TraitId, TypeAliasId, TypeParamId,
 };
+use macros::SerializeIndexed;
 use rustc_abi::{ExternAbi, Size};
 use rustc_type_ir::{
     BoundConst, BoundRegion, BoundRegionKind, BoundTy, BoundTyKind, BoundVar, BoundVarIndexKind,
@@ -43,7 +44,7 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedTy {
     Bool,
     Char,
@@ -119,19 +120,19 @@ impl SavedFnSigKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SavedAbi(u8);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedSafety {
     Safe,
     Unsafe,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedVariadic {
     No,
     Yes,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedBoundVar {
     Ty(Option<SavedDef>),
     Region(SavedBoundRegionKind),
@@ -145,20 +146,20 @@ pub(crate) struct SavedExistential {
     predicate: SavedExistentialPredicate,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedExistentialPredicate {
     Trait(TraitId, Vec<SavedArg>),
     Projection(TermId, Vec<SavedArg>, SavedTerm),
     AutoTrait(TraitId),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedTerm {
     Ty(SavedTy),
     Const(SavedConst),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedPattern {
     Range(Box<SavedConst>, Box<SavedConst>),
     Or(Vec<SavedPattern>),
@@ -166,7 +167,7 @@ pub(crate) enum SavedPattern {
 }
 
 /// An alias type's kind, and the alias it is of.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedAliasKind {
     Projection(TypeAliasId),
     Inherent(TypeAliasId),
@@ -174,7 +175,7 @@ pub(crate) enum SavedAliasKind {
     Opaque(SavedOpaqueTyId),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedBoundIndex {
     Bound(u32),
     Canonical,
@@ -193,7 +194,7 @@ pub(crate) struct SavedBoundRegion {
     kind: SavedBoundRegionKind,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedBoundRegionKind {
     Anon,
     NamedForPrinting,
@@ -201,14 +202,14 @@ pub(crate) enum SavedBoundRegionKind {
     ClosureEnv,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedArg {
     Ty(SavedTy),
     Region(SavedRegion),
     Const(SavedConst),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedRegion {
     EarlyParam(LifetimeParamId, u32),
     Bound(SavedBoundIndex, SavedBoundRegion),
@@ -219,7 +220,7 @@ pub(crate) enum SavedRegion {
     Error,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedConst {
     Param(ConstParamId, u32),
     Bound(SavedBoundIndex, u32),
@@ -230,7 +231,7 @@ pub(crate) enum SavedConst {
     Error,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedValTree {
     Leaf(SavedScalar),
     Branch(Vec<SavedConst>),
@@ -244,7 +245,7 @@ pub(crate) struct SavedScalar {
 }
 
 /// The constants that an unevaluated one can be of, and that have an id that is saved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedGeneralConst {
     Const(ConstId),
     Static(StaticId),
@@ -278,7 +279,7 @@ saved_solver_id!(SavedCoroutineClosureId, InternedCoroutineClosureId);
 saved_solver_id!(SavedOpaqueTyId, InternedOpaqueTyId);
 saved_solver_id!(SavedAnonConstId, AnonConstId);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedMutability {
     Not,
     Mut,
@@ -553,7 +554,7 @@ impl SavedTy {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedPolarity {
     Positive,
     Negative,

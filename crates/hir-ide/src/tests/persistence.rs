@@ -223,15 +223,37 @@ fn a_type_that_many_bodies_share_is_saved_as_a_row_and_is_the_same_type_when_res
     let (answer, _) = inferred(&live);
     assert!(answer.contains("P<"), "the bodies have the type to share: {answer}");
 
+    // What the bodies name once is smaller than what they name each time.
+    salsa::rows::set_writing(false);
+    let without = live.save().salsa_bytes().len();
+    salsa::rows::set_writing(true);
     let saved = live.save();
-    // A row is named as `{"R": number}`: a map of one entry, with the one-letter name of the variant.
-    let named = saved.salsa_bytes().windows(3).filter(|it| *it == [0x81, 0xa1, b'R']).count();
-    assert!(named >= 20, "the bodies name the rows of the types they share: {named} are named");
+    let with = saved.salsa_bytes().len();
+    assert!(
+        with < without,
+        "the bodies name the rows of the types they share: {with} bytes, {without} without"
+    );
 
     let restored = TestDB::restore(&saved);
     let (again, executed) = inferred(&restored);
     assert_eq!(answer, again, "the types are the same types");
     assert_eq!(count(&executed, "InferenceResult < 'db >::for_body_"), 0, "{executed:?}");
+}
+
+/// A variant is saved as its number: a memo has dozens of them, and the name of one is many bytes where the number is one.
+#[test]
+fn a_variant_is_saved_as_a_number_and_not_as_its_name() {
+    let fixture = "//- /main.rs crate:main\nstruct S;\nimpl S { fn m(&self) -> u32 { 1 } }\nfn f(s: S) -> u32 { let x = s.m(); let y = x; y }\n";
+    let mut live = TestDB::with_files(fixture);
+    let (answer, _) = inferred(&live);
+    let saved = live.save();
+    let bytes = saved.salsa_bytes();
+    for name in ["Unannotated", "MethodCall", "SharedDerived", "BarePath", "NeverToAny"] {
+        let found = bytes.windows(name.len()).any(|window| window == name.as_bytes());
+        assert!(!found, "the name {name} is in what was saved");
+    }
+    let (restored_answer, _) = inferred(&TestDB::restore(&saved));
+    assert_eq!(restored_answer, answer);
 }
 
 /// Inference is the work that is most of an analysis, and a restored database has to be able to

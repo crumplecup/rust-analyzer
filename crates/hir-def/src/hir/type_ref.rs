@@ -3,6 +3,7 @@
 
 use hir_expand::name::Name;
 use la_arena::Idx;
+use macros::SerializeIndexed;
 use rustc_abi::ExternAbi;
 use thin_vec::ThinVec;
 
@@ -12,7 +13,7 @@ use crate::{
     hir::{ExprId, PatId},
 };
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, SerializeIndexed, serde::Deserialize)]
 pub enum Mutability {
     Shared,
     Mut,
@@ -54,7 +55,7 @@ impl Mutability {
     }
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, SerializeIndexed, serde::Deserialize)]
 pub enum Rawness {
     RawPtr,
     Ref,
@@ -146,7 +147,7 @@ pub struct RefType {
 }
 
 /// Compare ty::Ty
-#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, SerializeIndexed, serde::Deserialize)]
 pub enum TypeRef {
     Never,
     Placeholder,
@@ -173,7 +174,7 @@ pub type TypeRefId = Idx<TypeRef>;
 
 pub type LifetimeRefId = Idx<LifetimeRef>;
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, SerializeIndexed, serde::Deserialize)]
 pub enum LifetimeRef {
     Named(Name),
     Static,
@@ -182,7 +183,7 @@ pub enum LifetimeRef {
     Error,
 }
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, SerializeIndexed, serde::Deserialize)]
 pub enum TypeBound {
     Path(PathId, TraitBoundModifier),
     ForLifetime(ThinVec<Name>, PathId),
@@ -194,7 +195,7 @@ pub enum TypeBound {
 #[cfg(target_pointer_width = "64")]
 const _: [(); 16] = [(); size_of::<TypeBound>()];
 
-#[derive(Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, SerializeIndexed, serde::Deserialize)]
 pub enum UseArgRef {
     Name(Name),
     Lifetime(LifetimeRefId),
@@ -202,7 +203,7 @@ pub enum UseArgRef {
 
 /// A modifier on a bound, currently this is only used for `?Sized`, where the
 /// modifier is `Maybe`.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, SerializeIndexed, serde::Deserialize)]
 pub enum TraitBoundModifier {
     None,
     Maybe,

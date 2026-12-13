@@ -98,6 +98,7 @@ dependencies = [
  "indexmap",
  "intern",
  "la-arena",
+ "macros",
  "rustc-hash 2.1.2",
  "salsa",
  "semver",
@@ -233,6 +234,7 @@ dependencies = [
  "cfg",
  "expect-test 1.5.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "intern",
+ "macros",
  "oorandom",
  "rustc-hash 2.1.2",
  "serde",
@@ -556,6 +558,7 @@ checksum = "9bda8e21c04aca2ae33ffc2fd8c23134f3cac46db123ba97bd9d3f3b8a4a85e1"
 name = "edition"
 version = "0.0.0"
 dependencies = [
+ "macros",
  "serde",
 ]
 
@@ -900,6 +903,7 @@ dependencies = [
  "intern",
  "itertools 0.15.0",
  "la-arena",
+ "macros",
  "ra-ap-rustc_abi",
  "ra-ap-rustc_parse_format",
  "ra-ap-rustc_type_ir",
@@ -932,6 +936,7 @@ dependencies = [
  "expect-test 1.5.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "intern",
  "itertools 0.15.0",
+ "macros",
  "mbe",
  "parser",
  "rustc-hash 2.1.2",
@@ -1318,6 +1323,7 @@ dependencies = [
  "arrayvec",
  "dashmap",
  "hashbrown 0.14.5",
+ "macros",
  "rayon",
  "rmp-serde",
  "rustc-hash 2.1.2",
@@ -1557,6 +1563,9 @@ version = "0.0.0"
 dependencies = [
  "proc-macro2",
  "quote",
+ "rmp-serde",
+ "serde",
+ "serde_json",
  "syn 3.0.3",
  "synstructure 0.14.0",
 ]
@@ -1570,6 +1579,7 @@ dependencies = [
  "cov-mark",
  "expect-test 1.5.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "intern",
+ "macros",
  "parser",
  "ra-ap-rustc_lexer",
  "rustc-hash 2.1.2",
@@ -2609,7 +2619,7 @@ dependencies = [
 [[package]]
 name = "salsa"
 version = "0.28.7"
-source = "git+https://github.com/crumplecup/salsa?branch=persistence#480b23b224f0531b981ebc699a3fbe6c05f7fd10"
+source = "git+https://github.com/crumplecup/salsa?branch=persistence#883fde1edbf63a1d1d1272ea48da0192c6e741eb"
 dependencies = [
  "boxcar",
  "crossbeam-queue",
@@ -2638,7 +2648,7 @@ dependencies = [
 [[package]]
 name = "salsa-macro-rules"
 version = "0.28.7"
-source = "git+https://github.com/crumplecup/salsa?branch=persistence#480b23b224f0531b981ebc699a3fbe6c05f7fd10"
+source = "git+https://github.com/crumplecup/salsa?branch=persistence#883fde1edbf63a1d1d1272ea48da0192c6e741eb"
 dependencies = [
  "salsa-macros",
 ]
@@ -2646,7 +2656,7 @@ dependencies = [
 [[package]]
 name = "salsa-macros"
 version = "0.28.7"
-source = "git+https://github.com/crumplecup/salsa?branch=persistence#480b23b224f0531b981ebc699a3fbe6c05f7fd10"
+source = "git+https://github.com/crumplecup/salsa?branch=persistence#883fde1edbf63a1d1d1272ea48da0192c6e741eb"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2815,6 +2825,7 @@ version = "0.0.0"
 dependencies = [
  "hashbrown 0.17.1",
  "la-arena",
+ "macros",
  "rustc-hash 2.1.2",
  "salsa",
  "serde",
@@ -2908,6 +2919,7 @@ dependencies = [
  "either",
  "expect-test 1.5.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "itertools 0.15.0",
+ "macros",
  "parser",
  "ra-ap-rustc_lexer",
  "rayon",
@@ -3286,6 +3298,7 @@ version = "0.0.0"
 dependencies = [
  "arrayvec",
  "intern",
+ "macros",
  "ra-ap-rustc_lexer",
  "rustc-hash 2.1.2",
  "serde",
@@ -3386,6 +3399,7 @@ dependencies = [
  "crossbeam-channel",
  "fst",
  "indexmap",
+ "macros",
  "memchr",
  "nohash-hasher",
  "paths",

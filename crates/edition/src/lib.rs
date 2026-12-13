@@ -1,9 +1,10 @@
 //! The edition of the Rust language used in a crate.
 // This should live in a separate crate because we use it in both actual code and codegen.
+use macros::SerializeIndexed;
 use std::fmt;
 
 #[derive(
-    serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash,
+    SerializeIndexed, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash,
 )]
 #[repr(u8)]
 pub enum Edition {

@@ -1,4 +1,5 @@
 //! Name resolution façade.
+use macros::SerializeIndexed;
 use std::{fmt, mem};
 
 use base_db::{Crate, SourceDatabase};
@@ -114,7 +115,7 @@ pub enum ResolveValueResult {
     Partial(TypeNs, usize),
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum ValueNs {
     ImplSelf(ImplId),
     LocalBinding(BindingId),

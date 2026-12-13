@@ -14,6 +14,7 @@ doctest = false
 
 [dependencies]
 arrayvec.workspace = true
+macros.workspace = true
 serde = { workspace = true, features = ["derive"] }
 text-size = { workspace = true, optional = true }
 rustc-hash = { workspace = true, optional = true }

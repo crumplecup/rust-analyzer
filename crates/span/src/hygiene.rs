@@ -20,6 +20,8 @@
 //!
 //! `ExpnData::call_site` in rustc, `MacroCallLoc::call_site` in rust-analyzer.
 
+use macros::SerializeIndexed;
+
 pub use self::imp::*;
 
 /// A syntax context describes a hierarchy tracking order of macro definitions.
@@ -327,7 +329,7 @@ mod imp {
 /// A property of a macro expansion that determines how identifiers
 /// produced by that expansion are resolved.
 #[derive(
-    Copy, Clone, PartialEq, Eq, PartialOrd, Hash, Debug, serde::Serialize, serde::Deserialize,
+    Copy, Clone, PartialEq, Eq, PartialOrd, Hash, Debug, SerializeIndexed, serde::Deserialize,
 )]
 pub enum Transparency {
     /// Identifier produced by a transparent expansion is always resolved at call-site.

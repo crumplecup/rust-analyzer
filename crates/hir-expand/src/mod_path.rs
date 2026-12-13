@@ -1,5 +1,6 @@
 //! A lowering for `use`-paths (more generally, paths without angle-bracketed segments).
 
+use macros::SerializeIndexed;
 use std::{
     fmt::{self, Display as _},
     iter::{self, Peekable},
@@ -28,7 +29,7 @@ pub struct ModPath {
 intern::impl_internable!(ModPath);
 
 #[derive(
-    Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+    Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, SerializeIndexed, serde::Deserialize,
 )]
 pub enum PathKind {
     Plain,

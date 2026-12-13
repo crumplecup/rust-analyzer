@@ -1,4 +1,5 @@
 //! Abstract-ish representation of paths for VFS.
+use macros::SerializeIndexed;
 use std::fmt;
 
 use paths::{AbsPath, AbsPathBuf, RelPath};
@@ -261,7 +262,7 @@ mod windows_paths {
 }
 
 /// Internal, private representation of [`VfsPath`].
-#[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Ord, PartialOrd, Eq, PartialEq, Hash, SerializeIndexed, serde::Deserialize)]
 enum VfsPathRepr {
     PathBuf(AbsPathBuf),
     VirtualPath(VirtualPath),

@@ -11,6 +11,7 @@ mod probe;
 
 use either::Either;
 use hir_expand::name::Name;
+use macros::SerializeIndexed;
 use salsa::SalsaValue;
 use serde::{Deserialize, Serialize};
 use span::Edition;
@@ -76,7 +77,7 @@ pub struct MethodResolutionContext<'a, 'db> {
 }
 
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::SalsaValue, serde::Serialize, serde::Deserialize,
+    Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::SalsaValue, SerializeIndexed, serde::Deserialize,
 )]
 pub enum CandidateId {
     FunctionId(FunctionId),
@@ -746,7 +747,7 @@ impl<'db> OneTraitImplsBuilder<'db> {
 }
 
 /// What the index of trait impls holds an impl under.
-#[derive(Debug, PartialEq, Eq, SalsaValue, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, SalsaValue, SerializeIndexed, Deserialize)]
 enum TraitImplKey {
     /// The impl is not in the index: it has no trait to be found, is a reservation impl, or is for
     /// a type that does not exist.

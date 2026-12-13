@@ -1,10 +1,11 @@
 //! Information about the target.
 
+use macros::SerializeIndexed;
 use std::fmt;
 
 use triomphe::Arc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum Arch {
     // Only what we need is present here.
     Wasm32,

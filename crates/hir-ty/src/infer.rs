@@ -31,6 +31,7 @@ mod path;
 mod place_op;
 pub(crate) mod unify;
 
+use macros::SerializeIndexed;
 use std::{
     cell::{OnceCell, RefCell},
     cmp,
@@ -264,7 +265,7 @@ fn infer_finalize<'db>(mut ctx: InferenceContext<'db>) -> InferenceResult<'db> {
     ctx.resolve_all()
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum ByRef {
     Yes(#[serde(with = "saved::mutability")] Mutability),
     No,
@@ -279,7 +280,7 @@ pub enum ByRef {
 pub struct BindingMode(pub ByRef, #[serde(with = "saved::mutability")] pub Mutability);
 
 #[derive(
-    Debug, PartialEq, Eq, Clone, TypeVisitable, TypeFoldable, serde::Serialize, serde::Deserialize,
+    Debug, PartialEq, Eq, Clone, TypeVisitable, TypeFoldable, SerializeIndexed, serde::Deserialize,
 )]
 pub enum InferenceDiagnostic {
     NoSuchField {
@@ -555,13 +556,13 @@ pub enum InferenceDiagnostic {
     },
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, SerializeIndexed, serde::Deserialize)]
 pub enum ReturnKind {
     ReturnExpr,
     BecomeExpr,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, PartialEq, Eq, Clone, SerializeIndexed, serde::Deserialize)]
 pub enum ExplicitDropMethodUseKind {
     MethodCall(ExprId),
     Path(ExprOrPatIdPacked),
@@ -641,14 +642,14 @@ impl Adjustment {
 /// new code via two-phase borrows, so we try to limit where we create two-phase
 /// capable mutable borrows.
 /// See #49434 for tracking.
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum AllowTwoPhase {
     // FIXME: We should use this when appropriate.
     Yes,
     No,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum Adjust {
     /// Go from ! to any type.
     NeverToAny,
@@ -666,7 +667,7 @@ pub enum Adjust {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct OverloadedDeref(#[serde(with = "saved::mutability")] pub Mutability);
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, SerializeIndexed, serde::Deserialize)]
 pub enum AutoBorrowMutability {
     Mut { allow_two_phase_borrow: AllowTwoPhase },
     Not,
@@ -693,7 +694,7 @@ impl From<AutoBorrowMutability> for Mutability {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum AutoBorrow {
     /// Converts from T to &T.
     Ref(AutoBorrowMutability),
@@ -701,7 +702,7 @@ pub enum AutoBorrow {
     RawPtr(#[serde(with = "saved::mutability")] Mutability),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum PointerCast {
     /// Go from a fn-item type to a fn-pointer type.
     ReifyFnPointer,
@@ -744,7 +745,7 @@ pub struct PatAdjustment {
 }
 
 /// Represents implicit coercions of patterns' types, rather than values' types.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, SerializeIndexed, serde::Deserialize)]
 pub enum PatAdjust {
     /// An implicit dereference before matching, such as when matching the pattern `0` against a
     /// scrutinee of type `&u8` or `&mut u8`.
@@ -1084,7 +1085,7 @@ pub struct CaptureInfo {
 
 /// Information describing the capture of an upvar. This is computed
 /// during `typeck`, specifically by `regionck`.
-#[derive(Eq, PartialEq, Clone, Debug, Copy, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Eq, PartialEq, Clone, Debug, Copy, Hash, SerializeIndexed, serde::Deserialize)]
 pub enum UpvarCapture {
     /// Upvar is captured by reference.
     ByRef(BorrowKind),
