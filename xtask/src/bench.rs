@@ -35,6 +35,8 @@ const SHOWN: &[&str] = &[
     "save time",
     "saved size",
     "saved size copied",
+    "saved size written",
+    "saved how",
     "saved chunks",
     "saved chunks copied",
     "item tree time",
@@ -306,12 +308,15 @@ impl flags::BenchPersist {
             record("cold", run(&["--restore", &base_s, "--save", &full_s])?);
             eprintln!("[round {}/{rounds}] warm: the project, from its save", round + 1);
             record("warm", run(&["--restore", &full_s])?);
-            // What is saved again after a restore and nothing else: the chunks that are as they were are copied.
+            // What is saved again after a restore and nothing else: the chunks that are as they were stay where they are.
             eprintln!(
                 "[round {}/{rounds}] resave: the project, from its save, saved again",
                 round + 1
             );
-            record("resave", run(&["--restore", &full_s, "--save", &resaved_s])?);
+            // The database is saved onto the file it was restored from, as a user's is: a copy of the save is made first (it is
+            // not what is measured), and it is the one that is restored from and saved to.
+            sh.copy_file(&full, &resaved)?;
+            record("resave", run(&["--restore", &resaved_s, "--save", &resaved_s])?);
             for edit in &self.edit {
                 eprintln!("[round {}/{rounds}] edit: {edit}", round + 1);
                 let file = project.join(edit);
@@ -319,7 +324,8 @@ impl flags::BenchPersist {
                     .with_context(|| format!("there is no file `{}`", file.display()))?;
                 fs::write(&file, with_statement(&original, edit)?)?;
                 let result = run(&["--restore", &full_s]);
-                let saved = run(&["--restore", &full_s, "--save", &resaved_s]);
+                sh.copy_file(&full, &resaved)?;
+                let saved = run(&["--restore", &resaved_s, "--save", &resaved_s]);
                 fs::write(&file, original)?;
                 record(&format!("edit: {edit}"), result?);
                 record(&format!("edit + save: {edit}"), saved?);

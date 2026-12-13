@@ -117,9 +117,11 @@ pub(crate) fn print_written(stats: &SaveStats) {
     written.sort_by_key(|&(written, _)| std::cmp::Reverse(written));
     let total: u64 = written.iter().map(|(written, _)| written).sum();
     eprintln!(
-        "Written by ingredient ({} MB written, {} MB copied):",
+        "Written by ingredient ({} MB encoded, {} MB copied; the file wrote {} MB, {:?}):",
         total >> 20,
-        stats.bytes_reused >> 20
+        stats.bytes_reused >> 20,
+        stats.bytes_written >> 20,
+        stats.mode
     );
     for (written, it) in written.iter().take(20) {
         eprintln!(

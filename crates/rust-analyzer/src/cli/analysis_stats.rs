@@ -427,6 +427,9 @@ impl flags::AnalysisStats {
             report_metric("saved chunks", stats.chunks, "#");
             report_metric("saved chunks copied", stats.chunks_reused, "#");
             report_metric("saved size copied", stats.bytes_reused / (1024 * 1024), "MB");
+            report_metric("saved size written", stats.bytes_written / (1024 * 1024), "MB");
+            // 0 whole, 1 written onto the end of the last file, 2 onto a clone of it.
+            report_metric("saved how", stats.mode as u64, "#");
             if std::env::var_os("RA_METRICS").is_some() || verbosity.is_verbose() {
                 saved_database::print_written(&stats);
             }
