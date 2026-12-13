@@ -11,6 +11,8 @@ pub mod anymap;
 pub mod assert;
 pub mod panic_context;
 pub mod process;
+#[cfg(feature = "serde")]
+pub mod serde_bytes;
 pub mod tempfile;
 pub mod thin_map;
 pub mod thread;

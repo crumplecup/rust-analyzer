@@ -200,8 +200,8 @@ impl fmt::Display for FloatTypeWrapper {
 #[derive(Debug, Clone, Eq, PartialEq, SerializeIndexed, serde::Deserialize)]
 pub enum Literal {
     String(Symbol),
-    ByteString(Box<[u8]>),
-    CString(Box<[u8]>),
+    ByteString(#[serde(with = "stdx::serde_bytes")] Box<[u8]>),
+    CString(#[serde(with = "stdx::serde_bytes")] Box<[u8]>),
     Char(char),
     Bool(bool),
     Int(i128, Option<BuiltinInt>),

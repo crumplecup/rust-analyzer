@@ -1080,6 +1080,7 @@ impl<'a> TokenTreesSlice<'a> {
 
 #[derive(Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TopSubtree {
+    #[serde(with = "stdx::serde_bytes")]
     buffer: Box<[u8]>,
     /// The last two are the top subtree's open and close span, in this order.
     span_parts: Box<[CompressedSpanPart]>,
