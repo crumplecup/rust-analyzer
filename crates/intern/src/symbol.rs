@@ -145,7 +145,7 @@ impl serde::Serialize for Symbol {
                 salsa::rows::Known::Row(row) => return serializer.serialize_u32(row.get()),
                 salsa::rows::Known::Unknown => {
                     if let Some(row) = salsa::rows::intern(text.as_bytes()) {
-                        salsa::rows::remember::<Symbol>(address, Some(row), self.clone());
+                        salsa::rows::remember::<Symbol>(address, Some(row));
                         return serializer.serialize_u32(row.get());
                     }
                 }

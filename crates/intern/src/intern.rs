@@ -403,7 +403,7 @@ impl<T: Internable + serde::Serialize> serde::Serialize for Interned<T> {
                 let bytes = rmp_serde::to_vec(&**self).map_err(serde::ser::Error::custom)?;
                 let row =
                     if bytes.len() >= MIN_ROW_BYTES { salsa::rows::intern(&bytes) } else { None };
-                salsa::rows::remember::<T>(address, row, self.clone());
+                salsa::rows::remember::<T>(address, row);
                 row
             }
         };

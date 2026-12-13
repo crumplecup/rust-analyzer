@@ -364,7 +364,7 @@ impl SavedTy {
             .ok()
             .filter(|bytes| bytes.len() >= MIN_ROW_BYTES)
             .and_then(|bytes| salsa::rows::intern(&bytes));
-        salsa::rows::remember::<StoredTy>(address, row, ty.store());
+        salsa::rows::remember::<StoredTy>(address, row);
         Some(row.map_or(saved, |row| Self::Row(row.get())))
     }
 
