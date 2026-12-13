@@ -371,16 +371,113 @@ macro_rules! _impl_internable {
 }
 pub use crate::_impl_internable as impl_internable;
 
-/// An interned value is saved as the value. Loading it interns it again, so that equal values
+/// The fewest bytes that an interned value takes for it to be a row where a save makes them (see [`salsa::rows`]): a row is named by
+/// a number and a one-letter tag.
+const MIN_ROW_BYTES: usize = 12;
+
+/// How an interned value is written: as the number of the row that has it, or as the value.
+#[derive(serde::Serialize)]
+enum Written<'a, T> {
+    R(u32),
+    V(&'a T),
+}
+
+/// How it is read.
+#[derive(serde::Deserialize)]
+enum Read<T> {
+    R(u32),
+    V(T),
+}
+
+/// An interned value is saved as the value, or, where a save makes rows and the value takes enough bytes, as the number of the row
+/// that has it: a value that is in many places of many values is in the file once. Loading it interns it again, so that equal values
 /// loaded from different places are one allocation, as they were before they were saved.
 impl<T: Internable + serde::Serialize> serde::Serialize for Interned<T> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        (**self).serialize(serializer)
+        let address = ptr::from_ref::<T>(&**self).addr();
+        let row = match salsa::rows::known::<T>(address) {
+            salsa::rows::Known::Row(row) => Some(row),
+            salsa::rows::Known::Inline | salsa::rows::Known::NoRows => None,
+            salsa::rows::Known::Unknown => {
+                let bytes = rmp_serde::to_vec(&**self).map_err(serde::ser::Error::custom)?;
+                let row =
+                    if bytes.len() >= MIN_ROW_BYTES { salsa::rows::intern(&bytes) } else { None };
+                salsa::rows::remember::<T>(address, row, self.clone());
+                row
+            }
+        };
+        match row {
+            Some(row) => Written::<T>::R(row.get()).serialize(serializer),
+            None => Written::V(&**self).serialize(serializer),
+        }
     }
 }
 
-impl<'de, T: Internable + serde::Deserialize<'de>> serde::Deserialize<'de> for Interned<T> {
+impl<'de, T: Internable + serde::de::DeserializeOwned> serde::Deserialize<'de> for Interned<T> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        T::deserialize(deserializer).map(Interned::new)
+        match Read::<T>::deserialize(deserializer)? {
+            Read::V(value) => Ok(Interned::new(value)),
+            // Made once for the database: a value that a thousand values hold is built the first time.
+            Read::R(row) => salsa::rows::cached(salsa::rows::RowId::new(row), |bytes| {
+                rmp_serde::from_slice::<T>(bytes).ok().map(Interned::new)
+            })
+            .ok_or_else(|| {
+                serde::de::Error::custom(format!("row {row} is not a value of the table"))
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    struct Path {
+        segments: Vec<String>,
+        absolute: bool,
+    }
+
+    crate::impl_internable!(Path);
+
+    fn path(segments: &[&str]) -> Interned<Path> {
+        Interned::new(Path {
+            segments: segments.iter().map(|it| (*it).to_owned()).collect(),
+            absolute: true,
+        })
+    }
+
+    #[test]
+    fn a_value_that_takes_enough_bytes_is_a_row_where_rows_are_made() {
+        let long = path(&["std", "collections", "hash_map", "HashMap"]);
+        let short = path(&[]);
+        let values = vec![long.clone(), short.clone(), long.clone(), long.clone(), short.clone()];
+        let plain = rmp_serde::to_vec(&values).unwrap();
+
+        let table = salsa::rows::RowTable::new();
+        let with_rows = {
+            let _writing = salsa::rows::Scope::writing(&table);
+            rmp_serde::to_vec(&values).unwrap()
+        };
+        assert!(
+            with_rows.len() < plain.len(),
+            "{} bytes with rows, {} without",
+            with_rows.len(),
+            plain.len()
+        );
+        assert!(
+            !with_rows.windows(11).any(|it| it == b"collections"),
+            "the value is in the table, once"
+        );
+
+        let read: Vec<Interned<Path>> = {
+            let _reading = salsa::rows::Scope::reading(&table);
+            rmp_serde::from_slice(&with_rows).unwrap()
+        };
+        assert_eq!(read, values);
+        // Interned again: what is read is the one allocation that equal values are.
+        assert!(ptr::eq(&*read[0], &*long), "the same value is the same allocation");
+        assert_eq!(rmp_serde::from_slice::<Vec<Interned<Path>>>(&plain).unwrap(), values);
+        assert!(rmp_serde::from_slice::<Vec<Interned<Path>>>(&with_rows).is_err());
     }
 }

@@ -82,46 +82,6 @@ pub(crate) enum SavedTy {
 /// The fewest bytes that a type takes for it to be a row: a row is named by about as much as the smallest types are written in.
 const MIN_ROW_BYTES: usize = 16;
 
-/// What was decided of the types that were saved into the table of a database, so that one that is met again, in any of its values,
-/// is not worked out again: by where the type is interned, which is what it is. A type is the same row in every value of the table,
-/// or is not a row in any (`INLINE`: it takes too few bytes to be one).
-///
-/// The type is held with its entry: an address is a type for as long as the type is there.
-#[derive(Default)]
-struct Written(std::sync::RwLock<rustc_hash::FxHashMap<usize, (u32, StoredTy)>>);
-
-const INLINE: u32 = u32::MAX;
-
-impl Written {
-    /// What was decided of the type at `at`, or `None` if nothing was. `None` outright where no rows are being written.
-    ///
-    /// The table's map is found once for a scope, and kept in the scope. It is asked for outside of what is run in the scope's
-    /// scratch, which holds the scope while it runs.
-    fn lookup(at: usize) -> Option<Option<u32>> {
-        let looked = |handle: &mut Handle| handle.0.as_ref().map(|written| written.get(at));
-        match salsa::rows::with_scratch(looked)? {
-            Some(found) => Some(found),
-            None => {
-                let written = salsa::rows::shared::<Written>()?;
-                salsa::rows::with_scratch(|handle: &mut Handle| handle.0 = Some(written))?;
-                salsa::rows::with_scratch(looked)?
-            }
-        }
-    }
-
-    fn get(&self, at: usize) -> Option<u32> {
-        self.0.read().unwrap_or_else(|p| p.into_inner()).get(&at).map(|(row, _)| *row)
-    }
-
-    fn put(&self, at: usize, row: u32, ty: StoredTy) {
-        self.0.write().unwrap_or_else(|p| p.into_inner()).entry(at).or_insert((row, ty));
-    }
-}
-
-/// The scope's own handle to the table's [`Written`], found once in the scope and not on every type.
-#[derive(Default)]
-struct Handle(Option<std::sync::Arc<Written>>);
-
 /// A function pointer: the variables it binds, the types of its inputs and then its output, and
 /// how it is called.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -392,25 +352,19 @@ impl SavedTy {
     /// The type as it is saved: where rows are made (a value that is a memo's is being saved) a type that takes enough bytes is a row,
     /// and what holds it is its number.
     pub(crate) fn of(ty: Ty<'_>) -> Option<Self> {
-        if !salsa::rows::writing() {
-            return Self::shallow(ty);
-        }
-        let at = ty.interned.as_raw().addr();
-        match Written::lookup(at)? {
-            Some(INLINE) => return Self::shallow(ty),
-            Some(row) => return Some(Self::Row(row)),
-            None => {}
+        let address = ty.interned.as_raw().addr();
+        match salsa::rows::known::<StoredTy>(address) {
+            salsa::rows::Known::Row(row) => return Some(Self::Row(row.get())),
+            salsa::rows::Known::Inline | salsa::rows::Known::NoRows => return Self::shallow(ty),
+            salsa::rows::Known::Unknown => {}
         }
         let saved = Self::shallow(ty)?;
-        let row = match rmp_serde::to_vec(&saved) {
-            Ok(bytes) if bytes.len() >= MIN_ROW_BYTES => {
-                salsa::rows::intern(&bytes).map(|it| it.get())
-            }
-            _ => None,
-        };
-        let written = salsa::rows::shared::<Written>()?;
-        written.put(at, row.unwrap_or(INLINE), ty.store());
-        Some(row.map_or(saved, Self::Row))
+        let row = rmp_serde::to_vec(&saved)
+            .ok()
+            .filter(|bytes| bytes.len() >= MIN_ROW_BYTES)
+            .and_then(|bytes| salsa::rows::intern(&bytes));
+        salsa::rows::remember::<StoredTy>(address, row, ty.store());
+        Some(row.map_or(saved, |row| Self::Row(row.get())))
     }
 
     /// The type as a tree of one level: its parts are what [`Self::of`] makes of them.

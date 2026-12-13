@@ -131,16 +131,57 @@ impl std::hash::Hash for Symbol {
     }
 }
 
+/// The fewest bytes of text that a symbol is a row for: a row is named by a number that takes about as much as the shortest names do.
+const MIN_ROW_TEXT: usize = 6;
+
+/// A symbol is saved as its text, or, where a save makes rows (see [`salsa::rows`]) and the text is long enough to be worth one, as
+/// the number of the row that has the text: a name that is in many places of many values is in the file once.
 impl serde::Serialize for Symbol {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
+        let text = self.as_str();
+        if text.len() >= MIN_ROW_TEXT {
+            let address = text.as_ptr().addr();
+            match salsa::rows::known::<Symbol>(address) {
+                salsa::rows::Known::Row(row) => return serializer.serialize_u32(row.get()),
+                salsa::rows::Known::Unknown => {
+                    if let Some(row) = salsa::rows::intern(text.as_bytes()) {
+                        salsa::rows::remember::<Symbol>(address, Some(row), self.clone());
+                        return serializer.serialize_u32(row.get());
+                    }
+                }
+                salsa::rows::Known::Inline | salsa::rows::Known::NoRows => {}
+            }
+        }
+        serializer.serialize_str(text)
     }
 }
 
 impl<'de> serde::Deserialize<'de> for Symbol {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = <std::borrow::Cow<'de, str> as serde::Deserialize>::deserialize(deserializer)?;
-        Ok(Symbol::intern(&text))
+        struct SymbolVisitor;
+
+        impl serde::de::Visitor<'_> for SymbolVisitor {
+            type Value = Symbol;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("the text of a symbol, or the number of the row that has it")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Symbol, E> {
+                Ok(Symbol::intern(text))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, row: u64) -> Result<Symbol, E> {
+                let row = u32::try_from(row).map_err(E::custom)?;
+                // Made once for the database: a name that a thousand values hold is interned the first time.
+                salsa::rows::cached(salsa::rows::RowId::new(row), |bytes| {
+                    std::str::from_utf8(bytes).ok().map(Symbol::intern)
+                })
+                .ok_or_else(|| E::custom(format!("row {row} is not a symbol of the table")))
+            }
+        }
+
+        deserializer.deserialize_any(SymbolVisitor)
     }
 }
 
@@ -295,6 +336,46 @@ impl fmt::Display for Symbol {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_symbol_is_a_row_where_rows_are_made_and_text_where_they_are_not() {
+        let names: Vec<Symbol> =
+            ["alphabet", "alphabet", "beta", "alphabet", "gamma_ray", "alphabet"]
+                .into_iter()
+                .map(Symbol::intern)
+                .collect();
+        let plain = rmp_serde::to_vec(&names).unwrap();
+
+        let table = salsa::rows::RowTable::new();
+        let with_rows = {
+            let _writing = salsa::rows::Scope::writing(&table);
+            rmp_serde::to_vec(&names).unwrap()
+        };
+        assert!(
+            with_rows.len() < plain.len(),
+            "{} bytes with rows, {} without",
+            with_rows.len(),
+            plain.len()
+        );
+        assert!(!with_rows.windows(8).any(|it| it == b"alphabet"), "the text is in the table");
+        assert!(with_rows.windows(4).any(|it| it == b"beta"), "a short name is written in full");
+
+        let read: Vec<Symbol> = {
+            let _reading = salsa::rows::Scope::reading(&table);
+            rmp_serde::from_slice(&with_rows).unwrap()
+        };
+        assert_eq!(read, names);
+        // What was written in full is read where there is no table.
+        assert_eq!(rmp_serde::from_slice::<Vec<Symbol>>(&plain).unwrap(), names);
+        // A row that is read where there is no table is an error, and does not panic.
+        assert!(rmp_serde::from_slice::<Vec<Symbol>>(&with_rows).is_err());
+        // The same symbols into the same table are the same bytes.
+        let again = {
+            let _writing = salsa::rows::Scope::writing(&table);
+            rmp_serde::to_vec(&names).unwrap()
+        };
+        assert_eq!(again, with_rows);
+    }
 
     #[test]
     fn smoke_test() {

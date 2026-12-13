@@ -17,6 +17,7 @@
 //! share as many types as the configuration says, and that the layout with rows is less than half the size of the one without.
 
 use crate::test_db::{SavedState, TestDB};
+use expect_test::{Expect, expect};
 use test_fixture::WithFixture;
 
 use super::inferred;
@@ -25,6 +26,10 @@ use super::inferred;
 const BODIES: usize = 200;
 /// How many of the shared types a body names.
 const NAMED: usize = 20;
+/// The modules and functions that bodies reach by path, and how many paths a body names.
+const PATH_MODULES: usize = 6;
+const PATH_FUNCTIONS: usize = 8;
+const PATHS: usize = 10;
 
 /// A type of the pool: nested pairs and wrappers, a few levels deep, as the types of a program are.
 fn shared_type(n: usize, depth: usize) -> String {
@@ -46,6 +51,14 @@ fn fixture(shared: usize) -> String {
     let mut text = String::from(
         "//- /main.rs crate:main\npub struct Pair<A, B>(A, B);\npub struct W<T>(T);\npub struct Unit;\n",
     );
+    // A few modules of functions, which the bodies reach by paths of several segments.
+    for module in 0..PATH_MODULES {
+        text += &format!("pub mod module_{module} {{\n");
+        for function in 0..PATH_FUNCTIONS {
+            text += &format!("    pub fn helper_function_{function}() -> u32 {{ 0 }}\n");
+        }
+        text += "}\n";
+    }
     for n in 0..shared {
         text += &format!("pub fn make{n}() -> {} {{ loop {{}} }}\n", shared_type(n, 4));
     }
@@ -53,6 +66,13 @@ fn fixture(shared: usize) -> String {
         text += &format!("pub fn body{body}() {{\n");
         for at in 0..NAMED {
             text += &format!("    let a{at} = make{}();\n", (body * 7 + at * 3) % shared);
+        }
+        for at in 0..PATHS {
+            text += &format!(
+                "    let named_variable_{at} = crate::module_{}::helper_function_{}();\n",
+                (body + at) % PATH_MODULES,
+                (body * 3 + at) % PATH_FUNCTIONS
+            );
         }
         // A type that is this body's alone.
         text += &format!("    let alone: [u8; {}] = [0; {}];\n}}\n", body + 1, body + 1);
@@ -108,7 +128,7 @@ fn phase_decode_rows_on(db: &TestDB) -> String {
 }
 
 /// The same database saved without rows and with them, and restored from each.
-fn profile(shared: usize, expected_distinct: std::ops::Range<usize>) {
+fn profile(shared: usize, expected_distinct: std::ops::Range<usize>, expected: Expect) {
     let fixture = fixture(shared);
     let mut live = TestDB::with_files(&fixture);
     let (answer, _) = inferred(&live);
@@ -136,18 +156,35 @@ fn profile(shared: usize, expected_distinct: std::ops::Range<usize>) {
         on.salsa_bytes().len(),
         off.salsa_bytes().len()
     );
+    expected.assert_eq(&format!(
+        "bytes without rows: {}\nbytes with rows: {}",
+        off.salsa_bytes().len(),
+        on.salsa_bytes().len()
+    ));
 }
 
 /// Bodies that name a few types, many times each.
 #[test]
 #[ignore = "meant for callgrind: see the docs of the module"]
 fn layout_profile_shared() {
-    profile(40, 10..41);
+    profile(
+        40,
+        10..41,
+        expect![[r#"
+        bytes without rows: 5238795
+        bytes with rows: 1041846"#]],
+    );
 }
 
 /// Bodies that name many different types, most of them once.
 #[test]
 #[ignore = "meant for callgrind: see the docs of the module"]
 fn layout_profile_distinct() {
-    profile(3000, 1000..3001);
+    profile(
+        3000,
+        1000..3001,
+        expect![[r#"
+        bytes without rows: 9488732
+        bytes with rows: 3249610"#]],
+    );
 }
