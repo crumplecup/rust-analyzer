@@ -133,6 +133,17 @@ pub(crate) fn print_written(stats: &SaveStats) {
         );
     }
 
+    let phases = &stats.phases;
+    eprintln!(
+        "Save phases: {} ms in all: certify {}, setup {}, ingredients {}, between ingredients {}, teardown {}, finish {}",
+        phases.total / 1000,
+        phases.certify / 1000,
+        phases.before_first / 1000,
+        phases.ingredients / 1000,
+        phases.between / 1000,
+        phases.after_last / 1000,
+        phases.finish / 1000
+    );
     let mut slowest: Vec<_> = stats.ingredients.iter().collect();
     slowest.sort_by_key(|it| std::cmp::Reverse(it.micros));
     let all: u64 = stats.ingredients.iter().map(|it| it.micros).sum();
