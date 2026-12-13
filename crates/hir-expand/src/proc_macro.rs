@@ -319,7 +319,12 @@ pub struct ProcMacros {
 
 impl ProcMacros {
     pub fn init_default(db: &dyn SourceDatabase, durability: Durability) {
-        _ = Self::builder(Default::default(), 0).durability(durability).new(db);
+        // The epoch is written at the lowest durability (see `ProcMacrosBuilder::build_in`), so it is made as that: a write that
+        // changes the durability of a field makes a save write the memos of every query again.
+        _ = Self::builder(Default::default(), 0)
+            .durability(durability)
+            .epoch_durability(Durability::LOW)
+            .new(db);
     }
 }
 
