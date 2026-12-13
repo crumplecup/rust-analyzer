@@ -103,3 +103,33 @@ pub(crate) fn print_sizes(db: &mut RootDatabase) {
         );
     }
 }
+
+/// Says on stderr which ingredients a save wrote the most of, and how much of each was copied from the file the database was
+/// restored from: what is written after a restore of what did not change is what to look for.
+#[allow(clippy::print_stderr, reason = "this is what the command prints")]
+pub(crate) fn print_written(stats: &SaveStats) {
+    let mut written: Vec<_> = stats
+        .ingredients
+        .iter()
+        .map(|it| (it.bytes - it.reused, it))
+        .filter(|(written, _)| *written > 0)
+        .collect();
+    written.sort_by_key(|&(written, _)| std::cmp::Reverse(written));
+    let total: u64 = written.iter().map(|(written, _)| written).sum();
+    eprintln!(
+        "Written by ingredient ({} MB written, {} MB copied):",
+        total >> 20,
+        stats.bytes_reused >> 20
+    );
+    for (written, it) in written.iter().take(20) {
+        eprintln!(
+            "  {:>7.1} MB written of {:>7.1} MB  (sets {:>6.1} MB, chunks {}/{} copied)  {}",
+            *written as f64 / 1048576.0,
+            it.bytes as f64 / 1048576.0,
+            it.table as f64 / 1048576.0,
+            it.chunks_reused,
+            it.chunks,
+            it.name
+        );
+    }
+}
