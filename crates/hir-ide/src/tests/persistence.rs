@@ -209,6 +209,31 @@ fn inferred(db: &TestDB) -> (String, Vec<String>) {
     (answer, executed)
 }
 
+/// The type that many bodies name is saved once, as a row of the table, and each body names the row: what a restored database
+/// says of the bodies is what the live one did.
+#[test]
+fn a_type_that_many_bodies_share_is_saved_as_a_row_and_is_the_same_type_when_restored() {
+    let mut fixture = String::from("//- /main.rs crate:main\npub struct P<A, B>(A, B);\n");
+    for n in 0..20 {
+        fixture += &format!(
+            "pub fn f{n}() {{ let x = P(P(1u32, 2u32), P(P(1u32, 2u32), P(3u8, 4u8))); let _y = x; }}\n"
+        );
+    }
+    let mut live = TestDB::with_files(&fixture);
+    let (answer, _) = inferred(&live);
+    assert!(answer.contains("P<"), "the bodies have the type to share: {answer}");
+
+    let saved = live.save();
+    // A row is named as `{"R": number}`: a map of one entry, with the one-letter name of the variant.
+    let named = saved.salsa_bytes().windows(3).filter(|it| *it == [0x81, 0xa1, b'R']).count();
+    assert!(named >= 20, "the bodies name the rows of the types they share: {named} are named");
+
+    let restored = TestDB::restore(&saved);
+    let (again, executed) = inferred(&restored);
+    assert_eq!(answer, again, "the types are the same types");
+    assert_eq!(count(&executed, "InferenceResult < 'db >::for_body_"), 0, "{executed:?}");
+}
+
 /// Inference is the work that is most of an analysis, and a restored database has to be able to
 /// answer from what was saved, as it does for the definition maps. It is not saved yet.
 #[test]

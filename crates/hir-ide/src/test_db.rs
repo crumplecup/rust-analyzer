@@ -63,6 +63,11 @@ pub(crate) struct SavedState {
 }
 
 impl SavedState {
+    /// What Salsa held, as the bytes it was saved as.
+    pub(crate) fn salsa_bytes(&self) -> &[u8] {
+        &self.salsa
+    }
+
     /// What the files held when it was saved.
     pub(crate) fn texts(&self) -> &[(base_db::FileId, Arc<str>)] {
         &self.texts

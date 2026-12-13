@@ -53,8 +53,6 @@ base-db.workspace = true
 syntax.workspace = true
 span.workspace = true
 thin-vec = "0.2.16"
-
-[dev-dependencies]
 rmp-serde = "1.3.1"
 
 [features]
