@@ -153,8 +153,12 @@ impl Files {
             Entry::Occupied(mut occupied) => {
                 // Salsa does not compare a new input with the old one; an unchanged
                 // text must not invalidate what read it.
-                if *occupied.get().text(db) != *text {
+                let contents = occupied.get().contents(db);
+                if !contents.matches(text) {
                     occupied.get_mut().set_contents(db).to(FileContents::resident(Arc::from(text)));
+                } else if !contents.is_resident() {
+                    // A text restored as how long it was and a hash: this is it.
+                    contents.adopt(&Arc::from(text));
                 }
             }
             Entry::Vacant(vacant) => {
@@ -175,8 +179,11 @@ impl Files {
     ) {
         match self.files.entry(file_id) {
             Entry::Occupied(mut occupied) => {
-                if *occupied.get().text(db) != *text {
+                let contents = occupied.get().contents(db);
+                if !contents.matches(&text) {
                     occupied.get_mut().set_contents(db).to(FileContents::resident(text));
+                } else {
+                    contents.adopt(&text);
                 }
             }
             Entry::Vacant(vacant) => {
@@ -195,12 +202,15 @@ impl Files {
     ) {
         match self.files.entry(file_id) {
             Entry::Occupied(mut occupied) => {
-                if *occupied.get().text(db) != *text {
+                let contents = occupied.get().contents(db);
+                if !contents.matches(text) {
                     occupied
                         .get_mut()
                         .set_contents(db)
                         .with_durability(durability)
                         .to(FileContents::resident(Arc::from(text)));
+                } else if !contents.is_resident() {
+                    contents.adopt(&Arc::from(text));
                 }
             }
             Entry::Vacant(vacant) => {
@@ -317,19 +327,24 @@ pub struct LocalRoots {
     pub roots: FxHashSet<SourceRootId>,
 }
 
-/// Persist a file's text as a plain string: `Arc<str>` has no `Deserialize`.
+/// Persist a file's text as how long it is and a hash of it, and not the text: the files are on the disk, and are read when the
+/// workspace is loaded into the restored database, which takes a text that is the one saved without what read it being run again
+/// (see `Files::set_file_text`). This is a sixth or so of the size of a saved database of a large workspace, and of what a restore
+/// reads.
 fn serialize_file_text<S: serde::Serializer>(
     value: &(FileContents, vfs::FileId),
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    serde::Serialize::serialize(&(&*value.0.get(), value.1), serializer)
+    serde::Serialize::serialize(&(value.0.len() as u64, value.0.hash(), value.1), serializer)
 }
 
 fn deserialize_file_text<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<(FileContents, vfs::FileId), D::Error> {
-    let (text, file_id): (String, vfs::FileId) = serde::Deserialize::deserialize(deserializer)?;
-    Ok((FileContents::resident(Arc::from(text.as_str())), file_id))
+    let (len, hash, file_id): (u64, u64, vfs::FileId) =
+        serde::Deserialize::deserialize(deserializer)?;
+    let len = usize::try_from(len).map_err(serde::de::Error::custom)?;
+    Ok((FileContents::unloaded(len, hash), file_id))
 }
 
 #[salsa::input(

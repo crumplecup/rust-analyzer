@@ -57,6 +57,16 @@ pub(crate) struct SavedState {
     salsa: Vec<u8>,
     files: Vec<u8>,
     crates: Vec<u8>,
+    /// What the files held when it was saved, which is what is on the disk to be loaded again when it is restored: a saved
+    /// database says of a file how long it is and a hash of it, and not what it holds.
+    texts: Vec<(base_db::FileId, Arc<str>)>,
+}
+
+impl SavedState {
+    /// What the files held when it was saved.
+    pub(crate) fn texts(&self) -> &[(base_db::FileId, Arc<str>)] {
+        &self.texts
+    }
 }
 
 impl TestDB {
@@ -65,11 +75,36 @@ impl TestDB {
         let files = rmp_serde::to_vec(&self.files.dump()).unwrap();
         let crates = rmp_serde::to_vec(&self.crates_map.dump()).unwrap();
         let salsa = rmp_serde::to_vec(&<dyn salsa::Database>::as_serialize(self)).unwrap();
-        SavedState { salsa, files, crates }
+        let texts = self
+            .files
+            .dump()
+            .texts()
+            .map(|(file_id, _)| (file_id, self.files.file_text(file_id).text(self)))
+            .collect();
+        SavedState { salsa, files, crates, texts }
     }
 
-    /// A new database holding what `saved` was made from.
+    /// A new database holding what `saved` was made from, with the files loaded into it as they were when it was saved, as
+    /// loading a workspace into a restored database does.
     pub(crate) fn restore(saved: &SavedState) -> Self {
+        Self::restore_loading(saved, &saved.texts)
+    }
+
+    /// A new database holding what `saved` was made from, with `texts` loaded into it: the files as they are on the disk now.
+    pub(crate) fn restore_loading(
+        saved: &SavedState,
+        texts: &[(base_db::FileId, Arc<str>)],
+    ) -> Self {
+        let mut db = Self::restore_unloaded(saved);
+        let files = db.files.clone();
+        for (file_id, text) in texts {
+            files.set_file_text_arc(&mut db, *file_id, Arc::clone(text));
+        }
+        db
+    }
+
+    /// A new database holding what `saved` was made from, with the files not loaded: each is known by how long it is and a hash.
+    pub(crate) fn restore_unloaded(saved: &SavedState) -> Self {
         let mut db = Self::bare();
         // The types that are restored are built with an interner, which is of the database that is
         // attached: an empty one, that nothing is asked of.

@@ -4,7 +4,13 @@
 //! once and not again, so its text need not stay in memory: it is dropped, and read from the disk when
 //! something asks for it. A file that has no source (one edited in memory, or made up) is always
 //! resident.
+//!
+//! A text can also be known only by its length and a hash of it, which is how a saved database holds
+//! the files it was saved with (see [`FileContents::unloaded`]): the files are read from the disk when
+//! the workspace is loaded, and a text that is the one that was saved is taken without anything that
+//! read the file being invalidated.
 
+use std::hash::Hasher;
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
@@ -21,6 +27,18 @@ struct Inner {
     source: OnceLock<PathBuf>,
     /// How long the text is, to know a file that changed under the run.
     len: usize,
+    /// A hash of the text, made when it is first asked for (or given, for a text that is not in memory and was never in
+    /// this run).
+    hash: OnceLock<u64>,
+}
+
+/// A hash of `text` that says the same in every run: what a saved database says of a file, to be compared with what is on the
+/// disk when it is restored. A hash that came out otherwise (another release of the standard library) is one that matches
+/// nothing, so a file is taken as changed and what read it is run again, which is slow and not wrong.
+fn hash_text(text: &str) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    hasher.write(text.as_bytes());
+    hasher.finish()
 }
 
 impl std::fmt::Debug for FileContents {
@@ -39,7 +57,48 @@ impl FileContents {
             len: text.len(),
             resident: RwLock::new(Some(text)),
             source: OnceLock::new(),
+            hash: OnceLock::new(),
         }))
+    }
+
+    /// A text that is not in memory and has no source: all that is known of it is how long it is and its `hash` (see
+    /// [`FileContents::hash`]), as a saved database says it. It is made resident by [`FileContents::adopt`] with a text that
+    /// [`FileContents::matches`], and reading it before that is an error.
+    pub fn unloaded(len: usize, hash: u64) -> Self {
+        Self(Arc::new(Inner {
+            len,
+            resident: RwLock::new(None),
+            source: OnceLock::new(),
+            hash: OnceLock::from(hash),
+        }))
+    }
+
+    /// A hash of the text, which is the same for the same text in every run. It is made once, from the text.
+    pub fn hash(&self) -> u64 {
+        *self.0.hash.get_or_init(|| hash_text(&self.get()))
+    }
+
+    /// Whether `text` is this text, without reading this one from the disk if it is not in memory.
+    pub fn matches(&self, text: &str) -> bool {
+        if text.len() != self.0.len {
+            return false;
+        }
+        if let Ok(resident) = self.0.resident.read()
+            && let Some(mine) = resident.as_ref()
+        {
+            return **mine == *text;
+        }
+        self.hash() == hash_text(text)
+    }
+
+    /// Hold `text` in memory, if this text is not in memory and `text` is it (see [`FileContents::matches`]).
+    pub fn adopt(&self, text: &Arc<str>) {
+        if let Ok(mut resident) = self.0.resident.write()
+            && resident.is_none()
+            && text.len() == self.0.len
+        {
+            *resident = Some(Arc::clone(text));
+        }
     }
 
     /// The text, read from the disk if it is not in memory.
@@ -55,7 +114,10 @@ impl FileContents {
             return Arc::clone(text);
         }
         let Some(path) = self.0.source.get() else {
-            panic!("a file's text was dropped without a source to read it from");
+            panic!(
+                "a file's text was not in memory and has no source to read it from (a file that a saved database held, and \
+                 that was not loaded again)"
+            );
         };
         let text = std::fs::read_to_string(path)
             .unwrap_or_else(|error| panic!("could not read {} again: {error}", path.display()));
@@ -88,9 +150,13 @@ impl FileContents {
         self.0.len == 0
     }
 
-    /// Say where the text can be read from again, and drop it from memory. A text that already has a
+    /// Say where the text can be read from again, and drop it from memory. Its hash is made first if it has none, so that saving
+    /// the database does not read the file again. A text that already has a
     /// source keeps that one. Returns how many bytes left memory (none if it was not in memory).
     pub fn make_cold(&self, source: PathBuf) -> usize {
+        if self.is_resident() {
+            self.hash();
+        }
         let _ = self.0.source.set(source);
         self.drop_resident()
     }
@@ -174,6 +240,50 @@ mod tests {
         assert!(!clone.is_resident());
         clone.get();
         assert!(contents.is_resident());
+    }
+
+    #[test]
+    fn an_unloaded_text_matches_the_text_it_was_made_from_and_no_other() {
+        let saved = FileContents::resident(Arc::from("fn main() {}\n"));
+        let unloaded = FileContents::unloaded(saved.len(), saved.hash());
+        assert!(!unloaded.is_resident());
+        assert!(unloaded.matches("fn main() {}\n"));
+        assert!(!unloaded.matches("fn main() {} \n"), "the length differs");
+        assert!(!unloaded.matches("fn mian() {}\n"), "the same length, another text");
+        // Matching does not make it resident: only taking the text does.
+        assert!(!unloaded.is_resident());
+    }
+
+    #[test]
+    fn an_unloaded_text_takes_a_text_that_matches_and_not_one_that_does_not() {
+        let text: Arc<str> = Arc::from("fn main() {}\n");
+        let unloaded =
+            FileContents::unloaded(text.len(), FileContents::resident(text.clone()).hash());
+        let longer: Arc<str> = Arc::from("fn main() {}\n\n");
+        unloaded.adopt(&longer);
+        assert!(!unloaded.is_resident(), "a text of another length is not taken");
+        unloaded.adopt(&text);
+        assert!(unloaded.is_resident());
+        assert_eq!(&*unloaded.get(), "fn main() {}\n");
+    }
+
+    #[test]
+    fn an_unloaded_text_is_not_read_before_it_is_adopted() {
+        let unloaded = FileContents::unloaded(4, 0);
+        let message = panic_message(|| drop(unloaded.get()));
+        assert!(message.contains("no source to read it from"), "{message}");
+    }
+
+    #[test]
+    fn a_cold_text_keeps_its_hash_without_reading_the_file_again() {
+        let (path, text) = this_file();
+        let contents = FileContents::resident(Arc::from(text.as_str()));
+        let hash = FileContents::resident(Arc::from(text.as_str())).hash();
+        contents.make_cold(path);
+        assert!(!contents.is_resident());
+        assert_eq!(contents.hash(), hash);
+        assert!(!contents.is_resident(), "the hash was made before the text was dropped");
+        assert!(contents.matches(&text));
     }
 
     /// What a function panics with, which is how a run that cannot trust a text ends.

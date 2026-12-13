@@ -22,6 +22,7 @@ use expect_test::{Expect, expect};
 use hir_def::{DefWithBodyId, ModuleDefId, expr_store::Body, nameres::crate_def_map};
 use hir_expand::name::Name;
 use test_fixture::WithFixture;
+use triomphe::Arc;
 
 use crate::{
     InferBodyId, InferenceResult,
@@ -588,9 +589,9 @@ mod shapes;
 mod types;
 
 /// A text that was dropped from memory, to be read from the disk when it is next asked for, is
-/// what is saved: not nothing, and not what is not there.
+/// saved as how long it is and a hash of it, as one in memory is: its hash was made before it was dropped.
 #[test]
-fn a_text_that_was_dropped_from_memory_is_saved_whole() {
+fn a_text_that_was_dropped_from_memory_is_saved_by_its_hash() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let on_disk = std::fs::read_to_string(&path).expect("the manifest of this crate");
     let mut live = TestDB::with_files(FIXTURE);
@@ -600,11 +601,34 @@ fn a_text_that_was_dropped_from_memory_is_saved_whole() {
     assert!(contents.make_cold(path) > 0);
     assert!(!contents.is_resident());
 
-    let restored = TestDB::restore(&live.save());
+    let saved = live.save();
+    let unloaded = TestDB::restore_unloaded(&saved);
+    let restored = unloaded.file_text(FileId::from_raw(MAIN)).contents(&unloaded);
+    assert!(!restored.is_resident(), "what is restored is how long the text was and a hash of it");
+    assert_eq!(restored.len(), on_disk.len());
+    assert!(restored.matches(&on_disk));
+
+    let restored = TestDB::restore(&saved);
     assert_eq!(text_of(&restored, MAIN), on_disk);
-    assert!(
-        restored.file_text(FileId::from_raw(MAIN)).contents(&restored).is_resident(),
-        "what is restored is in memory: nothing is known of where it was"
-    );
     assert_eq!(text_of(&live, MAIN), on_disk, "the database that was saved is whole after");
+}
+
+/// A file that is not the one that was saved when the files are loaded again is a change, and what read it is run again.
+#[test]
+fn a_file_that_changed_on_the_disk_after_it_was_saved_is_a_change_when_it_is_loaded() {
+    let mut live = TestDB::with_files(FIXTURE);
+    let saved = live.save();
+    let before = text_of(&live, MAIN);
+    let changed: Arc<str> = Arc::from(format!("{before}\n// an edit while the server was down\n"));
+    let texts: Vec<_> = saved
+        .texts()
+        .iter()
+        .map(|(file_id, text)| {
+            let text =
+                if file_id.index() == MAIN { Arc::clone(&changed) } else { Arc::clone(text) };
+            (*file_id, text)
+        })
+        .collect();
+    let restored = TestDB::restore_loading(&saved, &texts);
+    assert_eq!(text_of(&restored, MAIN), &*changed);
 }
