@@ -1,6 +1,7 @@
 //! Proc macros for rust-analyzer.
 
 mod extension;
+mod serialize_indexed;
 
 use proc_macro::TokenStream;
 use quote::{ToTokens, quote};
@@ -67,6 +68,13 @@ decl_derive!(
         /// struct Bar;
         /// ```
         generic_type_visitable_derive
+);
+
+decl_derive!(
+    [SerializeIndexed] =>
+    /// Derives `serde::Serialize` for an `enum` that names a variant by its number where the format
+    /// is not meant to be read by people. See the module `serialize_indexed` for what is written.
+    serialize_indexed::derive
 );
 
 fn type_visitable_derive(mut s: synstructure::Structure<'_>) -> proc_macro2::TokenStream {
