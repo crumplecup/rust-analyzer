@@ -1,19 +1,20 @@
 //! What the layout of a saved database costs and saves, measured in one run: the same database saved without rows and with them,
 //! and restored and read from each.
 //!
-//! This is a measurement and not a check, and is run under callgrind, where the instructions of each phase are counted (the
-//! phases are functions that are not inlined, named `phase_*`):
+//! Run under callgrind, it counts the instructions of each phase (the phases are functions that are not inlined, named
+//! `phase_*`):
 //!
 //! ```text
 //! cargo test --release -p hir-ide --lib --no-run
 //! valgrind --tool=callgrind --collect-atstart=no --toggle-collect='*phase_*' \
 //!     --callgrind-out-file=layout.out <the test binary> --ignored --exact \
-//!     tests::persistence::layout_profile::layout_profile_shared --nocapture --test-threads=1
+//!     tests::persistence::layout_profile::layout_profile_shared --test-threads=1
 //! callgrind_annotate --inclusive=yes layout.out
 //! callgrind_annotate --tree=calling layout.out
 //! ```
 //!
-//! What it checks as it goes is that the restored database says what the live one did, with rows and without.
+//! What it checks as it goes is that the restored database says what the live one did, with rows and without, that the bodies
+//! share as many types as the configuration says, and that the layout with rows is less than half the size of the one without.
 
 use crate::test_db::{SavedState, TestDB};
 use test_fixture::WithFixture;
@@ -107,9 +108,7 @@ fn phase_decode_rows_on(db: &TestDB) -> String {
 }
 
 /// The same database saved without rows and with them, and restored from each.
-// The one line it prints is what the measurement is for.
-#[allow(clippy::print_stderr)]
-fn profile(shared: usize) {
+fn profile(shared: usize, expected_distinct: std::ops::Range<usize>) {
     let fixture = fixture(shared);
     let mut live = TestDB::with_files(&fixture);
     let (answer, _) = inferred(&live);
@@ -124,26 +123,31 @@ fn profile(shared: usize) {
     assert_eq!(phase_decode_rows_off(&restored_off), answer, "restored without rows");
     assert_eq!(phase_decode_rows_on(&restored_on), answer, "restored with rows");
 
+    // The configuration is what it says it is, and the layout is smaller for it.
     let distinct: rustc_hash::FxHashSet<String> = (0..shared).map(|n| shared_type(n, 4)).collect();
-    eprintln!(
-        "LAYOUT bodies={BODIES} shared={shared} distinct_types={} bytes_off={} bytes_on={} ratio={:.2}",
-        distinct.len(),
-        off.salsa_bytes().len(),
+    assert!(
+        distinct.len() <= expected_distinct.end && distinct.len() >= expected_distinct.start,
+        "{} types",
+        distinct.len()
+    );
+    assert!(
+        on.salsa_bytes().len() * 2 < off.salsa_bytes().len(),
+        "{} bytes with rows, {} without",
         on.salsa_bytes().len(),
-        off.salsa_bytes().len() as f64 / on.salsa_bytes().len() as f64
+        off.salsa_bytes().len()
     );
 }
 
 /// Bodies that name a few types, many times each.
 #[test]
-#[ignore = "a measurement, which is run under callgrind: see the docs of the module"]
+#[ignore = "meant for callgrind: see the docs of the module"]
 fn layout_profile_shared() {
-    profile(40);
+    profile(40, 10..41);
 }
 
 /// Bodies that name many different types, most of them once.
 #[test]
-#[ignore = "a measurement, which is run under callgrind: see the docs of the module"]
+#[ignore = "meant for callgrind: see the docs of the module"]
 fn layout_profile_distinct() {
-    profile(3000);
+    profile(3000, 1000..3001);
 }
