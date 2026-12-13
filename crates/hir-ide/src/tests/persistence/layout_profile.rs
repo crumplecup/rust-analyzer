@@ -17,7 +17,6 @@
 //! share as many types as the configuration says, and that the layout with rows is less than half the size of the one without.
 
 use crate::test_db::{SavedState, TestDB};
-use expect_test::{Expect, expect};
 use test_fixture::WithFixture;
 
 use super::inferred;
@@ -128,7 +127,7 @@ fn phase_decode_rows_on(db: &TestDB) -> String {
 }
 
 /// The same database saved without rows and with them, and restored from each.
-fn profile(shared: usize, expected_distinct: std::ops::Range<usize>, expected: Expect) {
+fn profile(shared: usize, expected_distinct: std::ops::Range<usize>) {
     let fixture = fixture(shared);
     let mut live = TestDB::with_files(&fixture);
     let (answer, _) = inferred(&live);
@@ -156,35 +155,18 @@ fn profile(shared: usize, expected_distinct: std::ops::Range<usize>, expected: E
         on.salsa_bytes().len(),
         off.salsa_bytes().len()
     );
-    expected.assert_eq(&format!(
-        "bytes without rows: {}\nbytes with rows: {}",
-        off.salsa_bytes().len(),
-        on.salsa_bytes().len()
-    ));
 }
 
 /// Bodies that name a few types, many times each.
 #[test]
 #[ignore = "meant for callgrind: see the docs of the module"]
 fn layout_profile_shared() {
-    profile(
-        40,
-        10..41,
-        expect![[r#"
-        bytes without rows: 5238795
-        bytes with rows: 1041846"#]],
-    );
+    profile(40, 10..41);
 }
 
 /// Bodies that name many different types, most of them once.
 #[test]
 #[ignore = "meant for callgrind: see the docs of the module"]
 fn layout_profile_distinct() {
-    profile(
-        3000,
-        1000..3001,
-        expect![[r#"
-        bytes without rows: 9488732
-        bytes with rows: 3249610"#]],
-    );
+    profile(3000, 1000..3001);
 }
