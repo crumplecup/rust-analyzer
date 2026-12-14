@@ -218,4 +218,19 @@ pub(crate) fn print_written(stats: &SaveStats) {
             eprintln!("               {phases}");
         }
     }
+    // What certifying the memos that are as they were took, which is before any ingredient is written.
+    let mut certified: Vec<(u64, String, String)> = stats
+        .ingredients
+        .iter()
+        .filter_map(|it| {
+            let phases = ide_db::base_db::salsa::save_phases(&format!("{} certify", it.name))?;
+            let millis = phases.split_whitespace().next()?.parse().ok()?;
+            Some((millis, it.name.clone(), phases))
+        })
+        .collect();
+    certified.sort_by_key(|(millis, ..)| std::cmp::Reverse(*millis));
+    eprintln!("Certifying, by ingredient:");
+    for (_, name, phases) in certified.iter().take(6) {
+        eprintln!("  {name}: {phases}");
+    }
 }
