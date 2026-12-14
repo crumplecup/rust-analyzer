@@ -214,5 +214,8 @@ pub(crate) fn print_written(stats: &SaveStats) {
             it.micros as f64 * 100.0 / all.max(1) as f64,
             it.name
         );
+        if let Some(phases) = salsa::save_phases(&it.name) {
+            eprintln!("               {phases}");
+        }
     }
 }
