@@ -105,11 +105,7 @@ pub mod keys {
     }
 }
 
-use std::{
-    hash::Hash,
-    marker::PhantomData,
-    ops::{Index, IndexMut},
-};
+use std::{hash::Hash, marker::PhantomData};
 
 use rustc_hash::FxHashMap;
 use stdx::anymap::Map;
@@ -160,36 +156,45 @@ pub struct DynMap {
     pub(crate) map: Map,
 }
 
-#[repr(transparent)]
-pub struct KeyMap<KEY> {
-    map: DynMap,
+/// The entries of a [`DynMap`] that are under one key, for reading.
+pub struct KeyMap<'a, KEY> {
+    map: &'a DynMap,
     _phantom: PhantomData<KEY>,
 }
 
-impl<P: Policy> KeyMap<Key<P::K, P::V, P>> {
-    pub fn insert(&mut self, key: P::K, value: P::V) {
-        P::insert(&mut self.map, key, value)
-    }
-    pub fn get(&self, key: &P::K) -> Option<&P::V> {
-        P::get(&self.map, key)
+/// The entries of a [`DynMap`] that are under one key, for writing.
+pub struct KeyMapMut<'a, KEY> {
+    map: &'a mut DynMap,
+    _phantom: PhantomData<KEY>,
+}
+
+impl<'a, P: Policy> KeyMap<'a, Key<P::K, P::V, P>> {
+    pub fn get(&self, key: &P::K) -> Option<&'a P::V> {
+        P::get(self.map, key)
     }
 
     pub fn is_empty(&self) -> bool {
-        P::is_empty(&self.map)
+        P::is_empty(self.map)
     }
 }
 
-impl<P: Policy> Index<Key<P::K, P::V, P>> for DynMap {
-    type Output = KeyMap<Key<P::K, P::V, P>>;
-    fn index(&self, _key: Key<P::K, P::V, P>) -> &Self::Output {
-        // Safe due to `#[repr(transparent)]`.
-        unsafe { std::mem::transmute::<&DynMap, &KeyMap<Key<P::K, P::V, P>>>(self) }
+impl<P: Policy> KeyMapMut<'_, Key<P::K, P::V, P>> {
+    pub fn insert(&mut self, key: P::K, value: P::V) {
+        P::insert(self.map, key, value)
     }
 }
 
-impl<P: Policy> IndexMut<Key<P::K, P::V, P>> for DynMap {
-    fn index_mut(&mut self, _key: Key<P::K, P::V, P>) -> &mut Self::Output {
-        // Safe due to `#[repr(transparent)]`.
-        unsafe { std::mem::transmute::<&mut DynMap, &mut KeyMap<Key<P::K, P::V, P>>>(self) }
+impl DynMap {
+    /// The entries under `key`.
+    pub fn key<P: Policy>(&self, _key: Key<P::K, P::V, P>) -> KeyMap<'_, Key<P::K, P::V, P>> {
+        KeyMap { map: self, _phantom: PhantomData }
+    }
+
+    /// The entries under `key`, to write.
+    pub fn key_mut<P: Policy>(
+        &mut self,
+        _key: Key<P::K, P::V, P>,
+    ) -> KeyMapMut<'_, Key<P::K, P::V, P>> {
+        KeyMapMut { map: self, _phantom: PhantomData }
     }
 }

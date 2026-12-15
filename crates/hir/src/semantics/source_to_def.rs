@@ -422,14 +422,14 @@ impl<'db> SourceToDefCtx<'db, '_> {
         src: InFile<ast::Meta>,
     ) -> Option<(AttrId, MacroCallId, &[Option<Either<MacroCallId, BuiltinDeriveImplId>>])> {
         let map = self.dyn_map(item)?;
-        map[keys::DERIVE_MACRO_CALL]
+        map.key(keys::DERIVE_MACRO_CALL)
             .get(&AstPtr::new(&src.value))
             .map(|&(attr_id, call_id, ref ids)| (attr_id, call_id, &**ids))
     }
 
     // FIXME: Make this more fine grained! This should be a `adt_has_derives`!
     pub(super) fn file_of_adt_has_derives(&mut self, adt: InFile<&ast::Adt>) -> bool {
-        self.dyn_map(adt).as_ref().is_some_and(|map| !map[keys::DERIVE_MACRO_CALL].is_empty())
+        self.dyn_map(adt).as_ref().is_some_and(|map| !map.key(keys::DERIVE_MACRO_CALL).is_empty())
     }
 
     pub(super) fn derive_macro_calls<'slf>(
@@ -441,7 +441,7 @@ impl<'db> SourceToDefCtx<'db, '_> {
         > + use<'slf>,
     > {
         self.dyn_map(adt).as_ref().map(|&map| {
-            let dyn_map = &map[keys::DERIVE_MACRO_CALL];
+            let dyn_map = map.key(keys::DERIVE_MACRO_CALL);
             adt.value
                 .attrs()
                 .flat_map(|attr| attr.skip_cfg_attrs())
@@ -455,7 +455,7 @@ impl<'db> SourceToDefCtx<'db, '_> {
         src: InFile<&Ast>,
         key: Key<Ast, ID>,
     ) -> Option<ID> {
-        self.dyn_map(src)?[key].get(&AstPtr::new(src.value)).copied()
+        self.dyn_map(src)?.key(key).get(&AstPtr::new(src.value)).copied()
     }
 
     fn dyn_map<Ast: AstNode + 'static>(&mut self, src: InFile<&Ast>) -> Option<&DynMap> {
@@ -488,7 +488,7 @@ impl<'db> SourceToDefCtx<'db, '_> {
     ) -> Option<TypeParamId> {
         let container: ChildContainer = self.find_generic_param_container(src.syntax_ref())?.into();
         let dyn_map = self.cache_for(container, src.file_id);
-        dyn_map[keys::TYPE_PARAM].get(&AstPtr::new(src.value)).copied()
+        dyn_map.key(keys::TYPE_PARAM).get(&AstPtr::new(src.value)).copied()
     }
 
     pub(super) fn lifetime_param_to_def(
@@ -497,7 +497,7 @@ impl<'db> SourceToDefCtx<'db, '_> {
     ) -> Option<LifetimeParamId> {
         let container: ChildContainer = self.find_generic_param_container(src.syntax_ref())?.into();
         let dyn_map = self.cache_for(container, src.file_id);
-        dyn_map[keys::LIFETIME_PARAM].get(&AstPtr::new(src.value)).copied()
+        dyn_map.key(keys::LIFETIME_PARAM).get(&AstPtr::new(src.value)).copied()
     }
 
     pub(super) fn const_param_to_def(
@@ -506,7 +506,7 @@ impl<'db> SourceToDefCtx<'db, '_> {
     ) -> Option<ConstParamId> {
         let container: ChildContainer = self.find_generic_param_container(src.syntax_ref())?.into();
         let dyn_map = self.cache_for(container, src.file_id);
-        dyn_map[keys::CONST_PARAM].get(&AstPtr::new(src.value)).copied()
+        dyn_map.key(keys::CONST_PARAM).get(&AstPtr::new(src.value)).copied()
     }
 
     pub(super) fn generic_param_to_def(
@@ -529,17 +529,17 @@ impl<'db> SourceToDefCtx<'db, '_> {
     pub(super) fn macro_to_def(&mut self, src: InFile<&ast::Macro>) -> Option<MacroId> {
         self.dyn_map(src).and_then(|it| match src.value {
             ast::Macro::MacroRules(value) => {
-                it[keys::MACRO_RULES].get(&AstPtr::new(value)).copied().map(MacroId::from)
+                it.key(keys::MACRO_RULES).get(&AstPtr::new(value)).copied().map(MacroId::from)
             }
             ast::Macro::MacroDef(value) => {
-                it[keys::MACRO2].get(&AstPtr::new(value)).copied().map(MacroId::from)
+                it.key(keys::MACRO2).get(&AstPtr::new(value)).copied().map(MacroId::from)
             }
         })
     }
 
     pub(super) fn proc_macro_to_def(&mut self, src: InFile<&ast::Fn>) -> Option<MacroId> {
         self.dyn_map(src).and_then(|it| {
-            it[keys::PROC_MACRO].get(&AstPtr::new(src.value)).copied().map(MacroId::from)
+            it.key(keys::PROC_MACRO).get(&AstPtr::new(src.value)).copied().map(MacroId::from)
         })
     }
 

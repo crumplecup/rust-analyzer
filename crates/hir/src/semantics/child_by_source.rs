@@ -40,7 +40,7 @@ impl ChildBySource for Docs {
         self.macro_calls().filter(|(ast_id, _)| ast_id.file_id == file_id).for_each(
             |(ast_id, call_id)| {
                 let ptr = ast_id.to_ptr(db);
-                res[keys::MACRO_CALL].insert(ptr, call_id);
+                res.key_mut(keys::MACRO_CALL).insert(ptr, call_id);
             },
         );
     }
@@ -62,9 +62,9 @@ impl ChildBySource for TraitId {
             |(ast_id, call_id)| {
                 let ptr = ast_id.to_ptr(db);
                 if let Some(ptr) = ptr.cast::<ast::MacroCall>() {
-                    res[keys::MACRO_CALL].insert(ptr, call_id);
+                    res.key_mut(keys::MACRO_CALL).insert(ptr, call_id);
                 } else {
-                    res[keys::ATTR_MACRO_CALL].insert(ptr, call_id);
+                    res.key_mut(keys::ATTR_MACRO_CALL).insert(ptr, call_id);
                 }
             },
         );
@@ -74,7 +74,7 @@ impl ChildBySource for TraitId {
         let (_, source_map) = TraitSignature::with_source_map(db, *self);
         source_map.expansions().filter(|(ast, _)| ast.file_id == file_id).for_each(
             |(ast, &exp_id)| {
-                res[keys::MACRO_CALL].insert(ast.value, exp_id);
+                res.key_mut(keys::MACRO_CALL).insert(ast.value, exp_id);
             },
         );
 
@@ -89,9 +89,9 @@ impl ChildBySource for ImplId {
             |(ast_id, call_id)| {
                 let ptr = ast_id.to_ptr(db);
                 if let Some(ptr) = ptr.cast::<ast::MacroCall>() {
-                    res[keys::MACRO_CALL].insert(ptr, call_id);
+                    res.key_mut(keys::MACRO_CALL).insert(ptr, call_id);
                 } else {
-                    res[keys::ATTR_MACRO_CALL].insert(ptr, call_id);
+                    res.key_mut(keys::ATTR_MACRO_CALL).insert(ptr, call_id);
                 }
             },
         );
@@ -101,7 +101,7 @@ impl ChildBySource for ImplId {
         let (_, source_map) = ImplSignature::with_source_map(db, *self);
         source_map.expansions().filter(|(ast, _)| ast.file_id == file_id).for_each(
             |(ast, &exp_id)| {
-                res[keys::MACRO_CALL].insert(ast.value, exp_id);
+                res.key_mut(keys::MACRO_CALL).insert(ast.value, exp_id);
             },
         );
 
@@ -133,7 +133,7 @@ impl ChildBySource for ItemScope {
             .for_each(|konst| insert_item_loc(db, res, file_id, konst, keys::CONST));
         self.attr_macro_invocs().filter(|(id, _)| id.file_id == file_id).for_each(
             |(ast_id, call_id)| {
-                res[keys::ATTR_MACRO_CALL].insert(ast_id.to_ptr(db), call_id);
+                res.key_mut(keys::ATTR_MACRO_CALL).insert(ast_id.to_ptr(db), call_id);
             },
         );
         self.legacy_macros().for_each(|(_, ids)| {
@@ -141,7 +141,7 @@ impl ChildBySource for ItemScope {
                 if let MacroId::MacroRulesId(id) = id {
                     let loc = id.lookup(db);
                     if loc.id.file_id == file_id {
-                        res[keys::MACRO_RULES].insert(loc.ast_ptr(db).value, id);
+                        res.key_mut(keys::MACRO_RULES).insert(loc.ast_ptr(db).value, id);
                     }
                 }
             })
@@ -153,7 +153,7 @@ impl ChildBySource for ItemScope {
                     // FIXME: Is this the right crate?
                     let krate = call_id.lookup(db).krate;
                     let (_, attr) = attr_id.find_attr_range_with_source(db, krate, &adt);
-                    res[keys::DERIVE_MACRO_CALL]
+                    res.key_mut(keys::DERIVE_MACRO_CALL)
                         .insert(AstPtr::new(&attr), (attr_id, call_id, calls.into()));
                 });
             },
@@ -161,7 +161,7 @@ impl ChildBySource for ItemScope {
         self.iter_macro_invoc().filter(|(id, _)| id.file_id == file_id).for_each(
             |(ast_id, &call)| {
                 let ast = ast_id.to_ptr(db);
-                res[keys::MACRO_CALL].insert(ast, call);
+                res.key_mut(keys::MACRO_CALL).insert(ast, call);
             },
         );
         fn add_module_def(
@@ -210,12 +210,17 @@ impl ChildBySource for VariantId {
         for (local_id, source) in arena_map.value.iter() {
             let id = FieldId { parent, local_id };
             match source.clone() {
-                Either::Left(source) => res[keys::TUPLE_FIELD].insert(AstPtr::new(&source), id),
-                Either::Right(source) => res[keys::RECORD_FIELD].insert(AstPtr::new(&source), id),
+                Either::Left(source) => {
+                    res.key_mut(keys::TUPLE_FIELD).insert(AstPtr::new(&source), id)
+                }
+                Either::Right(source) => {
+                    res.key_mut(keys::RECORD_FIELD).insert(AstPtr::new(&source), id)
+                }
             }
         }
         let (_, sm) = self.fields_with_source_map(db);
-        sm.expansions().for_each(|(ast, &exp_id)| res[keys::MACRO_CALL].insert(ast.value, exp_id));
+        sm.expansions()
+            .for_each(|(ast, &exp_id)| res.key_mut(keys::MACRO_CALL).insert(ast.value, exp_id));
 
         AttrDefId::from(*self).child_by_source_to(db, res, file_id);
         AttrFlags::fields_docs(db, *self)
@@ -235,13 +240,14 @@ impl ChildBySource for EnumId {
         let ast_id_map = loc.id.file_id.ast_id_map(db);
 
         self.enum_variants(db).variants.values().for_each(|&(variant, _)| {
-            res[keys::ENUM_VARIANT].insert(ast_id_map.get(variant.lookup(db).id.value), variant);
+            res.key_mut(keys::ENUM_VARIANT)
+                .insert(ast_id_map.get(variant.lookup(db).id.value), variant);
         });
         let (_, source_map) = EnumSignature::with_source_map(db, *self);
         source_map
             .expansions()
             .filter(|(ast, _)| ast.file_id == file_id)
-            .for_each(|(ast, &exp_id)| res[keys::MACRO_CALL].insert(ast.value, exp_id));
+            .for_each(|(ast, &exp_id)| res.key_mut(keys::MACRO_CALL).insert(ast.value, exp_id));
 
         AttrDefId::from(*self).child_by_source_to(db, res, file_id);
     }
@@ -255,14 +261,14 @@ impl ChildBySource for DefWithBodyId {
         }
 
         sm.expansions().filter(|(ast, _)| ast.file_id == file_id).for_each(|(ast, &exp_id)| {
-            res[keys::MACRO_CALL].insert(ast.value, exp_id);
+            res.key_mut(keys::MACRO_CALL).insert(ast.value, exp_id);
         });
 
         for (block, def_map) in body.blocks(db) {
             // All block expressions are merged into the same map, because they logically all add
             // inner items to the containing `DefWithBodyId`.
             def_map[def_map.root].scope.child_by_source_to(db, res, file_id);
-            res[keys::BLOCK].insert(block.ast_id(db).to_ptr(db), block);
+            res.key_mut(keys::BLOCK).insert(block.ast_id(db).to_ptr(db), block);
         }
     }
 }
@@ -291,24 +297,24 @@ impl ChildBySource for GenericDefId {
                 match ast_param {
                     ast::TypeOrConstParam::Type(a) => {
                         let id = TypeParamId::from_unchecked(id);
-                        res[keys::TYPE_PARAM].insert(AstPtr::new(&a), id)
+                        res.key_mut(keys::TYPE_PARAM).insert(AstPtr::new(&a), id)
                     }
                     ast::TypeOrConstParam::Const(a) => {
                         let id = ConstParamId::from_unchecked(id);
-                        res[keys::CONST_PARAM].insert(AstPtr::new(&a), id)
+                        res.key_mut(keys::CONST_PARAM).insert(AstPtr::new(&a), id)
                     }
                 }
             }
             for (local_id, ast_param) in lts_idx_iter.zip(generic_params_list.lifetime_params()) {
                 let id = LifetimeParamId { parent: *self, local_id };
-                res[keys::LIFETIME_PARAM].insert(AstPtr::new(&ast_param), id);
+                res.key_mut(keys::LIFETIME_PARAM).insert(AstPtr::new(&ast_param), id);
             }
         }
 
         source_map
             .expansions()
             .filter(|(ast, _)| ast.file_id == file_id)
-            .for_each(|(ast, &exp_id)| res[keys::MACRO_CALL].insert(ast.value, exp_id));
+            .for_each(|(ast, &exp_id)| res.key_mut(keys::MACRO_CALL).insert(ast.value, exp_id));
 
         let attr_def = match *self {
             GenericDefId::AdtId(it) => AttrDefId::from(it),
@@ -336,7 +342,7 @@ fn insert_item_loc<ID, N, Data>(
 {
     let loc = id.lookup(db);
     if loc.ast_id().file_id == file_id {
-        res[key].insert(loc.ast_ptr(db).value, id)
+        res.key_mut(key).insert(loc.ast_ptr(db).value, id)
     }
 }
 
