@@ -2461,7 +2461,10 @@ mod tls_db {
 
     #[inline]
     pub fn attach_db_allow_change<R>(db: &dyn HirDatabase, op: impl FnOnce() -> R) -> R {
-        GLOBAL_DB.with(|global_db| global_db.attach_allow_change(db, op))
+        // Salsa keeps its own attached database, which a query of the new one would refuse to replace.
+        salsa::attach_allow_change(db, || {
+            GLOBAL_DB.with(|global_db| global_db.attach_allow_change(db, op))
+        })
     }
 
     #[inline]
