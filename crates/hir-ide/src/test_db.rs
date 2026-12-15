@@ -3,7 +3,7 @@
 use std::{fmt, panic, sync::Mutex};
 
 use base_db::{
-    CrateGraphBuilder, CratesMap, FileSourceRootInput, FileText, Nonce, SourceDatabase, SourceRoot,
+    CrateGraphBuilder, CratesMap, FileSourceRootInput, FileText, SourceDatabase, SourceRoot,
     SourceRootId, SourceRootInput, all_crates, relevant_crates, set_all_crates_with_durability,
 };
 
@@ -22,7 +22,6 @@ pub(crate) struct TestDB {
     files: Arc<base_db::Files>,
     crates_map: Arc<CratesMap>,
     events: Arc<Mutex<Option<Vec<salsa::Event>>>>,
-    nonce: Nonce,
 }
 
 impl TestDB {
@@ -44,7 +43,6 @@ impl TestDB {
             events,
             files: Default::default(),
             crates_map: Default::default(),
-            nonce: Nonce::new(),
         };
         assert!(hir_def::register_cutoffs(&this), "a cutoff names a query that is not there");
         this
@@ -151,7 +149,6 @@ impl Clone for TestDB {
             files: self.files.clone(),
             crates_map: self.crates_map.clone(),
             events: self.events.clone(),
-            nonce: self.nonce,
         }
     }
 }
@@ -219,10 +216,6 @@ impl SourceDatabase for TestDB {
 
     fn crates_map(&self) -> Arc<CratesMap> {
         self.crates_map.clone()
-    }
-
-    fn nonce_and_revision(&self) -> (Nonce, salsa::Revision) {
-        (self.nonce, salsa::plumbing::ZalsaDatabase::zalsa(self).current_revision())
     }
 
     fn line_column(&self, _file: FileId, _offset: syntax::TextSize) -> Result<(u32, u32), ()> {

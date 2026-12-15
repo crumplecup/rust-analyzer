@@ -15,13 +15,7 @@ mod editioned_file_id;
 mod input;
 pub mod target;
 
-use std::{
-    cell::RefCell,
-    hash::BuildHasherDefault,
-    panic,
-    str::FromStr as _,
-    sync::{Once, atomic::AtomicUsize},
-};
+use std::{cell::RefCell, hash::BuildHasherDefault, panic, str::FromStr as _, sync::Once};
 
 pub use crate::{
     change::FileChange,
@@ -430,33 +424,12 @@ pub trait SourceDatabase: salsa::Database + std::fmt::Debug {
     #[doc(hidden)]
     fn crates_map(&self) -> Arc<CratesMap>;
 
-    fn nonce_and_revision(&self) -> (Nonce, salsa::Revision);
+    /// The revision that the database is at.
+    fn revision(&self) -> salsa::Revision {
+        salsa::plumbing::ZalsaDatabase::zalsa(self).current_revision()
+    }
 
     fn line_column(&self, file: FileId, offset: TextSize) -> Result<(u32, u32), ()>;
-}
-
-static NEXT_NONCE: AtomicUsize = AtomicUsize::new(0);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Nonce(usize);
-
-impl Default for Nonce {
-    #[inline]
-    fn default() -> Self {
-        Nonce::new()
-    }
-}
-
-impl Nonce {
-    #[inline]
-    pub const fn invalid() -> Nonce {
-        Nonce(usize::MAX)
-    }
-
-    #[inline]
-    pub fn new() -> Nonce {
-        Nonce(NEXT_NONCE.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
-    }
 }
 
 /// Crate related data shared by the whole workspace.

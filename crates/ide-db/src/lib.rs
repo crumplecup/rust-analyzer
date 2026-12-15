@@ -60,8 +60,8 @@ use salsa::Durability;
 use std::{fmt, mem::ManuallyDrop};
 
 use base_db::{
-    CrateGraphBuilder, CratesMap, FileSourceRootInput, FileText, Files, Nonce, SourceDatabase,
-    SourceRoot, SourceRootId, SourceRootInput, set_all_crates_with_durability,
+    CrateGraphBuilder, CratesMap, FileSourceRootInput, FileText, Files, SourceDatabase, SourceRoot,
+    SourceRootId, SourceRootInput, set_all_crates_with_durability,
 };
 use hir::{FilePositionWrapper, FileRangeWrapper, db::HirDatabase};
 use triomphe::Arc;
@@ -89,7 +89,6 @@ pub struct RootDatabase {
     storage: ManuallyDrop<salsa::Storage<Self>>,
     files: Arc<Files>,
     crates_map: Arc<CratesMap>,
-    nonce: Nonce,
 }
 
 impl std::panic::RefUnwindSafe for RootDatabase {}
@@ -109,7 +108,6 @@ impl Clone for RootDatabase {
             storage: self.storage.clone(),
             files: self.files.clone(),
             crates_map: self.crates_map.clone(),
-            nonce: self.nonce,
         }
     }
 }
@@ -179,10 +177,6 @@ impl SourceDatabase for RootDatabase {
         self.crates_map.clone()
     }
 
-    fn nonce_and_revision(&self) -> (Nonce, salsa::Revision) {
-        (self.nonce, salsa::plumbing::ZalsaDatabase::zalsa(self).current_revision())
-    }
-
     fn line_column(&self, file: FileId, offset: syntax::TextSize) -> Result<(u32, u32), ()> {
         line_index(self, file).try_line_col(offset).map(|lc| (lc.line, lc.col)).ok_or(())
     }
@@ -205,7 +199,6 @@ impl RootDatabase {
             storage: ManuallyDrop::new(salsa::Storage::default()),
             files: Default::default(),
             crates_map: Default::default(),
-            nonce: Nonce::new(),
         };
         // A restored database keeps what was saved, and not this choice of the host.
         assert!(hir::db::register_cutoffs(&db), "a cutoff names a query that is not there");
@@ -222,7 +215,6 @@ impl RootDatabase {
             storage: ManuallyDrop::new(salsa::Storage::default()),
             files: Default::default(),
             crates_map: Default::default(),
-            nonce: Nonce::new(),
         };
         // This needs to be here otherwise `CrateGraphBuilder` will panic.
         set_all_crates_with_durability(&mut db, std::iter::empty(), Durability::HIGH);

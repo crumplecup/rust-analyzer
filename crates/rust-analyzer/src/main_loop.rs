@@ -576,7 +576,7 @@ impl GlobalState {
                 self.update_tests();
             }
 
-            let current_revision = self.analysis_host.raw_database().nonce_and_revision().1;
+            let current_revision = self.analysis_host.raw_database().revision();
             // no work is currently being done, now we can block a bit and clean up our garbage
             if self.task_pool.handle.is_empty()
                 && self.fmt_pool.handle.is_empty()
@@ -584,7 +584,7 @@ impl GlobalState {
             {
                 let gc_start = Instant::now();
                 self.analysis_host.trigger_garbage_collection();
-                self.last_gc_revision = self.analysis_host.raw_database().nonce_and_revision().1;
+                self.last_gc_revision = self.analysis_host.raw_database().revision();
                 gc_elapsed = Some(gc_start.elapsed());
             }
         }

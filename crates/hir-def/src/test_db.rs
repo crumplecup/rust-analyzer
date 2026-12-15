@@ -3,9 +3,8 @@
 use std::{fmt, panic, sync::Mutex};
 
 use base_db::{
-    Crate, CrateGraphBuilder, CratesMap, FileSourceRootInput, FileText, Nonce, SourceDatabase,
-    SourceRoot, SourceRootId, SourceRootInput, all_crates, relevant_crates,
-    set_all_crates_with_durability,
+    Crate, CrateGraphBuilder, CratesMap, FileSourceRootInput, FileText, SourceDatabase, SourceRoot,
+    SourceRootId, SourceRootInput, all_crates, relevant_crates, set_all_crates_with_durability,
 };
 use hir_expand::{InFile, files::FilePosition};
 use salsa::Durability;
@@ -26,7 +25,6 @@ pub(crate) struct TestDB {
     pub(crate) files: Arc<base_db::Files>,
     crates_map: Arc<CratesMap>,
     events: Arc<Mutex<Option<Vec<salsa::Event>>>>,
-    nonce: Nonce,
 }
 
 impl Default for TestDB {
@@ -45,7 +43,6 @@ impl Default for TestDB {
             events,
             files: Default::default(),
             crates_map: Default::default(),
-            nonce: Nonce::new(),
         };
         crate::set_expand_proc_attr_macros(&mut this, true);
         // This needs to be here otherwise `CrateGraphBuilder` panics.
@@ -68,7 +65,6 @@ impl Clone for TestDB {
             files: self.files.clone(),
             crates_map: self.crates_map.clone(),
             events: self.events.clone(),
-            nonce: self.nonce,
         }
     }
 }
@@ -141,10 +137,6 @@ impl SourceDatabase for TestDB {
 
     fn crates_map(&self) -> Arc<CratesMap> {
         self.crates_map.clone()
-    }
-
-    fn nonce_and_revision(&self) -> (Nonce, salsa::Revision) {
-        (self.nonce, salsa::plumbing::ZalsaDatabase::zalsa(self).current_revision())
     }
 
     fn line_column(&self, _file: FileId, _offset: syntax::TextSize) -> Result<(u32, u32), ()> {

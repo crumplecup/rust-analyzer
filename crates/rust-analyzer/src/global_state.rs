@@ -262,7 +262,7 @@ impl GlobalState {
 
         let (discover_sender, discover_receiver) = unbounded();
 
-        let last_gc_revision = analysis_host.raw_database().nonce_and_revision().1;
+        let last_gc_revision = analysis_host.raw_database().revision();
 
         let mut this = GlobalState {
             sender,
