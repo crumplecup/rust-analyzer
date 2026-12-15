@@ -344,7 +344,7 @@ impl Docs {
     }
 
     fn remove_indent(&mut self, indent: &Indent) {
-        /// In case of panics, we want to avoid corrupted UTF-8 in `self.docs`, so we clear it.
+        /// In case of panics, the source map may be half updated, so we clear it with the docs.
         struct Guard<'a>(&'a mut Docs);
         impl Drop for Guard<'_> {
             fn drop(&mut self) {
@@ -358,9 +358,7 @@ impl Docs {
                     outline_inner_docs_start: _,
                     macro_calls: _,
                 } = self.0;
-                // Don't use `String::clear()` here because it's not guaranteed to not do UTF-8-dependent things,
-                // and we may have temporarily broken the string's encoding.
-                unsafe { docs.as_mut_vec() }.clear();
+                docs.clear();
                 // This is just to avoid panics down the road.
                 docs_source_map.clear();
                 *outline_mod = None;
@@ -407,9 +405,10 @@ impl Docs {
         else {
             return;
         };
-        // We basically want to remove multiple ranges from a string. Doing this efficiently (without O(N^2)
-        // or allocations) requires unsafe. Basically, for each line, we copy the line minus the indent into
-        // consecutive to the previous line (which may have moved). Then at the end we truncate.
+        // We want to remove multiple ranges from a string (the indent of each line) without O(N^2) or
+        // allocations: the ranges are collected as the lines are walked, and removed in one pass of
+        // `String::retain` at the end, which keeps the string valid UTF-8 at every point.
+        let mut indents = Vec::<Range<usize>>::with_capacity(source_map.len());
         let mut accumulated_offset = TextSize::new(0);
         for idx in 0..source_map.len() {
             let string_end_offset = source_map
@@ -430,13 +429,8 @@ impl Docs {
                 || TextSize::of(line_docs) - TextSize::of("\n"),
                 |(offset, _)| TextSize::new(offset as u32),
             );
-            unsafe { guard.0.docs.as_bytes_mut() }.copy_within(
-                Range::<usize>::from(TextRange::new(
-                    line_source.string_offset + indent_size,
-                    string_end_offset,
-                )),
-                copy_into.into(),
-            );
+            indents
+                .push(Range::<usize>::from(TextRange::at(line_source.string_offset, indent_size)));
             copy_into += line_docs_len - indent_size;
 
             if let Some(inner_attrs_start) = &mut guard.0.inline_inner_docs_start
@@ -456,9 +450,8 @@ impl Docs {
 
             accumulated_offset += indent_size;
         }
-        // Don't use `String::truncate()` here because it's not guaranteed to not do UTF-8-dependent things,
-        // and we may have temporarily broken the string's encoding.
-        unsafe { guard.0.docs.as_mut_vec() }.truncate(copy_into.into());
+        remove_ranges(&mut guard.0.docs, &indents);
+        debug_assert_eq!(guard.0.docs.len(), usize::from(copy_into));
 
         std::mem::forget(guard);
     }
@@ -1132,5 +1125,128 @@ mod tests {
         let docs = doc_attr_docs(r#"#[doc = "a\"b"] fn f() {}"#);
         assert_eq!(docs.docs, "a\"b");
         assert_eq!(mapped(&docs, 2, 3), None);
+    }
+}
+
+/// Removes `ranges`, which are byte ranges of `string` that are in order, do not overlap, and begin and
+/// end at characters, by copying what is between them into a string of the size that is left: one pass
+/// of copies, and safe, since a range that is not at a character panics and does not corrupt the string.
+fn remove_ranges(string: &mut String, ranges: &[Range<usize>]) {
+    let removed: usize = ranges.iter().map(|range| range.len()).sum();
+    let mut kept = String::with_capacity(string.len() - removed);
+    let mut from = 0;
+    for range in ranges {
+        kept.push_str(&string[from..range.start]);
+        from = range.end;
+    }
+    kept.push_str(&string[from..]);
+    *string = kept;
+}
+
+#[cfg(test)]
+mod remove_ranges_tests {
+    use super::remove_ranges;
+
+    fn removed(string: &str, ranges: &[std::ops::Range<usize>]) -> String {
+        let mut string = string.to_owned();
+        remove_ranges(&mut string, ranges);
+        string
+    }
+
+    #[test]
+    fn nothing_is_removed_when_there_are_no_ranges() {
+        assert_eq!(removed("abc\n", &[]), "abc\n");
+    }
+
+    #[test]
+    fn the_indent_of_each_line_is_removed() {
+        // "  a\n  b\n" -> "a\nb\n"
+        assert_eq!(removed("  a\n  b\n", &[0..2, 4..6]), "a\nb\n");
+    }
+
+    #[test]
+    fn multi_byte_characters_are_removed_whole_and_kept_whole() {
+        // "é" is two bytes, "日" is three.
+        assert_eq!(removed("éé日x\néy\n", &[0..4, 9..11]), "日x\ny\n");
+    }
+
+    #[test]
+    fn adjacent_ranges_and_an_empty_one_are_removed() {
+        assert_eq!(removed("abcdef", &[0..1, 1..3, 3..3, 5..6]), "de");
+    }
+
+    #[test]
+    fn a_range_to_the_end_removes_the_end() {
+        #[allow(clippy::single_range_in_vec_init)]
+        let ranges = [1..3];
+        assert_eq!(removed("abc", &ranges), "a");
+    }
+
+    /// The algorithm that removing the indent was before `remove_ranges`: bytes moved in place, which is
+    /// what the new one is measured against.
+    #[inline(never)]
+    fn remove_ranges_by_moving(string: &mut String, ranges: &[std::ops::Range<usize>]) {
+        let mut copy_into = 0;
+        let mut from = 0;
+        // SAFETY: only the bytes of whole characters are moved, so the string ends valid UTF-8.
+        let bytes = unsafe { string.as_bytes_mut() };
+        for range in ranges {
+            bytes.copy_within(from..range.start, copy_into);
+            copy_into += range.start - from;
+            from = range.end;
+        }
+        let len = bytes.len();
+        bytes.copy_within(from..len, copy_into);
+        copy_into += len - from;
+        // SAFETY: as above, and `copy_into` is the end of a character.
+        unsafe { string.as_mut_vec() }.truncate(copy_into);
+    }
+
+    #[inline(never)]
+    fn remove_ranges_new(string: &mut String, ranges: &[std::ops::Range<usize>]) {
+        remove_ranges(string, ranges);
+    }
+
+    /// `RUN_SLOW_TESTS=1`; under callgrind use `--toggle-collect='*remove_ranges_by_moving*'` or
+    /// `'*remove_ranges_new*'`, and `RA_BENCH_ROUNDS` to take the difference of two numbers of rounds.
+    #[test]
+    fn benchmark_remove_ranges() {
+        if test_utils::skip_slow_tests() {
+            return;
+        }
+        // 20,000 lines of about sixty characters, each with a four-character indent; some with
+        // multi-byte characters.
+        let mut string = String::new();
+        let mut ranges = Vec::new();
+        for line in 0..20_000 {
+            let start = string.len();
+            string.push_str("    ");
+            ranges.push(start..start + 4);
+            string.push_str(if line % 7 == 0 {
+                "a line of documentation with é and 日 in it, to be kept as it is\n"
+            } else {
+                "a line of documentation text that is kept just the way it is.\n"
+            });
+        }
+        let rounds: usize =
+            std::env::var("RA_BENCH_ROUNDS").ok().and_then(|it| it.parse().ok()).unwrap_or(5);
+        let mut moved = String::new();
+        let mut copied = String::new();
+        {
+            let _b = test_utils::bench("remove ranges by moving");
+            for _ in 0..rounds {
+                moved = string.clone();
+                remove_ranges_by_moving(&mut moved, &ranges);
+            }
+        }
+        {
+            let _b = test_utils::bench("remove ranges by copying");
+            for _ in 0..rounds {
+                copied = string.clone();
+                remove_ranges_new(&mut copied, &ranges);
+            }
+        }
+        assert_eq!(moved, copied);
+        assert!(moved.len() < string.len());
     }
 }
