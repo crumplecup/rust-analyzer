@@ -2458,7 +2458,9 @@ mod tls_db {
 
     #[inline]
     pub fn attach_db<R>(db: &dyn HirDatabase, op: impl FnOnce() -> R) -> R {
-        GLOBAL_DB.with(|global_db| global_db.attach(db, op))
+        // Salsa is attached as well, once, for all of `op`: a query that `op` calls from outside of a query
+        // finds the thread attached to this database, and does not attach (and detach) around each call.
+        salsa::attach(db, || GLOBAL_DB.with(|global_db| global_db.attach(db, op)))
     }
 
     #[inline]

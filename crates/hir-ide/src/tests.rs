@@ -1,3 +1,4 @@
+mod attach_cost;
 mod builtin_derives;
 mod closure_captures;
 mod coercion;
