@@ -120,6 +120,32 @@ impl<T: SliceInternable> InternedSlice<T> {
             _marker: PhantomData,
         }
     }
+
+    /// As [`Interned::as_ref_alive`](crate::Interned::as_ref_alive): this value for as long as `evidence`
+    /// says that interned values are alive.
+    #[inline]
+    pub fn as_ref_alive<'db>(
+        &self,
+        _evidence: &impl crate::Alive<'db>,
+    ) -> InternedSliceRef<'db, T> {
+        InternedSliceRef {
+            // SAFETY: As in `as_ref`. `self` holds a count of the value, so only a collection frees it,
+            // and `Alive<'db>` says that none runs for `'db`.
+            ptr: unsafe { NonNull::new_unchecked(self.ptr().cast_mut()) },
+            _marker: PhantomData,
+        }
+    }
+
+    /// This value for good: the count that `self` holds is never lowered, so nothing frees it.
+    #[inline]
+    pub fn leak(self) -> InternedSliceRef<'static, T> {
+        let kept = std::mem::ManuallyDrop::new(self);
+        InternedSliceRef {
+            // SAFETY: As in `as_ref`. `kept` is never dropped, so the value is alive for the rest of the program.
+            ptr: unsafe { NonNull::new_unchecked(kept.ptr().cast_mut()) },
+            _marker: PhantomData,
+        }
+    }
 }
 
 /// Compares interned `Ref`s using pointer equality.

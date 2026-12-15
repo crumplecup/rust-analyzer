@@ -125,7 +125,36 @@ impl<T: Internable> Interned<T> {
     pub fn as_ref(&self) -> InternedRef<'_, T> {
         InternedRef { arc: self.arc.borrow_arc() }
     }
+
+    /// This value for as long as `evidence` says that interned values are alive, which can be longer than
+    /// `self` is borrowed: a value that is held is not freed by anything but a collection, and a collection
+    /// is what `evidence` rules out.
+    #[inline]
+    pub fn as_ref_alive<'db>(&self, _evidence: &impl Alive<'db>) -> InternedRef<'db, T> {
+        let arc: *const Arc<T> = &self.arc;
+        // SAFETY: `self` holds a count of the value, so only a collection frees it, and `Alive<'db>` says
+        // that none runs for `'db`. The `Arc` is read through the pointer only to borrow what it points to.
+        InternedRef { arc: unsafe { &*arc }.borrow_arc() }
+    }
+
+    /// This value for good: the count that `self` holds is never lowered, so nothing frees it.
+    #[inline]
+    pub fn leak(self) -> InternedRef<'static, T> {
+        let kept = std::mem::ManuallyDrop::new(self);
+        let arc: *const Arc<T> = &kept.arc;
+        // SAFETY: `kept` is never dropped, so the count it holds is not lowered and the value is alive for
+        // the rest of the program; its `Arc` is never freed either, so the pointer stays valid.
+        InternedRef { arc: unsafe { &*arc }.borrow_arc() }
+    }
 }
+
+/// Evidence that no interned value is freed for `'db`: a borrow of a database, which a collection needs
+/// exclusively, or what is held with one.
+///
+/// # Safety
+///
+/// While a value of the implementing type is alive, no collection of the interned values can run.
+pub unsafe trait Alive<'db> {}
 
 impl<T: Internable> Drop for Interned<T> {
     #[inline]

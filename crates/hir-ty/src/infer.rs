@@ -824,6 +824,11 @@ pub struct InferenceResult<'db> {
     defined_anon_consts: ThinVec<AnonConstId<'db>>,
 }
 
+// SAFETY: A result is made with the borrow of the database that it is of (`InferenceResult::new`), and
+// holds what it stored for as long, as the memo of a query does: a collection of the interned values
+// needs `salsa::Exclusive`, which is a mutable borrow of the database, so none runs while it is alive.
+unsafe impl<'db> intern::Alive<'db> for InferenceResult<'db> {}
+
 #[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ClosureData {
     /// Tracks the minimum captures required for a closure;

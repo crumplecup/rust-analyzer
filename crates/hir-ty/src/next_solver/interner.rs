@@ -230,10 +230,7 @@ macro_rules! impl_stored_interned_slice {
                 &self,
                 interner: $crate::next_solver::DbInterner<'db>,
             ) -> $name<'db> {
-                _ = interner;
-                let it = $name { interned: self.interned.as_ref() };
-                // SAFETY: see above: the value is alive for as long as `interner` is borrowed.
-                unsafe { std::mem::transmute::<$name<'_>, $name<'db>>(it) }
+                $name { interned: self.interned.as_ref_alive(&interner) }
             }
             /// What is stored, for as long as `self` is borrowed: it is kept alive by `self`, so it is not
             /// given for longer, and no other evidence is needed.
@@ -246,10 +243,7 @@ macro_rules! impl_stored_interned_slice {
             /// it and it is valid for any lifetime.
             #[inline]
             pub fn leak(self) -> $name<'static> {
-                let kept = ::std::mem::ManuallyDrop::new(self);
-                let it = $name { interned: kept.interned.as_ref() };
-                // SAFETY: `kept` is never dropped, so what it holds is alive for the rest of the program.
-                unsafe { std::mem::transmute::<$name<'_>, $name<'static>>(it) }
+                $name { interned: self.interned.leak() }
             }
         }
 
@@ -263,10 +257,8 @@ macro_rules! impl_stored_interned_slice {
             /// result is of: a result is made with that borrow (`InferenceResult::new`), and holds what
             /// it stored for as long, as the memo of a query does.
             #[inline]
-            fn as_ref_in<'db>(&self, _of: &$crate::infer::InferenceResult<'db>) -> $name<'db> {
-                let it = $name { interned: self.interned.as_ref() };
-                // SAFETY: see above.
-                unsafe { std::mem::transmute::<$name<'_>, $name<'db>>(it) }
+            fn as_ref_in<'db>(&self, of: &$crate::infer::InferenceResult<'db>) -> $name<'db> {
+                $name { interned: self.interned.as_ref_alive(of) }
             }
         }
 
@@ -377,10 +369,7 @@ macro_rules! impl_stored_interned {
                 &self,
                 interner: $crate::next_solver::DbInterner<'db>,
             ) -> $name<'db> {
-                _ = interner;
-                let it = $name { interned: self.interned.as_ref() };
-                // SAFETY: see above: the value is alive for as long as `interner` is borrowed.
-                unsafe { std::mem::transmute::<$name<'_>, $name<'db>>(it) }
+                $name { interned: self.interned.as_ref_alive(&interner) }
             }
             /// What is stored, for as long as `self` is borrowed: it is kept alive by `self`, so it is not
             /// given for longer, and no other evidence is needed.
@@ -393,10 +382,7 @@ macro_rules! impl_stored_interned {
             /// it and it is valid for any lifetime.
             #[inline]
             pub fn leak(self) -> $name<'static> {
-                let kept = ::std::mem::ManuallyDrop::new(self);
-                let it = $name { interned: kept.interned.as_ref() };
-                // SAFETY: `kept` is never dropped, so what it holds is alive for the rest of the program.
-                unsafe { std::mem::transmute::<$name<'_>, $name<'static>>(it) }
+                $name { interned: self.interned.leak() }
             }
         }
 
@@ -407,10 +393,8 @@ macro_rules! impl_stored_interned {
             /// result is of: a result is made with that borrow (`InferenceResult::new`), and holds what
             /// it stored for as long, as the memo of a query does.
             #[inline]
-            fn as_ref_in<'db>(&self, _of: &$crate::infer::InferenceResult<'db>) -> $name<'db> {
-                let it = $name { interned: self.interned.as_ref() };
-                // SAFETY: see above.
-                unsafe { std::mem::transmute::<$name<'_>, $name<'db>>(it) }
+            fn as_ref_in<'db>(&self, of: &$crate::infer::InferenceResult<'db>) -> $name<'db> {
+                $name { interned: self.interned.as_ref_alive(of) }
             }
         }
 
@@ -442,6 +426,10 @@ pub trait WorldExposer {
         interned: InternedSliceRef<'_, T>,
     ) -> ControlFlow<()>;
 }
+
+// SAFETY: An interner holds a shared borrow of the database for `'db`, and a collection of the interned
+// values needs `salsa::Exclusive`, which is a mutable borrow of it.
+unsafe impl<'db> intern::Alive<'db> for DbInterner<'db> {}
 
 #[derive(Debug, Copy, Clone)]
 pub struct DbInterner<'db> {
