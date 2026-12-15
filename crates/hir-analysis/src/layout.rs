@@ -89,8 +89,8 @@ pub fn layout_of_ty_query(
     let cause = ObligationCause::dummy();
     let ty = infer_ctxt
         .at(&cause, trait_env.param_env(db))
-        .deeply_normalize(ty.as_ref())
-        .unwrap_or(ty.as_ref());
+        .deeply_normalize(ty.as_ref(interner))
+        .unwrap_or(ty.as_ref(interner));
     let result = match ty.kind() {
         TyKind::Adt(def, args) => {
             match def.def_id() {

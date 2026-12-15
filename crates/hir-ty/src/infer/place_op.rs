@@ -320,7 +320,7 @@ impl<'db> InferenceContext<'db> {
                     adjustment.kind = Adjust::Borrow(AutoBorrow::Ref(mutbl));
                     adjustment.target = Ty::new_ref(interner, region, source, mutbl.into()).store();
                 }
-                source = adjustment.target.as_ref();
+                source = adjustment.target.as_ref(interner);
             }
 
             // If we have an autoref followed by unsizing at the end, fix the unsize target.

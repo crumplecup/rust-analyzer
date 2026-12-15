@@ -449,7 +449,7 @@ impl<'db> InferenceContext<'db> {
                             child_capture,
                         );
 
-                        let upvar_ty = child_capture.place.ty();
+                        let upvar_ty = child_capture.place.ty(self.interner());
                         let capture = child_capture.info.capture_kind;
                         // Not all upvars are captured by ref, so use
                         // `apply_capture_kind_on_capture_ty` to ensure that we
@@ -570,7 +570,7 @@ impl<'db> InferenceContext<'db> {
     fn final_upvar_tys(&self, closure_id: ExprId) -> Vec<Ty<'db>> {
         self.closure_min_captures_flattened(closure_id)
             .map(|captured_place| {
-                let upvar_ty = captured_place.place.ty();
+                let upvar_ty = captured_place.place.ty(self.interner());
                 let capture = captured_place.info.capture_kind;
 
                 debug!(?captured_place.place, ?upvar_ty, ?capture, ?captured_place.mutability);
@@ -1004,7 +1004,9 @@ impl<'db> InferenceContext<'db> {
             // Otherwise you'd get an error in 2021 immediately because you'd be trying to take
             // ownership of the (borrowed) String or else you'd take ownership of b, as in 2018 and
             // before, which is also an error.
-            CaptureBy::Value if !place.deref_tys().any(Ty::is_ref) => UpvarCapture::ByValue,
+            CaptureBy::Value if !place.deref_tys(self.interner()).any(Ty::is_ref) => {
+                UpvarCapture::ByValue
+            }
             CaptureBy::Value | CaptureBy::Ref => UpvarCapture::ByRef(BorrowKind::Immutable),
         }
     }
@@ -1036,7 +1038,7 @@ impl<'db> InferenceContext<'db> {
             Mutability::Not
         };
 
-        for pointer_ty in place.deref_tys() {
+        for pointer_ty in place.deref_tys(self.interner()) {
             match self.structurally_resolve_type(closure_expr.into(), pointer_ty).kind() {
                 // We don't capture derefs of raw ptrs
                 TyKind::RawPtr(_, _) => unreachable!(),
@@ -1119,7 +1121,7 @@ fn should_reborrow_from_env_of_parent_coroutine_closure(
             .any(|(idx, proj)| {
                 matches!(proj.kind, ProjectionKind::Deref)
                     && matches!(
-                        child_capture.place.ty_before_projection(idx).kind(),
+                        child_capture.place.ty_before_projection_borrowed(idx).kind(),
                         TyKind::Ref(.., Mutability::Not)
                     )
             }))
@@ -1135,7 +1137,7 @@ fn restrict_repr_packed_field_ref_capture(
     capture_info: &mut CaptureInfo,
 ) -> Place {
     let pos = place.projections.iter().enumerate().position(|(i, p)| {
-        let ty = place.ty_before_projection(i);
+        let ty = place.ty_before_projection_borrowed(i);
 
         // Return true for fields of packed structs.
         match p.kind {
@@ -1287,7 +1289,7 @@ impl<'db> euv::Delegate<'db> for InferBorrowKind {
         let place = restrict_repr_packed_field_ref_capture(place, &mut capture_info);
 
         // Raw pointers don't inherit mutability
-        if place.deref_tys().any(Ty::is_raw_ptr) {
+        if place.deref_tys(ctx.interner()).any(Ty::is_raw_ptr) {
             capture_info.capture_kind = UpvarCapture::ByRef(BorrowKind::Immutable);
         }
 
@@ -1309,10 +1311,10 @@ fn restrict_precision_for_drop_types<'db>(
     capture_info: &mut CaptureInfo,
 ) -> Place {
     if capture_info.capture_kind == UpvarCapture::ByValue
-        && !fcx.infcx().type_is_copy_modulo_regions(fcx.table.param_env, place.ty())
+        && !fcx.infcx().type_is_copy_modulo_regions(fcx.table.param_env, place.ty(fcx.interner()))
     {
         for i in 0..place.projections.len() {
-            match place.ty_before_projection(i).kind() {
+            match place.ty_before_projection_borrowed(i).kind() {
                 TyKind::Adt(def, _) if def.destructor(fcx.interner()).is_some() => {
                     truncate_place_to_len_and_update_capture_kind(&mut place, capture_info, i);
                     break;
@@ -1332,7 +1334,7 @@ fn restrict_precision_for_drop_types<'db>(
 #[must_use]
 fn restrict_precision_for_unsafe(mut place: Place, capture_info: &mut CaptureInfo) -> Place {
     for i in 0..place.projections.len() {
-        let ty_before_projection = place.ty_before_projection(i);
+        let ty_before_projection = place.ty_before_projection_borrowed(i);
 
         // Don't apply deref projections on top of a raw ptr,
         // and don't capture precise fields of a union.
@@ -1459,7 +1461,7 @@ fn truncate_place_to_len_and_update_capture_kind(
         UpvarCapture::ByRef(BorrowKind::Mutable)
             if (len..place.projections.len()).any(|i| {
                 place.projections[i].kind == ProjectionKind::Deref
-                    && is_mut_ref(place.ty_before_projection(i))
+                    && is_mut_ref(place.ty_before_projection_borrowed(i))
             }) =>
         {
             info.capture_kind = UpvarCapture::ByRef(BorrowKind::UniqueImmutable);
@@ -1552,7 +1554,7 @@ fn truncate_capture_for_optimization(mut place: Place, info: &mut CaptureInfo) -
 
     match idx {
         // If that pointer is a shared reference, then we don't need those fields.
-        Some(idx) if is_shared_ref(place.ty_before_projection(idx)) => {
+        Some(idx) if is_shared_ref(place.ty_before_projection_borrowed(idx)) => {
             truncate_place_to_len_and_update_capture_kind(&mut place, info, idx + 1)
         }
         None | Some(_) => {}

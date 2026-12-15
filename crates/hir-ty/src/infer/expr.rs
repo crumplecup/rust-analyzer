@@ -76,7 +76,7 @@ impl<'db> InferenceContext<'db> {
         if ty.is_never() {
             if let Some(adjustments) = self.result.expr_adjustments.get(&expr) {
                 return if let [Adjustment { kind: Adjust::NeverToAny, target }] = &**adjustments {
-                    target.as_ref()
+                    target.as_ref(self.interner())
                 } else {
                     self.err_ty()
                 };
@@ -293,7 +293,7 @@ impl<'db> InferenceContext<'db> {
         if ty.is_never() {
             if let Some(adjustments) = self.result.expr_adjustments.get(&expr) {
                 return if let [Adjustment { kind: Adjust::NeverToAny, target }] = &**adjustments {
-                    target.as_ref()
+                    target.as_ref(self.interner())
                 } else {
                     self.err_ty()
                 };

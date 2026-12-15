@@ -143,7 +143,7 @@ pub(crate) fn tait_hidden_types(
             }
             // In the presence of errors, we attempt to create a unified type from all
             // types. rustc doesn't do that, but this should improve the experience.
-            let hidden_type = infcx.insert_type_vars(hidden_type.as_ref());
+            let hidden_type = infcx.insert_type_vars(hidden_type.as_ref(interner));
             match result.entry(opaque_idx) {
                 la_arena::Entry::Vacant(entry) => {
                     entry.insert(StoredEarlyBinder::bind(hidden_type.store()));
@@ -152,7 +152,7 @@ pub(crate) fn tait_hidden_types(
                     _ = ocx.eq(
                         &cause,
                         param_env,
-                        entry.get().get().instantiate_identity().skip_norm_wip(),
+                        entry.get().get_in(interner).instantiate_identity().skip_norm_wip(),
                         hidden_type,
                     );
                 }
@@ -172,7 +172,7 @@ pub(crate) fn tait_hidden_types(
                 ));
             }
             la_arena::Entry::Occupied(mut entry) => {
-                let hidden_type = entry.get().get().skip_binder();
+                let hidden_type = entry.get().get_in(interner).skip_binder();
                 let hidden_type =
                     infcx.resolve_vars_if_possible(hidden_type).replace_infer_with_error(interner);
                 *entry.get_mut() = StoredEarlyBinder::bind(hidden_type.store());

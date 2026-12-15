@@ -458,7 +458,7 @@ pub(crate) fn const_eval<'db>(
     trait_env: Option<ParamEnvAndCrate<'db>>,
 ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
     return match const_eval_query(db, def, subst.store(), trait_env.map(|env| env.store())) {
-        Ok(konst) => Ok(konst.as_ref()),
+        Ok(konst) => Ok(konst.as_ref(DbInterner::new_no_crate(db))),
         Err(err) => Err(err.clone()),
     };
 
@@ -497,7 +497,7 @@ pub(crate) fn anon_const_eval<'db>(
     trait_env: Option<ParamEnvAndCrate<'db>>,
 ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
     return match anon_const_eval_query(db, def, subst.store(), trait_env.map(|env| env.store())) {
-        Ok(konst) => Ok(konst.as_ref()),
+        Ok(konst) => Ok(konst.as_ref(DbInterner::new_no_crate(db))),
         Err(err) => Err(err.clone()),
     };
 
@@ -537,7 +537,7 @@ pub(crate) fn const_eval_static<'db>(
     def: StaticId,
 ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
     return match const_eval_static_query(db, def) {
-        Ok(konst) => Ok(konst.as_ref()),
+        Ok(konst) => Ok(konst.as_ref(DbInterner::new_no_crate(db))),
         Err(err) => Err(err.clone()),
     };
 

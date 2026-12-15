@@ -120,7 +120,7 @@ impl<'a, 'db> PatCtxt<'a, 'db> {
         self.infer.pat_adjustments.get(&pat).map(|it| &**it).unwrap_or_default().iter().rev().fold(
             unadjusted_pat,
             |subpattern, ref_ty| Pat {
-                ty: ref_ty.source.as_ref(),
+                ty: ref_ty.source.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(self.db)),
                 kind: Box::new(PatKind::Deref { subpattern }),
             },
         )

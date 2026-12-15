@@ -542,7 +542,7 @@ impl<'db> SourceAnalyzer<'db> {
 
     pub(crate) fn type_of_expr(
         &self,
-        _db: &'db dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         expr: &ast::Expr,
     ) -> Option<(Type<'db>, Option<Type<'db>>)> {
         let expr_id = self.expr_id(expr.clone())?;
@@ -550,7 +550,9 @@ impl<'db> SourceAnalyzer<'db> {
         let coerced = expr_id
             .as_expr()
             .and_then(|expr_id| infer.expr_adjustment(expr_id))
-            .and_then(|adjusts| adjusts.last().map(|adjust| adjust.target.as_ref()));
+            .and_then(|adjusts| {
+                adjusts.last().map(|adjust| adjust.target.as_ref(DbInterner::new_no_crate(db)))
+            });
         let ty = infer.expr_or_pat_ty(expr_id);
         let mk_ty = |ty: Ty<'db>| self.ty(ty);
         Some((mk_ty(ty), coerced.map(mk_ty)))
@@ -558,7 +560,7 @@ impl<'db> SourceAnalyzer<'db> {
 
     pub(crate) fn type_of_pat(
         &self,
-        _db: &'db dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         pat: &ast::Pat,
     ) -> Option<(Type<'db>, Option<Type<'db>>)> {
         let expr_or_pat_id = self.pat_id(pat)?;
@@ -567,11 +569,11 @@ impl<'db> SourceAnalyzer<'db> {
             ExprOrPatId::ExprId(idx) => infer
                 .expr_adjustment(idx)
                 .and_then(|adjusts| adjusts.last())
-                .map(|adjust| adjust.target.as_ref()),
+                .map(|adjust| adjust.target.as_ref(DbInterner::new_no_crate(db))),
             ExprOrPatId::PatId(idx) => infer
                 .pat_adjustment(idx)
                 .and_then(|adjusts| adjusts.last())
-                .map(|adjust| adjust.source.as_ref()),
+                .map(|adjust| adjust.source.as_ref(DbInterner::new_no_crate(db))),
         };
 
         let ty = infer.expr_or_pat_ty(expr_or_pat_id);
@@ -623,7 +625,7 @@ impl<'db> SourceAnalyzer<'db> {
     }
     pub(crate) fn pattern_adjustments(
         &self,
-        _db: &'db dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         pat: &ast::Pat,
     ) -> Option<SmallVec<[Type<'db>; 1]>> {
         let pat_id = self.pat_id(pat)?;
@@ -632,7 +634,7 @@ impl<'db> SourceAnalyzer<'db> {
             infer
                 .pat_adjustment(pat_id.as_pat()?)?
                 .iter()
-                .map(|adjust| self.ty(adjust.source.as_ref()))
+                .map(|adjust| self.ty(adjust.source.as_ref(DbInterner::new_no_crate(db))))
                 .collect(),
         )
     }
@@ -710,7 +712,7 @@ impl<'db> SourceAnalyzer<'db> {
     fn field_subst(
         &self,
         field_expr: ExprId,
-        infer: &InferenceResult<'_>,
+        infer: &InferenceResult<'db>,
         _db: &'db dyn HirDatabase,
     ) -> Option<GenericSubstitution<'db>> {
         let body = self.store()?;

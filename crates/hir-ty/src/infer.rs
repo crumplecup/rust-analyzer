@@ -187,11 +187,11 @@ pub fn infer_query_with_inspect<'db>(
 }
 
 fn infer_cycle_result<'db>(
-    _: &'db dyn HirDatabase,
+    db: &'db dyn HirDatabase,
     _: salsa::Id,
     _: DefWithBodyId,
 ) -> InferenceResult<'db> {
-    InferenceResult { has_errors: true, ..InferenceResult::new() }
+    InferenceResult { has_errors: true, ..InferenceResult::new(db) }
 }
 
 /// Infer types for an anonymous const expression.
@@ -227,11 +227,11 @@ fn infer_anon_const_query<'db>(
 }
 
 fn infer_anon_const_cycle_result<'db>(
-    _: &'db dyn HirDatabase,
+    db: &'db dyn HirDatabase,
     _: salsa::Id,
     _: AnonConstId<'db>,
 ) -> InferenceResult<'db> {
-    InferenceResult { has_errors: true, ..InferenceResult::new() }
+    InferenceResult { has_errors: true, ..InferenceResult::new(db) }
 }
 
 fn infer_finalize<'db>(mut ctx: InferenceContext<'db>) -> InferenceResult<'db> {
@@ -936,7 +936,7 @@ impl CapturedPlace {
     /// The type of the capture stored in the closure, which is different from the type of the captured place
     /// if we capture by reference.
     pub fn captured_ty<'db>(&self, db: &'db dyn HirDatabase) -> Ty<'db> {
-        let place_ty = self.place.ty();
+        let place_ty = self.place.ty(DbInterner::new_no_crate(db));
         let make_ref = |mutbl| {
             let interner = DbInterner::new_no_crate(db);
             let region = Region::new_erased(interner);
@@ -1154,8 +1154,12 @@ impl<'db> InferenceResult<'db> {
     }
 }
 
+use crate::next_solver::interner::AsRefIn as _;
+
 impl<'db> InferenceResult<'db> {
-    fn new() -> Self {
+    /// An empty result of the borrow `db`, which is what makes what it stores a value of that borrow:
+    /// there is no other way to make one that is not of a database.
+    fn new(_db: &'db dyn HirDatabase) -> Self {
         Self {
             method_resolutions: Default::default(),
             field_resolutions: Default::default(),
@@ -1181,7 +1185,7 @@ impl<'db> InferenceResult<'db> {
     }
 
     pub fn method_resolution(&self, expr: ExprId) -> Option<(FunctionId, GenericArgs<'db>)> {
-        self.method_resolutions.get(&expr).map(|(func, args)| (*func, args.as_ref()))
+        self.method_resolutions.get(&expr).map(|(func, args)| (*func, args.as_ref_in(self)))
     }
     pub fn field_resolution(&self, expr: ExprId) -> Option<Either<FieldId, TupleFieldId>> {
         self.field_resolutions.get(&expr).copied()
@@ -1198,22 +1202,19 @@ impl<'db> InferenceResult<'db> {
             ExprOrPatId::PatId(id) => self.variant_resolution_for_pat(id),
         }
     }
-    pub fn assoc_resolutions_for_expr<'a>(
+    pub fn assoc_resolutions_for_expr(
         &self,
         id: ExprId,
-    ) -> Option<(CandidateId, GenericArgs<'a>)> {
-        self.assoc_resolutions.get(&id.into()).map(|(assoc, args)| (*assoc, args.as_ref()))
+    ) -> Option<(CandidateId, GenericArgs<'db>)> {
+        self.assoc_resolutions.get(&id.into()).map(|(assoc, args)| (*assoc, args.as_ref_in(self)))
     }
-    pub fn assoc_resolutions_for_pat<'a>(
-        &self,
-        id: PatId,
-    ) -> Option<(CandidateId, GenericArgs<'a>)> {
-        self.assoc_resolutions.get(&id.into()).map(|(assoc, args)| (*assoc, args.as_ref()))
+    pub fn assoc_resolutions_for_pat(&self, id: PatId) -> Option<(CandidateId, GenericArgs<'db>)> {
+        self.assoc_resolutions.get(&id.into()).map(|(assoc, args)| (*assoc, args.as_ref_in(self)))
     }
-    pub fn assoc_resolutions_for_expr_or_pat<'a>(
+    pub fn assoc_resolutions_for_expr_or_pat(
         &self,
         id: ExprOrPatId,
-    ) -> Option<(CandidateId, GenericArgs<'a>)> {
+    ) -> Option<(CandidateId, GenericArgs<'db>)> {
         match id {
             ExprOrPatId::ExprId(id) => self.assoc_resolutions_for_expr(id),
             ExprOrPatId::PatId(id) => self.assoc_resolutions_for_pat(id),
@@ -1234,21 +1235,21 @@ impl<'db> InferenceResult<'db> {
     pub fn has_type_mismatches(&self) -> bool {
         !self.nodes_with_type_mismatches.is_empty()
     }
-    pub fn term_of_term_placeholders<'a>(
-        &self,
-    ) -> impl Iterator<Item = (TermRefIdPacked, Term<'a>)> {
-        self.term_of_term_placeholders.iter().map(|(&term_ref, term)| (term_ref, term.as_ref()))
+    pub fn term_of_term_placeholders(&self) -> impl Iterator<Item = (TermRefIdPacked, Term<'db>)> {
+        self.term_of_term_placeholders
+            .iter()
+            .map(|(&term_ref, term)| (term_ref, term.as_ref_in(self)))
     }
-    pub fn term_of_term_placeholder<'a>(&self, term_ref: TermRefIdPacked) -> Option<Term<'a>> {
-        self.term_of_term_placeholders.get(&term_ref).map(|term| term.as_ref())
+    pub fn term_of_term_placeholder(&self, term_ref: TermRefIdPacked) -> Option<Term<'db>> {
+        self.term_of_term_placeholders.get(&term_ref).map(|term| term.as_ref_in(self))
     }
-    pub fn type_of_expr_or_pat<'a>(&self, id: ExprOrPatId) -> Option<Ty<'a>> {
+    pub fn type_of_expr_or_pat(&self, id: ExprOrPatId) -> Option<Ty<'db>> {
         match id {
-            ExprOrPatId::ExprId(id) => self.type_of_expr.get(id).map(|it| it.as_ref()),
-            ExprOrPatId::PatId(id) => self.type_of_pat.get(id).map(|it| it.as_ref()),
+            ExprOrPatId::ExprId(id) => self.type_of_expr.get(id).map(|it| it.as_ref_in(self)),
+            ExprOrPatId::PatId(id) => self.type_of_pat.get(id).map(|it| it.as_ref_in(self)),
         }
     }
-    pub fn type_of_expr_with_adjust<'a>(&self, id: ExprId) -> Option<Ty<'a>> {
+    pub fn type_of_expr_with_adjust(&self, id: ExprId) -> Option<Ty<'db>> {
         match self.expr_adjustments.get(&id).and_then(|adjustments| {
             adjustments.iter().rfind(|adj| {
                 // https://github.com/rust-lang/rust/blob/67819923ac8ea353aaa775303f4c3aacbf41d010/compiler/rustc_mir_build/src/thir/cx/expr.rs#L140
@@ -1257,17 +1258,17 @@ impl<'db> InferenceResult<'db> {
                     Adjustment {
                         kind: Adjust::NeverToAny,
                         target,
-                    } if target.as_ref().is_never()
+                    } if target.as_ref_in(self).is_never()
                 )
             })
         }) {
-            Some(adjustment) => Some(adjustment.target.as_ref()),
-            None => self.type_of_expr.get(id).map(|it| it.as_ref()),
+            Some(adjustment) => Some(adjustment.target.as_ref_in(self)),
+            None => self.type_of_expr.get(id).map(|it| it.as_ref_in(self)),
         }
     }
-    pub fn type_of_pat_with_adjust<'a>(&self, id: PatId) -> Ty<'a> {
+    pub fn type_of_pat_with_adjust(&self, id: PatId) -> Ty<'db> {
         match self.pat_adjustments.get(&id).and_then(|adjustments| adjustments.last()) {
-            Some(adjusted) => adjusted.source.as_ref(),
+            Some(adjusted) => adjusted.source.as_ref_in(self),
             None => self.pat_ty(id),
         }
     }
@@ -1279,8 +1280,8 @@ impl<'db> InferenceResult<'db> {
         &self.diagnostics
     }
 
-    pub fn tuple_field_access_type<'a>(&self, id: TupleId) -> Tys<'a> {
-        self.tuple_field_access_types[id.0 as usize].as_ref()
+    pub fn tuple_field_access_type(&self, id: TupleId) -> Tys<'db> {
+        self.tuple_field_access_types[id.0 as usize].as_ref_in(self)
     }
 
     pub fn pat_adjustment(&self, id: PatId) -> Option<&[PatAdjustment]> {
@@ -1296,18 +1297,18 @@ impl<'db> InferenceResult<'db> {
     }
 
     // This method is consumed by external tools to run rust-analyzer as a library. Don't remove, please.
-    pub fn expression_types<'a>(&self) -> impl Iterator<Item = (ExprId, Ty<'a>)> {
-        self.type_of_expr.iter().map(|(k, v)| (k, v.as_ref()))
+    pub fn expression_types(&self) -> impl Iterator<Item = (ExprId, Ty<'db>)> {
+        self.type_of_expr.iter().map(|(k, v)| (k, v.as_ref_in(self)))
     }
 
     // This method is consumed by external tools to run rust-analyzer as a library. Don't remove, please.
-    pub fn pattern_types<'a>(&self) -> impl Iterator<Item = (PatId, Ty<'a>)> {
-        self.type_of_pat.iter().map(|(k, v)| (k, v.as_ref()))
+    pub fn pattern_types(&self) -> impl Iterator<Item = (PatId, Ty<'db>)> {
+        self.type_of_pat.iter().map(|(k, v)| (k, v.as_ref_in(self)))
     }
 
     // This method is consumed by external tools to run rust-analyzer as a library. Don't remove, please.
-    pub fn binding_types<'a>(&self) -> impl Iterator<Item = (BindingId, Ty<'a>)> {
-        self.type_of_binding.iter().map(|(k, v)| (k, v.as_ref()))
+    pub fn binding_types(&self) -> impl Iterator<Item = (BindingId, Ty<'db>)> {
+        self.type_of_binding.iter().map(|(k, v)| (k, v.as_ref_in(self)))
     }
 
     // This method is consumed by external tools to run rust-analyzer as a library. Don't remove, please.
@@ -1319,40 +1320,43 @@ impl<'db> InferenceResult<'db> {
             let ImplTraitId::ReturnTypeImplTrait(_, rpit_idx) = id.loc(db) else {
                 return None;
             };
-            Some((rpit_idx, ty.as_ref()))
+            Some((rpit_idx, ty.as_ref_in(self)))
         })
     }
 
-    pub fn expr_ty<'a>(&self, id: ExprId) -> Ty<'a> {
-        self.type_of_expr.get(id).map_or(default_types().types.error, |it| it.as_ref())
+    pub fn expr_ty(&self, id: ExprId) -> Ty<'db> {
+        self.type_of_expr.get(id).map_or(default_types().types.error, |it| it.as_ref_in(self))
     }
 
-    pub fn pat_ty<'a>(&self, id: PatId) -> Ty<'a> {
-        self.type_of_pat.get(id).map_or(default_types().types.error, |it| it.as_ref())
+    pub fn pat_ty(&self, id: PatId) -> Ty<'db> {
+        self.type_of_pat.get(id).map_or(default_types().types.error, |it| it.as_ref_in(self))
     }
 
-    pub fn expr_or_pat_ty<'a>(&self, id: ExprOrPatId) -> Ty<'a> {
+    pub fn expr_or_pat_ty(&self, id: ExprOrPatId) -> Ty<'db> {
         self.type_of_expr_or_pat(id).unwrap_or(default_types().types.error)
     }
 
-    pub fn binding_ty<'a>(&self, id: BindingId) -> Ty<'a> {
-        self.type_of_binding.get(id).map_or(default_types().types.error, |it| it.as_ref())
+    pub fn binding_ty(&self, id: BindingId) -> Ty<'db> {
+        self.type_of_binding.get(id).map_or(default_types().types.error, |it| it.as_ref_in(self))
     }
 
     /// This does not deduplicate, which means you'll get the types once per capture.
-    pub fn closure_captures_tys<'a>(&self, closure: ExprId) -> impl Iterator<Item = Ty<'a>> {
-        self.closures_data[&closure]
-            .min_captures
-            .values()
-            .flat_map(|captures| captures.iter().map(|capture| capture.place.ty()))
+    pub fn closure_captures_tys(
+        &self,
+        db: &'db dyn HirDatabase,
+        closure: ExprId,
+    ) -> impl Iterator<Item = Ty<'db>> {
+        self.closures_data[&closure].min_captures.values().flat_map(|captures| {
+            captures.iter().map(|capture| capture.place.ty(DbInterner::new_no_crate(db)))
+        })
     }
 
     /// Like [`Self::closure_captures_tys()`], but using [`CapturedPlace::captured_ty()`].
-    pub fn closure_captures_captured_tys<'a>(
+    pub fn closure_captures_captured_tys(
         &self,
-        db: &'a dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         closure: ExprId,
-    ) -> impl Iterator<Item = Ty<'a>> {
+    ) -> impl Iterator<Item = Ty<'db>> {
         self.closures_data[&closure]
             .min_captures
             .values()
@@ -1476,7 +1480,7 @@ impl<'db> InferenceContext<'db> {
         let table = unify::InferenceTable::new(db, trait_env, resolver.krate(), owner);
         let types = crate::next_solver::default_types();
         InferenceContext {
-            result: InferenceResult::new(),
+            result: InferenceResult::new(db),
             return_ty: types.types.error, // set in collect_* calls
             types,
             target_features: OnceCell::new(),
@@ -2283,7 +2287,7 @@ impl<'db> InferenceContext<'db> {
         if let Some(it) = self.result.expr_adjustments.get(&e)
             && let Some(it) = it.last()
         {
-            ty = Some(it.target.as_ref());
+            ty = Some(it.target.as_ref(self.interner()));
         }
         ty.unwrap_or_else(|| self.expr_ty(e))
     }

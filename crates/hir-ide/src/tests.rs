@@ -269,9 +269,10 @@ fn check_impl(
             let inference_result = InferenceResult::of(&db, def);
 
             for (pat, ty) in inference_result.type_of_pat.iter() {
-                let mut ty = ty.as_ref();
+                let mut ty = ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db));
                 if let Pat::Bind { id, .. } = store[pat] {
-                    ty = inference_result.type_of_binding[id].as_ref();
+                    ty = inference_result.type_of_binding[id]
+                        .as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db));
                 }
                 let node = match pat_node(source_map, pat, &db) {
                     Some(value) => value,
@@ -289,7 +290,7 @@ fn check_impl(
             }
 
             for (expr, ty) in inference_result.type_of_expr.iter() {
-                let ty = ty.as_ref();
+                let ty = ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db));
                 let node = match expr_node(source_map, expr, &db) {
                     Some(value) => value,
                     None => continue,
@@ -320,9 +321,11 @@ fn check_impl(
 
             let type_mismatches =
                 inference_result.diagnostics().iter().filter_map(|diag| match diag {
-                    InferenceDiagnostic::TypeMismatch { node, expected, found } => {
-                        Some((*node, expected.as_ref(), found.as_ref()))
-                    }
+                    InferenceDiagnostic::TypeMismatch { node, expected, found } => Some((
+                        *node,
+                        expected.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
+                        found.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
+                    )),
                     _ => None,
                 });
             for (expr_or_pat, expected, actual) in type_mismatches {
@@ -467,9 +470,13 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
                 .diagnostics()
                 .iter()
                 .filter_map(|diag| match diag {
-                    InferenceDiagnostic::TypeMismatch { node, expected, found } => {
-                        Some((*node, (expected.as_ref(), found.as_ref())))
-                    }
+                    InferenceDiagnostic::TypeMismatch { node, expected, found } => Some((
+                        *node,
+                        (
+                            expected.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
+                            found.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
+                        ),
+                    )),
                     _ => None,
                 })
                 .collect::<FxHashMap<_, _>>();
@@ -480,7 +487,10 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
                 if let Some(syntax_ptr) = syntax_ptr {
                     let root = syntax_ptr.file_id.parse_or_expand(&db);
                     let node = syntax_ptr.map(|ptr| ptr.to_node(&root).syntax().clone());
-                    types.push((node, ty.as_ref()));
+                    types.push((
+                        node,
+                        ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
+                    ));
                 }
             }
 
@@ -495,7 +505,10 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
                     }
                     Err(SyntheticSyntax) => continue,
                 };
-                types.push((node.clone(), ty.as_ref()));
+                types.push((
+                    node.clone(),
+                    ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
+                ));
                 if let Some(mismatch) = type_mismatch_for_node.get(&pat.into()) {
                     mismatches.push((node, *mismatch));
                 }
@@ -509,7 +522,10 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
                     }
                     Err(SyntheticSyntax) => continue,
                 };
-                types.push((node.clone(), ty.as_ref()));
+                types.push((
+                    node.clone(),
+                    ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
+                ));
                 if let Some(mismatch) = type_mismatch_for_node.get(&expr.into()) {
                     mismatches.push((node, *mismatch));
                 }

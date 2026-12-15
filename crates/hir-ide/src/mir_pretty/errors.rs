@@ -77,7 +77,7 @@ impl MirLowerError<'_> {
                     param_name.unwrap_or(Name::missing()).display(db, display_target.edition)
                 )?;
                 writeln!(f, "Provided args: [")?;
-                for g in subst.as_ref() {
+                for g in subst.borrow() {
                     write!(f, "    {},", g.display(db, display_target))?;
                 }
                 writeln!(f, "]")?;
@@ -181,7 +181,7 @@ impl MirEvalError<'_> {
                 write!(
                     f,
                     "Layout for type `{}` is not available due {err:?}",
-                    ty.as_ref()
+                    ty.borrow()
                         .display(db, display_target)
                         .with_closure_style(ClosureStyle::ClosureWithId)
                 )?;

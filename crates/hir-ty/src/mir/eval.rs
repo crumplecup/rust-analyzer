@@ -150,8 +150,8 @@ impl TlsData {
     }
 }
 
-struct StackFrame<'a, 'db> {
-    locals: Locals<'a, 'db>,
+struct StackFrame<'db> {
+    locals: Locals<'db>,
     destination: Option<BasicBlockId>,
     prev_stack_ptr: usize,
     span: (MirSpan, InferBodyId<'db>),
@@ -163,13 +163,13 @@ enum MirOrDynIndex<'db> {
     Dyn(usize),
 }
 
-pub struct Evaluator<'a, 'db> {
+pub struct Evaluator<'db> {
     db: &'db dyn HirDatabase,
     param_env: ParamEnvAndCrate<'db>,
     target_data_layout: &'db TargetDataLayout,
     stack: Vec<u8>,
     heap: Vec<u8>,
-    code_stack: Vec<StackFrame<'a, 'db>>,
+    code_stack: Vec<StackFrame<'db>>,
     /// Stores the global location of the statics. We const evaluate every static first time we need it
     /// and see it's missing, then we add it to this to reuse.
     static_locations: FxHashMap<StaticId, Address>,
@@ -188,7 +188,7 @@ pub struct Evaluator<'a, 'db> {
     /// Constantly dropping and creating `Locals` is very costly. We store
     /// old locals that we normally want to drop here, to reuse their allocations
     /// later.
-    unused_locals_store: RefCell<FxHashMap<InferBodyId<'db>, Vec<Locals<'a, 'db>>>>,
+    unused_locals_store: RefCell<FxHashMap<InferBodyId<'db>, Vec<Locals<'db>>>>,
     cached_ptr_size: usize,
     cached_fn_trait_func: Option<FunctionId>,
     cached_fn_mut_trait_func: Option<FunctionId>,
@@ -231,21 +231,17 @@ impl Interval {
         Self { addr, size }
     }
 
-    fn get<'b, 'a, 'db>(&self, memory: &'b Evaluator<'a, 'db>) -> Result<'db, &'b [u8]> {
+    fn get<'b, 'db>(&self, memory: &'b Evaluator<'db>) -> Result<'db, &'b [u8]> {
         memory.read_memory(self.addr, self.size)
     }
 
-    fn write_from_bytes<'a, 'db>(
-        &self,
-        memory: &mut Evaluator<'a, 'db>,
-        bytes: &[u8],
-    ) -> Result<'db, ()> {
+    fn write_from_bytes<'db>(&self, memory: &mut Evaluator<'db>, bytes: &[u8]) -> Result<'db, ()> {
         memory.write_memory(self.addr, bytes)
     }
 
-    fn write_from_interval<'a, 'db>(
+    fn write_from_interval<'db>(
         &self,
-        memory: &mut Evaluator<'a, 'db>,
+        memory: &mut Evaluator<'db>,
         interval: Interval,
     ) -> Result<'db, ()> {
         memory.copy_from_interval(self.addr, interval)
@@ -257,15 +253,15 @@ impl Interval {
 }
 
 impl<'db> IntervalAndTy<'db> {
-    fn get<'b, 'a>(&self, memory: &'b Evaluator<'a, 'db>) -> Result<'db, &'b [u8]> {
+    fn get<'b>(&self, memory: &'b Evaluator<'db>) -> Result<'db, &'b [u8]> {
         memory.read_memory(self.interval.addr, self.interval.size)
     }
 
-    fn new<'a>(
+    fn new(
         addr: Address,
         ty: Ty<'db>,
-        evaluator: &Evaluator<'a, 'db>,
-        locals: &Locals<'a, 'db>,
+        evaluator: &Evaluator<'db>,
+        locals: &Locals<'db>,
     ) -> Result<'db, IntervalAndTy<'db>> {
         let size = evaluator.size_of_sized(ty, locals, "type of interval")?;
         Ok(IntervalAndTy { interval: Interval { addr, size }, ty })
@@ -284,7 +280,7 @@ impl From<Interval> for IntervalOrOwned {
 }
 
 impl IntervalOrOwned {
-    fn get<'b, 'a, 'db>(&'b self, memory: &'b Evaluator<'a, 'db>) -> Result<'db, &'b [u8]> {
+    fn get<'b, 'db>(&'b self, memory: &'b Evaluator<'db>) -> Result<'db, &'b [u8]> {
         Ok(match self {
             IntervalOrOwned::Owned(o) => o,
             IntervalOrOwned::Borrowed(b) => b.get(memory)?,
@@ -441,10 +437,10 @@ impl<'db> DropFlags<'db> {
 }
 
 #[derive(Debug)]
-struct Locals<'a, 'db> {
+struct Locals<'db> {
     ptr: ArenaMap<LocalId, Interval>,
     body: &'db MirBody<'db>,
-    drop_flags: DropFlags<'a>,
+    drop_flags: DropFlags<'db>,
 }
 
 pub struct MirOutput {
@@ -472,7 +468,7 @@ pub fn interpret_mir<'db>(
     assert_placeholder_ty_is_unused: bool,
     trait_env: Option<ParamEnvAndCrate<'db>>,
 ) -> Result<'db, (Result<'db, Allocation<'db>>, MirOutput)> {
-    let ty = body.locals[return_slot()].ty.as_ref();
+    let ty = body.locals[return_slot()].ty.as_ref(DbInterner::new_no_crate(db));
     let mut evaluator = Evaluator::new(db, body.owner, assert_placeholder_ty_is_unused, trait_env)?;
     let it: Result<'db, Allocation<'db>> = (|| {
         if evaluator.ptr_size() != size_of::<usize>() {
@@ -503,13 +499,13 @@ const EXECUTION_LIMIT: usize = 100_000;
 #[cfg(not(test))]
 const EXECUTION_LIMIT: usize = 10_000_000;
 
-impl<'a, 'db> Evaluator<'a, 'db> {
+impl<'db> Evaluator<'db> {
     pub fn new(
         db: &'db dyn HirDatabase,
         owner: InferBodyId<'db>,
         assert_placeholder_ty_is_unused: bool,
         trait_env: Option<ParamEnvAndCrate<'db>>,
-    ) -> Result<'db, Evaluator<'a, 'db>> {
+    ) -> Result<'db, Evaluator<'db>> {
         let module = owner.module(db);
         let crate_id = module.krate(db);
         let target_data_layout = match db.target_data_layout(crate_id) {
@@ -564,11 +560,11 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         self.infcx.interner.lang_items()
     }
 
-    fn place_addr(&self, p: &StoredPlace, locals: &Locals<'a, 'db>) -> Result<'db, Address> {
+    fn place_addr(&self, p: &StoredPlace, locals: &Locals<'db>) -> Result<'db, Address> {
         Ok(self.place_addr_and_ty_and_metadata(p, locals)?.0)
     }
 
-    fn place_interval(&self, p: &StoredPlace, locals: &Locals<'a, 'db>) -> Result<'db, Interval> {
+    fn place_interval(&self, p: &StoredPlace, locals: &Locals<'db>) -> Result<'db, Interval> {
         let place_addr_and_ty = self.place_addr_and_ty_and_metadata(p, locals)?;
         Ok(Interval {
             addr: place_addr_and_ty.0,
@@ -638,10 +634,10 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn place_addr_and_ty_and_metadata<'b>(
         &'b self,
         p: &StoredPlace,
-        locals: &'b Locals<'a, 'db>,
+        locals: &'b Locals<'db>,
     ) -> Result<'db, (Address, Ty<'db>, Option<IntervalOrOwned>)> {
         let mut addr = locals.ptr[p.local].addr;
-        let mut ty = PlaceTy::from_ty(locals.body.locals[p.local].ty.as_ref());
+        let mut ty = PlaceTy::from_ty(locals.body.locals[p.local].ty.as_ref(self.interner()));
         let mut metadata: Option<IntervalOrOwned> = None; // locals are always sized
         for proj in p.projection.as_slice() {
             let prev_ty = ty;
@@ -756,19 +752,15 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         self.layout(Ty::new_adt(self.interner(), adt, subst))
     }
 
-    fn place_ty<'b>(
-        &'b self,
-        p: &StoredPlace,
-        locals: &'b Locals<'a, 'db>,
-    ) -> Result<'db, Ty<'db>> {
+    fn place_ty<'b>(&'b self, p: &StoredPlace, locals: &'b Locals<'db>) -> Result<'db, Ty<'db>> {
         Ok(self.place_addr_and_ty_and_metadata(p, locals)?.1)
     }
 
-    fn operand_ty(&self, o: &Operand, locals: &Locals<'a, 'db>) -> Result<'db, Ty<'db>> {
+    fn operand_ty(&self, o: &Operand, locals: &Locals<'db>) -> Result<'db, Ty<'db>> {
         Ok(match &o.kind {
             OperandKind::Copy(p) | OperandKind::Move(p) => self.place_ty(p, locals)?,
-            OperandKind::Constant { konst: _, ty } => ty.as_ref(),
-            OperandKind::Allocation { allocation } => allocation.as_ref().ty,
+            OperandKind::Constant { konst: _, ty } => ty.as_ref(self.interner()),
+            OperandKind::Allocation { allocation } => allocation.as_ref(self.interner()).ty,
             &OperandKind::Static(s) => {
                 let ty = InferenceResult::of(self.db, DefWithBodyId::from(s))
                     .expr_ty(Body::of(self.db, s.into()).root_expr());
@@ -785,7 +777,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn operand_ty_and_eval(
         &mut self,
         o: &Operand,
-        locals: &mut Locals<'a, 'db>,
+        locals: &mut Locals<'db>,
     ) -> Result<'db, IntervalAndTy<'db>> {
         Ok(IntervalAndTy {
             interval: self.eval_operand(o, locals)?,
@@ -829,7 +821,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                                 let addr = self.place_addr(l, locals)?;
                                 let result = self.eval_rvalue(r, locals)?;
                                 self.copy_from_interval_or_owned(addr, result)?;
-                                locals.drop_flags.add_place(l.as_ref());
+                                locals.drop_flags.add_place(l.as_ref(self.interner()));
                             }
                             StatementKind::Deinit(_) => not_supported!("de-init statement"),
                             StatementKind::StorageLive(_)
@@ -882,7 +874,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                                 )?,
                                 it => not_supported!("unknown function type {it:?}"),
                             };
-                            locals.drop_flags.add_place(destination.as_ref());
+                            locals.drop_flags.add_place(destination.as_ref(self.interner()));
                             if let Some(stack_frame) = stack_frame {
                                 self.code_stack.push(my_stack_frame);
                                 current_block_idx = stack_frame.locals.body.start_block;
@@ -958,7 +950,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn fill_locals_for_body(
         &mut self,
         body: &'db MirBody<'db>,
-        locals: &mut Locals<'a, 'db>,
+        locals: &mut Locals<'db>,
         args: impl Iterator<Item = IntervalOrOwned>,
     ) -> Result<'db, ()> {
         let mut remain_args = body.param_locals.len();
@@ -983,7 +975,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         &mut self,
         body: &'db MirBody<'db>,
         destination: Option<Interval>,
-    ) -> Result<'db, (Locals<'a, 'db>, usize)> {
+    ) -> Result<'db, (Locals<'db>, usize)> {
         let mut locals =
             match self.unused_locals_store.borrow_mut().entry(body.owner).or_default().pop() {
                 None => Locals { ptr: ArenaMap::new(), body, drop_flags: DropFlags::default() },
@@ -1003,7 +995,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                     continue;
                 }
                 let (size, align) = self.size_align_of_sized(
-                    it.ty.as_ref(),
+                    it.ty.as_ref(self.interner()),
                     &locals,
                     "no unsized local in extending stack",
                 )?;
@@ -1029,7 +1021,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn eval_rvalue(
         &mut self,
         r: &Rvalue,
-        locals: &mut Locals<'a, 'db>,
+        locals: &mut Locals<'db>,
     ) -> Result<'db, IntervalOrOwned> {
         use IntervalOrOwned::*;
         Ok(match r {
@@ -1324,7 +1316,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 Owned(result.to_le_bytes().to_vec())
             }
             Rvalue::Repeat(it, len) => {
-                let len = match try_const_usize(self.db, len.as_ref()) {
+                let len = match try_const_usize(self.db, len.as_ref(self.interner())) {
                     Some(it) => it as usize,
                     None => not_supported!("non evaluatable array len in repeat Rvalue"),
                 };
@@ -1348,7 +1340,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                         Owned(r)
                     }
                     AggregateKind::Tuple(ty) => {
-                        let layout = self.layout(ty.as_ref())?;
+                        let layout = self.layout(ty.as_ref(self.interner()))?;
                         Owned(self.construct_with_layout(
                             layout.size.bytes_usize(),
                             &layout,
@@ -1369,7 +1361,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                     }
                     AggregateKind::Adt(it, subst) => {
                         let (size, variant_layout, tag) =
-                            self.layout_of_variant(*it, subst.as_ref(), locals)?;
+                            self.layout_of_variant(*it, subst.as_ref(self.interner()), locals)?;
                         Owned(self.construct_with_layout(
                             size,
                             &variant_layout,
@@ -1378,7 +1370,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                         )?)
                     }
                     AggregateKind::Closure(ty) => {
-                        let layout = self.layout(ty.as_ref())?;
+                        let layout = self.layout(ty.as_ref(self.interner()))?;
                         Owned(self.construct_with_layout(
                             layout.size.bytes_usize(),
                             &layout,
@@ -1405,7 +1397,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                     PointerCast::Unsize => {
                         let current_ty = self.operand_ty(operand, locals)?;
                         let addr = self.eval_operand(operand, locals)?;
-                        self.coerce_unsized(addr, current_ty, target_ty.as_ref())?
+                        self.coerce_unsized(addr, current_ty, target_ty.as_ref(self.interner()))?
                     }
                     PointerCast::MutToConstPointer | PointerCast::UnsafeFnPointer => {
                         // This is no-op
@@ -1425,7 +1417,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                     let is_signed = matches!(current_ty.kind(), TyKind::Int(_)).into();
                     let current = pad16(self.eval_operand(operand, locals)?.get(self)?, is_signed);
                     let dest_size = self.size_of_sized(
-                        target_ty.as_ref(),
+                        target_ty.as_ref(self.interner()),
                         locals,
                         "destination of int to int cast",
                     )?;
@@ -1450,9 +1442,10 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                             not_supported!("unstable floating point type f16 and f128");
                         }
                     };
-                    let is_signed = matches!(target_ty.as_ref().kind(), TyKind::Int(_));
+                    let is_signed =
+                        matches!(target_ty.as_ref(self.interner()).kind(), TyKind::Int(_));
                     let dest_size = self.size_of_sized(
-                        target_ty.as_ref(),
+                        target_ty.as_ref(self.interner()),
                         locals,
                         "destination of float to int cast",
                     )?;
@@ -1488,7 +1481,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                             not_supported!("unstable floating point type f16 and f128");
                         }
                     };
-                    let TyKind::Float(target_ty) = target_ty.as_ref().kind() else {
+                    let TyKind::Float(target_ty) = target_ty.as_ref(self.interner()).kind() else {
                         not_supported!("invalid float to float cast");
                     };
                     match target_ty {
@@ -1505,7 +1498,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                     let value =
                         pad16(self.eval_operand(operand, locals)?.get(self)?, is_signed.into());
                     let value = u128::from_le_bytes(value);
-                    let TyKind::Float(target_ty) = target_ty.as_ref().kind() else {
+                    let TyKind::Float(target_ty) = target_ty.as_ref(self.interner()).kind() else {
                         not_supported!("invalid int to float cast");
                     };
                     match target_ty {
@@ -1697,7 +1690,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         &mut self,
         it: VariantId,
         subst: GenericArgs<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
     ) -> Result<'db, (usize, Arc<Layout>, Option<(usize, usize, i128)>)> {
         let adt = it.adt_id(self.db);
         if let Some(f) = locals.body.owner.as_variant()
@@ -1790,14 +1783,10 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         Ok(result)
     }
 
-    fn eval_operand(
-        &mut self,
-        it: &Operand,
-        locals: &mut Locals<'a, 'db>,
-    ) -> Result<'db, Interval> {
+    fn eval_operand(&mut self, it: &Operand, locals: &mut Locals<'db>) -> Result<'db, Interval> {
         Ok(match &it.kind {
             OperandKind::Copy(p) | OperandKind::Move(p) => {
-                locals.drop_flags.remove_place(p.as_ref());
+                locals.drop_flags.remove_place(p.as_ref(self.interner()));
                 self.eval_place(p, locals)?
             }
             OperandKind::Static(st) => {
@@ -1805,10 +1794,10 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 Interval::new(addr, self.ptr_size())
             }
             OperandKind::Constant { konst, .. } => {
-                self.allocate_const_in_heap(locals, konst.as_ref())?
+                self.allocate_const_in_heap(locals, konst.as_ref(self.interner()))?
             }
             OperandKind::Allocation { allocation } => {
-                self.allocate_allocation_in_heap(locals, allocation.as_ref())?
+                self.allocate_allocation_in_heap(locals, allocation.as_ref(self.interner()))?
             }
         })
     }
@@ -1956,7 +1945,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
 
     fn allocate_const_in_heap(
         &mut self,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         konst: Const<'db>,
     ) -> Result<'db, Interval> {
         match konst.kind() {
@@ -1998,7 +1987,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
 
     fn allocate_allocation_in_heap(
         &mut self,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         allocation: Allocation<'db>,
     ) -> Result<'db, Interval> {
         let AllocationData { ty, memory: ref v, ref memory_map } = *allocation;
@@ -2037,7 +2026,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         Ok(Interval::new(addr, size))
     }
 
-    fn eval_place(&mut self, p: &StoredPlace, locals: &Locals<'a, 'db>) -> Result<'db, Interval> {
+    fn eval_place(&mut self, p: &StoredPlace, locals: &Locals<'db>) -> Result<'db, Interval> {
         let addr = self.place_addr(p, locals)?;
         Ok(Interval::new(
             addr,
@@ -2140,7 +2129,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn size_align_of(
         &self,
         ty: Ty<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
     ) -> Result<'db, Option<(usize, usize)>> {
         if let Some(layout) = self.layout_cache.borrow().get(&ty) {
             return Ok(layout
@@ -2170,7 +2159,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn size_of_sized(
         &self,
         ty: Ty<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         what: &'static str,
     ) -> Result<'db, usize> {
         match self.size_align_of(ty, locals)? {
@@ -2184,7 +2173,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn size_align_of_sized(
         &self,
         ty: Ty<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         what: &'static str,
     ) -> Result<'db, (usize, usize)> {
         match self.size_align_of(ty, locals)? {
@@ -2225,13 +2214,13 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         &self,
         bytes: &[u8],
         ty: Ty<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
     ) -> Result<'db, ComplexMemoryMap<'db>> {
-        fn rec<'a, 'db>(
-            this: &Evaluator<'a, 'db>,
+        fn rec<'db>(
+            this: &Evaluator<'db>,
             bytes: &[u8],
             ty: Ty<'db>,
-            locals: &Locals<'a, 'db>,
+            locals: &Locals<'db>,
             mm: &mut ComplexMemoryMap<'db>,
             stack_depth_limit: usize,
         ) -> Result<'db, ()> {
@@ -2406,7 +2395,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         ty_of_bytes: impl Fn(&[u8]) -> Result<'db, Ty<'db>> + Copy,
         addr: Address,
         ty: Ty<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
     ) -> Result<'db, ()> {
         let layout = self.layout(ty)?;
         let my_size = self.size_of_sized(ty, locals, "value to patch address")?;
@@ -2558,10 +2547,10 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         bytes: Interval,
         destination: Interval,
         args: &[IntervalAndTy<'db>],
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         target_bb: Option<BasicBlockId>,
         span: MirSpan,
-    ) -> Result<'db, Option<StackFrame<'a, 'db>>> {
+    ) -> Result<'db, Option<StackFrame<'db>>> {
         let id = from_bytes!(usize, bytes.get(self)?);
         let next_ty = self.vtable_map.ty(id)?;
         use rustc_type_ir::TyKind;
@@ -2589,9 +2578,9 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         generic_args: GenericArgs<'db>,
         destination: Interval,
         args: &[IntervalAndTy<'db>],
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         span: MirSpan,
-    ) -> Result<'db, Option<StackFrame<'a, 'db>>> {
+    ) -> Result<'db, Option<StackFrame<'db>>> {
         let mir_body = self
             .db
             .monomorphized_mir_body_for_closure(
@@ -2600,12 +2589,16 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 self.param_env.store(),
             )
             .map_err(|it| MirEvalError::MirLowerErrorForClosure(closure, it))?;
-        let closure_data =
-            if mir_body.locals[mir_body.param_locals[0]].ty.as_ref().as_reference().is_some() {
-                closure_data.addr.to_bytes().to_vec()
-            } else {
-                closure_data.get(self)?.to_owned()
-            };
+        let closure_data = if mir_body.locals[mir_body.param_locals[0]]
+            .ty
+            .as_ref(self.interner())
+            .as_reference()
+            .is_some()
+        {
+            closure_data.addr.to_bytes().to_vec()
+        } else {
+            closure_data.get(self)?.to_owned()
+        };
         let arg_bytes = iter::once(Ok(closure_data))
             .chain(args.iter().map(|it| Ok(it.get(self)?.to_owned())))
             .collect::<Result<'db, Vec<_>>>()?;
@@ -2627,10 +2620,10 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         generic_args: GenericArgs<'db>,
         destination: Interval,
         args: &[IntervalAndTy<'db>],
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         target_bb: Option<BasicBlockId>,
         span: MirSpan,
-    ) -> Result<'db, Option<StackFrame<'a, 'db>>> {
+    ) -> Result<'db, Option<StackFrame<'db>>> {
         match def {
             CallableDefId::FunctionId(def) => {
                 if self.detect_fn_trait(def).is_some() {
@@ -2685,7 +2678,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         &self,
         def: FunctionId,
         generic_args: GenericArgs<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         span: MirSpan,
     ) -> Result<'db, MirOrDynIndex<'db>> {
         let pair = (def, generic_args);
@@ -2727,11 +2720,11 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         mut def: FunctionId,
         args: &[IntervalAndTy<'db>],
         generic_args: GenericArgs<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         destination: Interval,
         target_bb: Option<BasicBlockId>,
         span: MirSpan,
-    ) -> Result<'db, Option<StackFrame<'a, 'db>>> {
+    ) -> Result<'db, Option<StackFrame<'db>>> {
         if self.detect_and_exec_special_function(
             def,
             args,
@@ -2793,13 +2786,13 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn exec_looked_up_function(
         &mut self,
         mir_body: &'db MirBody<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         def: FunctionId,
         arg_bytes: impl Iterator<Item = IntervalOrOwned>,
         span: MirSpan,
         destination: Interval,
         target_bb: Option<BasicBlockId>,
-    ) -> Result<'db, Option<StackFrame<'a, 'db>>> {
+    ) -> Result<'db, Option<StackFrame<'db>>> {
         if let Some(target_bb) = target_bb {
             let (mut locals, prev_stack_ptr) =
                 self.create_locals_for_body(mir_body, Some(destination))?;
@@ -2823,11 +2816,11 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         def: FunctionId,
         args: &[IntervalAndTy<'db>],
         generic_args: GenericArgs<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         destination: Interval,
         target_bb: Option<BasicBlockId>,
         span: MirSpan,
-    ) -> Result<'db, Option<StackFrame<'a, 'db>>> {
+    ) -> Result<'db, Option<StackFrame<'db>>> {
         let func = args
             .first()
             .ok_or_else(|| MirEvalError::InternalError("fn trait with no arg".into()))?;
@@ -2892,7 +2885,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         }
     }
 
-    fn eval_static(&mut self, st: StaticId, locals: &Locals<'a, 'db>) -> Result<'db, Address> {
+    fn eval_static(&mut self, st: StaticId, locals: &Locals<'db>) -> Result<'db, Address> {
         if let Some(o) = self.static_locations.get(&st) {
             return Ok(*o);
         };
@@ -2942,11 +2935,11 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn drop_place(
         &mut self,
         place: &StoredPlace,
-        locals: &mut Locals<'a, 'db>,
+        locals: &mut Locals<'db>,
         span: MirSpan,
     ) -> Result<'db, ()> {
         let (addr, ty, metadata) = self.place_addr_and_ty_and_metadata(place, locals)?;
-        if !locals.drop_flags.remove_place(place.as_ref()) {
+        if !locals.drop_flags.remove_place(place.as_ref(self.interner())) {
             return Ok(());
         }
         let metadata = match metadata {
@@ -2959,7 +2952,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn run_drop_glue_deep(
         &mut self,
         ty: Ty<'db>,
-        locals: &Locals<'a, 'db>,
+        locals: &Locals<'db>,
         addr: Address,
         metadata: &[u8],
         span: MirSpan,

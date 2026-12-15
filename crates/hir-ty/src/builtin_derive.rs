@@ -427,7 +427,7 @@ fn extend_assoc_type_bounds<'db>(
         bound_generic_params_stack: Vec::new(),
     };
     for (_, field) in fields.iter() {
-        field.ty().instantiate_identity().skip_norm_wip().visit_with(&mut visitor);
+        field.ty_in(interner).instantiate_identity().skip_norm_wip().visit_with(&mut visitor);
     }
 }
 

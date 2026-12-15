@@ -1878,7 +1878,7 @@ impl ConstParamTypes {
     #[inline]
     pub fn get(&self, local_id: LocalTypeOrConstParamId) -> Ty<'_> {
         match self.map.get(local_id) {
-            Some(ty) => ty.as_ref(),
+            Some(ty) => ty.borrow(),
             None => default_types().types.error,
         }
     }
@@ -1953,13 +1953,19 @@ pub struct FieldType {
 
 impl FieldType {
     #[inline]
-    pub fn ty<'db>(&self) -> EarlyBinder<'db, Ty<'db>> {
+    pub fn ty(&self) -> EarlyBinder<'_, Ty<'_>> {
         self.ty.get()
     }
 
+    /// As [`Self::ty`], for the borrow of a database that `interner` is of.
     #[inline]
-    pub fn default<'db>(&self) -> Option<EarlyBinder<'db, Const<'db>>> {
-        self.default.as_ref().map(|default| default.get_with(|it| it.as_ref()))
+    pub fn ty_in<'db>(&self, interner: DbInterner<'db>) -> EarlyBinder<'db, Ty<'db>> {
+        self.ty.get_in(interner)
+    }
+
+    #[inline]
+    pub fn default(&self) -> Option<EarlyBinder<'_, Const<'_>>> {
+        self.default.as_ref().map(|default| default.get_with(|it| it.borrow()))
     }
 }
 
@@ -2203,7 +2209,7 @@ fn resolve_type_param_assoc_type_shorthand(
                 AssocTypeShorthandResolution::Cycle => return AssocTypeShorthandResolution::Cycle,
             };
             let (assoc_type, args) = assoc_type_and_args
-                .get_with(|(assoc_type, args)| (*assoc_type, args.as_ref()))
+                .get_with(|(assoc_type, args)| (*assoc_type, args.as_ref(interner)))
                 .skip_binder();
             let args = EarlyBinder::bind(args)
                 .instantiate(interner, bounded_trait_ref.args)
@@ -2799,7 +2805,9 @@ pub(crate) fn param_env_from_predicates<'db>(
 }
 
 pub(crate) fn trait_environment<'db>(db: &'db dyn HirDatabase, def: GenericDefId) -> ParamEnv<'db> {
-    return ParamEnv { clauses: trait_environment_query(db, def).as_ref() };
+    return ParamEnv {
+        clauses: trait_environment_query(db, def).as_ref(DbInterner::new_no_crate(db)),
+    };
 
     #[salsa::tracked(returns(ref))]
     pub(crate) fn trait_environment_query(
@@ -3201,7 +3209,9 @@ pub(crate) fn associated_type_by_name_including_super_traits_allow_ambiguity<'db
         return None;
     };
     let (assoc_type, trait_args) = assoc_type
-        .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref()))
+        .get_with(|(assoc_type, trait_args)| {
+            (*assoc_type, trait_args.as_ref(DbInterner::new_no_crate(db)))
+        })
         .skip_binder();
     let interner = DbInterner::new_no_crate(db);
     Some((

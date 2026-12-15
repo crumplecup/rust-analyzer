@@ -108,8 +108,8 @@ impl<'db> Filler<'db> {
 
     fn fill_ty(&mut self, t: &mut StoredTy) -> Result<(), MirLowerError<'db>> {
         // Can't deep normalized as that'll try to normalize consts and fail.
-        *t = t.as_ref().try_fold_with(self)?.store();
-        if references_non_lt_error(&t.as_ref()) {
+        *t = t.as_ref(self.infcx.interner).try_fold_with(self)?.store();
+        if references_non_lt_error(&t.as_ref(self.infcx.interner)) {
             Err(MirLowerError::NotSupported("monomorphization resulted in errors".to_owned()))
         } else {
             Ok(())
@@ -118,8 +118,8 @@ impl<'db> Filler<'db> {
 
     fn fill_const(&mut self, t: &mut StoredConst) -> Result<(), MirLowerError<'db>> {
         // Can't deep normalized as that'll try to normalize consts and fail.
-        *t = t.as_ref().try_fold_with(self)?.store();
-        if references_non_lt_error(&t.as_ref()) {
+        *t = t.as_ref(self.infcx.interner).try_fold_with(self)?.store();
+        if references_non_lt_error(&t.as_ref(self.infcx.interner)) {
             Err(MirLowerError::NotSupported("monomorphization resulted in errors".to_owned()))
         } else {
             Ok(())
@@ -128,8 +128,8 @@ impl<'db> Filler<'db> {
 
     fn fill_args(&mut self, t: &mut StoredGenericArgs) -> Result<(), MirLowerError<'db>> {
         // Can't deep normalized as that'll try to normalize consts and fail.
-        *t = t.as_ref().try_fold_with(self)?.store();
-        if references_non_lt_error(&t.as_ref()) {
+        *t = t.as_ref(self.infcx.interner).try_fold_with(self)?.store();
+        if references_non_lt_error(&t.as_ref(self.infcx.interner)) {
             Err(MirLowerError::NotSupported("monomorphization resulted in errors".to_owned()))
         } else {
             Ok(())
@@ -143,11 +143,11 @@ impl<'db> Filler<'db> {
                 self.fill_ty(ty)?;
             }
             OperandKind::Allocation { allocation } => {
-                let alloc = allocation.as_ref();
+                let alloc = allocation.as_ref(self.infcx.interner);
                 let mut ty = alloc.ty.store();
                 self.fill_ty(&mut ty)?;
                 *allocation = Allocation::new(AllocationData {
-                    ty: ty.as_ref(),
+                    ty: ty.as_ref(self.infcx.interner),
                     memory: alloc.memory.clone(),
                     // FIXME: Do we need to fill the memory map too?
                     memory_map: alloc.memory_map.clone(),
@@ -242,7 +242,8 @@ pub fn monomorphized_mir_body_query<'db>(
     subst: StoredGenericArgs,
     trait_env: StoredParamEnvAndCrate,
 ) -> Result<MirBody<'db>, MirLowerError<'db>> {
-    let mut filler = Filler::new(db, trait_env.as_ref(db), subst.as_ref());
+    let mut filler =
+        Filler::new(db, trait_env.as_ref(db), subst.as_ref(DbInterner::new_no_crate(db)));
     let body = db.mir_body(owner)?;
     let mut body = (*body).clone();
     filler.fill_body(&mut body)?;
@@ -266,7 +267,8 @@ pub fn monomorphized_mir_body_for_closure_query<'db>(
     subst: StoredGenericArgs,
     trait_env: StoredParamEnvAndCrate,
 ) -> Result<MirBody<'db>, MirLowerError<'db>> {
-    let mut filler = Filler::new(db, trait_env.as_ref(db), subst.as_ref());
+    let mut filler =
+        Filler::new(db, trait_env.as_ref(db), subst.as_ref(DbInterner::new_no_crate(db)));
     let body = db.mir_body_for_closure(closure)?;
     let mut body = (*body).clone();
     filler.fill_body(&mut body)?;

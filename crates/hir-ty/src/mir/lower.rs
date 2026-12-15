@@ -726,8 +726,11 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                             .as_ref()
                             .ok_or(MirLowerError::BreakWithoutLoop)?,
                     };
-                    let Some(c) =
-                        self.lower_expr_to_place(expr, loop_data.place.as_ref(), current)?
+                    let Some(c) = self.lower_expr_to_place(
+                        expr,
+                        loop_data.place.as_ref(self.interner()),
+                        current,
+                    )?
                     else {
                         return Ok(None);
                     };
@@ -1139,7 +1142,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
 
                 for (place, _, sources) in &closure_data.fake_reads {
                     let p = convert_place(self, place)?;
-                    self.push_fake_read(current, p.as_ref(), span(sources));
+                    self.push_fake_read(current, p.as_ref(self.interner()), span(sources));
                 }
 
                 let captures = closure_data.min_captures.values().flatten();
@@ -1526,7 +1529,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         if let Some(it) = self.infer.expr_adjustments.get(&e)
             && let Some(it) = it.last()
         {
-            ty = Some(it.target.as_ref());
+            ty = Some(it.target.as_ref(self.interner()));
         }
         ty.unwrap_or_else(|| self.expr_ty_without_adjust(e))
     }
@@ -1551,7 +1554,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
 
     fn discr_temp_place(&mut self, current: BasicBlockId) -> Place<'db> {
         match &self.discr_temp {
-            Some(it) => it.as_ref(),
+            Some(it) => it.as_ref(self.interner()),
             None => {
                 // FIXME: rustc's ty is dependent on the adt type, maybe we need to do that as well
                 let discr_ty = Ty::new_int(self.interner(), rustc_type_ir::IntTy::I128);
@@ -1922,8 +1925,10 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         span: MirSpan,
     ) {
         for &l in scope.locals.iter().rev() {
-            if !self.infcx.type_is_copy_modulo_regions(self.env, self.result.locals[l].ty.as_ref())
-            {
+            if !self.infcx.type_is_copy_modulo_regions(
+                self.env,
+                self.result.locals[l].ty.as_ref(self.interner()),
+            ) {
                 let prev = std::mem::replace(current, self.new_basic_block());
                 self.set_terminator(
                     prev,
@@ -1949,7 +1954,7 @@ fn convert_closure_capture_projections(
         match proj.kind {
             HirProjectionKind::Deref => projections.push(ProjectionElem::Deref),
             HirProjectionKind::Field { field_idx, variant_idx } => {
-                let ty = place.ty_before_projection(i);
+                let ty = place.ty_before_projection_borrowed(i);
                 match ty.kind() {
                     TyKind::Tuple(_) => {
                         projections.push(ProjectionElem::Field(FieldIndex(field_idx)))
@@ -2068,7 +2073,7 @@ pub fn mir_body_for_closure_query<'db>(
             Rvalue::Use(Operand { kind: OperandKind::Move(capture_param_place), span: None });
         ctx.push_assignment(
             current,
-            capture_local_place.as_ref(),
+            capture_local_place.as_ref(ctx.interner()),
             capture_local_rvalue,
             MirSpan::Unknown,
         );

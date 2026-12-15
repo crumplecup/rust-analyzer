@@ -213,20 +213,59 @@ macro_rules! impl_stored_interned_slice {
                 Self { interned: it.interned.to_owned() }
             }
 
-            // FIXME: This transmute is not safe as is!
+            /// What is stored, as a value of the borrow of a database.
+            ///
+            /// An interned value is freed only by the collection that runs when a database is changed,
+            /// which needs it exclusively, so what is borrowed from one lives as long as it is borrowed,
+            /// whatever becomes of what stored it. `interner` is that borrow.
             #[inline]
-            pub fn as_ref<'a, 'db>(&'a self) -> $name<'db> {
+            pub fn as_ref<'db>(
+                &self,
+                interner: $crate::next_solver::DbInterner<'db>,
+            ) -> $name<'db> {
+                _ = interner;
                 let it = $name { interned: self.interned.as_ref() };
-                unsafe { std::mem::transmute::<$name<'a>, $name<'db>>(it) }
+                // SAFETY: see above: the value is alive for as long as `interner` is borrowed.
+                unsafe { std::mem::transmute::<$name<'_>, $name<'db>>(it) }
+            }
+            /// What is stored, for as long as `self` is borrowed: it is kept alive by `self`, so it is not
+            /// given for longer, and no other evidence is needed.
+            #[inline]
+            pub fn borrow(&self) -> $name<'_> {
+                $name { interned: self.interned.as_ref() }
+            }
+
+            /// What is stored, kept for good: the count of what holds it is never lowered, so nothing frees
+            /// it and it is valid for any lifetime.
+            #[inline]
+            pub fn leak(self) -> $name<'static> {
+                let kept = ::std::mem::ManuallyDrop::new(self);
+                let it = $name { interned: kept.interned.as_ref() };
+                // SAFETY: `kept` is never dropped, so what it holds is alive for the rest of the program.
+                unsafe { std::mem::transmute::<$name<'_>, $name<'static>>(it) }
             }
         }
 
         // SAFETY: It is safe to store this type in queries (but not `$name`).
         unsafe impl salsa::SalsaValue for $stored_name {}
 
+        impl $crate::next_solver::interner::AsRefIn for $stored_name {
+            type Of<'db> = $name<'db>;
+
+            /// What an inference result stored, as a value of the borrow of the database that the
+            /// result is of: a result is made with that borrow (`InferenceResult::new`), and holds what
+            /// it stored for as long, as the memo of a query does.
+            #[inline]
+            fn as_ref_in<'db>(&self, _of: &$crate::infer::InferenceResult<'db>) -> $name<'db> {
+                let it = $name { interned: self.interned.as_ref() };
+                // SAFETY: see above.
+                unsafe { std::mem::transmute::<$name<'_>, $name<'db>>(it) }
+            }
+        }
+
         impl std::fmt::Debug for $stored_name {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                self.as_ref().fmt(f)
+                self.borrow().fmt(f)
             }
         }
 
@@ -271,6 +310,13 @@ macro_rules! impl_foldable_for_interned_slice {
 }
 pub(crate) use impl_foldable_for_interned_slice;
 
+/// A stored value as a value of the borrow of the database that an inference result is of.
+pub(crate) trait AsRefIn {
+    type Of<'db>;
+
+    fn as_ref_in<'db>(&self, of: &crate::infer::InferenceResult<'db>) -> Self::Of<'db>;
+}
+
 macro_rules! impl_foldable_for_stored_type {
     ($name:ident) => {
         impl<'db> ::rustc_type_ir::TypeVisitable<DbInterner<'db>> for $name {
@@ -278,7 +324,8 @@ macro_rules! impl_foldable_for_stored_type {
                 &self,
                 visitor: &mut V,
             ) -> V::Result {
-                self.as_ref().visit_with(visitor)
+                // FIXME: a visitor has no interner to give, so this is the attached database, as `conjure` is.
+                self.as_ref(DbInterner::conjure()).visit_with(visitor)
             }
         }
 
@@ -287,13 +334,13 @@ macro_rules! impl_foldable_for_stored_type {
                 self,
                 folder: &mut F,
             ) -> Result<Self, F::Error> {
-                Ok(self.as_ref().try_fold_with(folder)?.store())
+                Ok(self.as_ref(folder.cx()).try_fold_with(folder)?.store())
             }
             fn fold_with<F: rustc_type_ir::TypeFolder<DbInterner<'db>>>(
                 self,
                 folder: &mut F,
             ) -> Self {
-                self.as_ref().fold_with(folder).store()
+                self.as_ref(folder.cx()).fold_with(folder).store()
             }
         }
     };
@@ -313,16 +360,56 @@ macro_rules! impl_stored_interned {
                 Self { interned: it.interned.to_owned() }
             }
 
+            /// What is stored, as a value of the borrow of a database.
+            ///
+            /// An interned value is freed only by the collection that runs when a database is changed,
+            /// which needs it exclusively, so what is borrowed from one lives as long as it is borrowed,
+            /// whatever becomes of what stored it. `interner` is that borrow.
             #[inline]
-            pub fn as_ref<'a, 'db>(&'a self) -> $name<'db> {
+            pub fn as_ref<'db>(
+                &self,
+                interner: $crate::next_solver::DbInterner<'db>,
+            ) -> $name<'db> {
+                _ = interner;
                 let it = $name { interned: self.interned.as_ref() };
-                unsafe { std::mem::transmute::<$name<'a>, $name<'db>>(it) }
+                // SAFETY: see above: the value is alive for as long as `interner` is borrowed.
+                unsafe { std::mem::transmute::<$name<'_>, $name<'db>>(it) }
+            }
+            /// What is stored, for as long as `self` is borrowed: it is kept alive by `self`, so it is not
+            /// given for longer, and no other evidence is needed.
+            #[inline]
+            pub fn borrow(&self) -> $name<'_> {
+                $name { interned: self.interned.as_ref() }
+            }
+
+            /// What is stored, kept for good: the count of what holds it is never lowered, so nothing frees
+            /// it and it is valid for any lifetime.
+            #[inline]
+            pub fn leak(self) -> $name<'static> {
+                let kept = ::std::mem::ManuallyDrop::new(self);
+                let it = $name { interned: kept.interned.as_ref() };
+                // SAFETY: `kept` is never dropped, so what it holds is alive for the rest of the program.
+                unsafe { std::mem::transmute::<$name<'_>, $name<'static>>(it) }
+            }
+        }
+
+        impl $crate::next_solver::interner::AsRefIn for $stored_name {
+            type Of<'db> = $name<'db>;
+
+            /// What an inference result stored, as a value of the borrow of the database that the
+            /// result is of: a result is made with that borrow (`InferenceResult::new`), and holds what
+            /// it stored for as long, as the memo of a query does.
+            #[inline]
+            fn as_ref_in<'db>(&self, _of: &$crate::infer::InferenceResult<'db>) -> $name<'db> {
+                let it = $name { interned: self.interned.as_ref() };
+                // SAFETY: see above.
+                unsafe { std::mem::transmute::<$name<'_>, $name<'db>>(it) }
             }
         }
 
         impl std::fmt::Debug for $stored_name {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                self.as_ref().fmt(f)
+                self.borrow().fmt(f)
             }
         }
 

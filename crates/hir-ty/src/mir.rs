@@ -229,7 +229,7 @@ impl<'db> Projection<'db> {
 
 impl StoredProjection {
     pub fn as_slice(&self) -> &[PlaceElem] {
-        self.as_ref().as_slice()
+        self.borrow().as_slice()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -250,8 +250,8 @@ pub struct StoredPlace {
 }
 
 impl StoredPlace {
-    pub fn as_ref<'db>(&self) -> Place<'db> {
-        Place { local: self.local, projection: self.projection.as_ref() }
+    pub fn as_ref<'db>(&self, interner: DbInterner<'db>) -> Place<'db> {
+        Place { local: self.local, projection: self.projection.as_ref(interner) }
     }
 }
 
@@ -283,7 +283,7 @@ impl<'db> Place<'db> {
         infcx: &InferCtxt<'db>,
         env: ParamEnv<'db>,
     ) -> PlaceTy<'db> {
-        PlaceTy::from_ty(body.locals[self.local].ty.as_ref()).multi_projection_ty(
+        PlaceTy::from_ty(body.locals[self.local].ty.as_ref(infcx.interner)).multi_projection_ty(
             infcx,
             env,
             self.projection.as_slice(),

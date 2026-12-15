@@ -38,22 +38,40 @@ impl<T> StoredEarlyBinder<T> {
 
 impl StoredEarlyBinder<StoredTy> {
     #[inline]
-    pub fn get<'db>(&self) -> EarlyBinder<'db, Ty<'db>> {
-        self.get_with(|it| it.as_ref())
+    pub fn get(&self) -> EarlyBinder<'_, Ty<'_>> {
+        self.get_with(|it| it.borrow())
+    }
+
+    /// As [`Self::get`], for the borrow of a database that `interner` is of.
+    #[inline]
+    pub fn get_in<'db>(&self, interner: DbInterner<'db>) -> EarlyBinder<'db, Ty<'db>> {
+        self.get_with(|it| it.as_ref(interner))
     }
 }
 
 impl StoredEarlyBinder<StoredGenericArg> {
     #[inline]
-    pub fn get<'db>(&self) -> EarlyBinder<'db, GenericArg<'db>> {
-        self.get_with(|it| it.as_ref())
+    pub fn get(&self) -> EarlyBinder<'_, GenericArg<'_>> {
+        self.get_with(|it| it.borrow())
+    }
+
+    /// As [`Self::get`], for the borrow of a database that `interner` is of.
+    #[inline]
+    pub fn get_in<'db>(&self, interner: DbInterner<'db>) -> EarlyBinder<'db, GenericArg<'db>> {
+        self.get_with(|it| it.as_ref(interner))
     }
 }
 
 impl StoredEarlyBinder<StoredClauses> {
     #[inline]
-    pub fn get<'db>(&self) -> EarlyBinder<'db, Clauses<'db>> {
-        self.get_with(|it| it.as_ref())
+    pub fn get(&self) -> EarlyBinder<'_, Clauses<'_>> {
+        self.get_with(|it| it.borrow())
+    }
+
+    /// As [`Self::get`], for the borrow of a database that `interner` is of.
+    #[inline]
+    pub fn get_in<'db>(&self, interner: DbInterner<'db>) -> EarlyBinder<'db, Clauses<'db>> {
+        self.get_with(|it| it.as_ref(interner))
     }
 }
 
@@ -86,7 +104,7 @@ impl StoredPolyFnSig {
 
     #[inline]
     pub fn get(&self) -> PolyFnSig<'_> {
-        Binder::bind_with_vars(self.sig.get(), self.bound_vars.as_ref())
+        Binder::bind_with_vars(self.sig.get(), self.bound_vars.borrow())
     }
 }
 
@@ -123,7 +141,7 @@ impl StoredFnSig {
 
     #[inline]
     pub fn get(&self) -> FnSig<'_> {
-        FnSig { inputs_and_output: self.inputs_and_output.as_ref(), fn_sig_kind: self.fn_sig_kind }
+        FnSig { inputs_and_output: self.inputs_and_output.borrow(), fn_sig_kind: self.fn_sig_kind }
     }
 }
 
@@ -153,6 +171,6 @@ impl StoredTraitRef {
 
     #[inline]
     pub fn get<'db>(&'db self, interner: DbInterner<'db>) -> TraitRef<'db> {
-        TraitRef::new_from_args(interner, self.def_id.into(), self.args.as_ref())
+        TraitRef::new_from_args(interner, self.def_id.into(), self.args.as_ref(interner))
     }
 }

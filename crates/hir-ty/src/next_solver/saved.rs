@@ -469,7 +469,7 @@ impl SavedTy {
                 Some(saved.to(RestoringInterner::current()?).store())
             })
             .unwrap_or_else(|| panic!("row {row} of a saved type is not in the table of the file"));
-            return ty.as_ref();
+            return ty.as_ref(i.0);
         }
         Ty::new_without_interner(match self {
             Self::Bool => TyKind::Bool,
@@ -937,11 +937,11 @@ impl SavedConst {
 
 impl Serialize for StoredTy {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match SavedTy::of(self.as_ref()) {
+        match SavedTy::of(self.borrow()) {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
                 "the type {:?} holds what the process numbered, and cannot be saved",
-                self.as_ref()
+                self.borrow()
             ))),
         }
     }
@@ -956,11 +956,11 @@ impl<'de> Deserialize<'de> for StoredTy {
 
 impl Serialize for StoredGenericArgs {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match SavedArg::all(self.as_ref()) {
+        match SavedArg::all(self.borrow()) {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
                 "the arguments {:?} hold what the process numbered, and cannot be saved",
-                self.as_ref()
+                self.borrow()
             ))),
         }
     }
@@ -975,11 +975,11 @@ impl<'de> Deserialize<'de> for StoredGenericArgs {
 
 impl Serialize for StoredTys {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.as_ref().iter().map(SavedTy::of).collect::<Option<Vec<_>>>() {
+        match self.borrow().iter().map(SavedTy::of).collect::<Option<Vec<_>>>() {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
                 "the types {:?} hold what the process numbered, and cannot be saved",
-                self.as_ref()
+                self.borrow()
             ))),
         }
     }
@@ -996,11 +996,11 @@ impl<'de> Deserialize<'de> for StoredTys {
 
 impl Serialize for StoredTerm {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match SavedTerm::of(self.as_ref()) {
+        match SavedTerm::of(self.borrow()) {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
                 "the term {:?} holds what the process numbered, and cannot be saved",
-                self.as_ref()
+                self.borrow()
             ))),
         }
     }
@@ -1015,11 +1015,11 @@ impl<'de> Deserialize<'de> for StoredTerm {
 
 impl Serialize for StoredGenericArg {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match SavedArg::of(self.as_ref()) {
+        match SavedArg::of(self.borrow()) {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
                 "the argument {:?} holds what the process numbered, and cannot be saved",
-                self.as_ref()
+                self.borrow()
             ))),
         }
     }

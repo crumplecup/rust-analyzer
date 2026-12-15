@@ -652,7 +652,8 @@ where
             }
             _ => None,
         };
-        let coerce_source = reborrow.as_ref().map_or(source, |(_, r)| r.target.as_ref());
+        let coerce_source =
+            reborrow.as_ref().map_or(source, |(_, r)| r.target.as_ref(self.interner()));
 
         // Setup either a subtyping or a LUB relationship between
         // the `CoerceUnsized` target type and the expected type.
@@ -1582,7 +1583,7 @@ fn coerce<'db>(
         .map(|adjustment| Adjustment {
             kind: adjustment.kind,
             target: infcx
-                .resolve_vars_if_possible(adjustment.target.as_ref())
+                .resolve_vars_if_possible(adjustment.target.as_ref(interner))
                 .fold_with(&mut resolver)
                 .store(),
         })

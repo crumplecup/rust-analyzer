@@ -118,7 +118,7 @@ fn assert_round_trips(types: &[Ty<'_>]) {
     for &it in types {
         let bytes = rmp_serde::to_vec(&it.store()).expect("a type can be saved");
         let back: StoredTy = rmp_serde::from_slice(&bytes).expect("a type can be restored");
-        assert_eq!(back.as_ref(), it, "{it:?} was not restored as it was saved");
+        assert_eq!(back.borrow(), it, "{it:?} was not restored as it was saved");
     }
 }
 
@@ -213,7 +213,7 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
             .expect("the packed struct");
         let bytes = rmp_serde::to_vec(&ty(TyKind::Adt(packed, args(&[]))).store()).unwrap();
         let back: StoredTy = rmp_serde::from_slice(&bytes).unwrap();
-        let TyKind::Adt(restored, _) = back.as_ref().kind() else { panic!("an ADT") };
+        let TyKind::Adt(restored, _) = back.borrow().kind() else { panic!("an ADT") };
         assert!(restored.is_packed());
     });
 }

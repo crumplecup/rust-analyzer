@@ -81,7 +81,7 @@ impl<'db> InferenceContext<'db> {
             }
             ValueNs::LocalBinding(pat) => {
                 return match self.result.type_of_binding.get(pat) {
-                    Some(ty) => Some(ValuePathResolution::NonGeneric(ty.as_ref())),
+                    Some(ty) => Some(ValuePathResolution::NonGeneric(ty.as_ref(self.interner()))),
                     None => {
                         never!("uninferred pattern?");
                         None

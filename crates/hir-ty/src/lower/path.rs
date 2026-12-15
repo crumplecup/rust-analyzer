@@ -505,7 +505,7 @@ impl<'a, 'b, 'db> PathLoweringContext<'a, 'b, 'db> {
                     return self.ctx.types.types.error;
                 };
                 assoc_type
-                    .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref()))
+                    .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref(interner)))
                     .skip_binder()
             }
             Some(TypeNs::SelfType(impl_)) => {
@@ -528,7 +528,7 @@ impl<'a, 'b, 'db> PathLoweringContext<'a, 'b, 'db> {
                     return self.ctx.types.types.error;
                 };
                 let (assoc_type, trait_args) = assoc_type
-                    .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref()))
+                    .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref(interner)))
                     .skip_binder();
                 (
                     assoc_type,

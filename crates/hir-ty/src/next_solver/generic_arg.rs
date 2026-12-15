@@ -183,15 +183,35 @@ impl StoredGenericArg {
         result
     }
 
+    /// What is stored, as a value of the borrow of a database: an interned value is freed only by the
+    /// collection that runs when a database is changed, which needs it exclusively, so what is borrowed
+    /// from one lives as long as it is borrowed. `interner` is that borrow.
     #[inline]
-    pub fn as_ref<'db>(&self) -> GenericArg<'db> {
+    pub fn as_ref<'db>(&self, interner: super::DbInterner<'db>) -> GenericArg<'db> {
+        _ = interner;
+        GenericArg { ptr: self.ptr }
+    }
+
+    /// What is stored, for as long as `self` is borrowed.
+    #[inline]
+    pub fn borrow(&self) -> GenericArg<'_> {
+        GenericArg { ptr: self.ptr }
+    }
+}
+
+impl super::interner::AsRefIn for StoredGenericArg {
+    type Of<'db> = GenericArg<'db>;
+
+    /// What an inference result stored, as a value of the borrow of the database that the result is of.
+    #[inline]
+    fn as_ref_in<'db>(&self, _of: &crate::infer::InferenceResult<'db>) -> GenericArg<'db> {
         GenericArg { ptr: self.ptr }
     }
 }
 
 impl std::fmt::Debug for StoredGenericArg {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.as_ref().fmt(f)
+        self.borrow().fmt(f)
     }
 }
 
@@ -317,15 +337,35 @@ impl StoredTerm {
         result
     }
 
+    /// What is stored, as a value of the borrow of a database: an interned value is freed only by the
+    /// collection that runs when a database is changed, which needs it exclusively, so what is borrowed
+    /// from one lives as long as it is borrowed. `interner` is that borrow.
     #[inline]
-    pub fn as_ref<'db>(&self) -> Term<'db> {
+    pub fn as_ref<'db>(&self, interner: super::DbInterner<'db>) -> Term<'db> {
+        _ = interner;
+        Term { ptr: self.ptr }
+    }
+
+    /// What is stored, for as long as `self` is borrowed.
+    #[inline]
+    pub fn borrow(&self) -> Term<'_> {
+        Term { ptr: self.ptr }
+    }
+}
+
+impl super::interner::AsRefIn for StoredTerm {
+    type Of<'db> = Term<'db>;
+
+    /// What an inference result stored, as a value of the borrow of the database that the result is of.
+    #[inline]
+    fn as_ref_in<'db>(&self, _of: &crate::infer::InferenceResult<'db>) -> Term<'db> {
         Term { ptr: self.ptr }
     }
 }
 
 impl std::fmt::Debug for StoredTerm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.as_ref().fmt(f)
+        self.borrow().fmt(f)
     }
 }
 

@@ -41,7 +41,16 @@ pub fn layout_of_adt_query(
         var.fields()
             .iter()
             .map(|(fd, _)| {
-                db.layout_of_ty(field_ty(db, def, fd, args.as_ref()).store(), trait_env.clone())
+                db.layout_of_ty(
+                    field_ty(
+                        db,
+                        def,
+                        fd,
+                        args.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(db)),
+                    )
+                    .store(),
+                    trait_env.clone(),
+                )
             })
             .collect::<Result<Vec<_>, _>>()
     };

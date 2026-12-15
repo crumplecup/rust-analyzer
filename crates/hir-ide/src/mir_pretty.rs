@@ -224,7 +224,7 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
                 self,
                 "let {}: {};",
                 self.local_name(id).display_test(self.db, self.display_target),
-                self.hir_display(&local.ty.as_ref())
+                self.hir_display(&local.ty.borrow())
             );
         }
     }
@@ -357,8 +357,9 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
                         .infer_ctxt()
                         .build(rustc_type_ir::TypingMode::PostAnalysis);
                     let env = this.db.trait_environment(this.body.owner.generic_def(this.db));
-                    let place_ty = PlaceTy::from_ty(this.body.locals[local].ty.as_ref())
-                        .multi_projection_ty(&infcx, env, head);
+                    let place_ty =
+                        PlaceTy::from_ty(this.body.locals[local].ty.as_ref(infcx.interner))
+                            .multi_projection_ty(&infcx, env, head);
                     if let Some(variant_id) = place_ty.variant_id {
                         let variant_fields = variant_id.fields(this.db);
                         w!(
@@ -414,11 +415,11 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
                 self.place(p);
             }
             OperandKind::Constant { konst, .. } => {
-                w!(self, "Const({})", self.hir_display(&konst.as_ref()))
+                w!(self, "Const({})", self.hir_display(&konst.borrow()))
             }
             OperandKind::Static(s) => w!(self, "Static({:?})", s),
             OperandKind::Allocation { allocation } => {
-                w!(self, "Allocation({})", self.hir_display(&allocation.as_ref()))
+                w!(self, "Allocation({})", self.hir_display(&allocation.borrow()))
             }
         }
     }
@@ -450,7 +451,7 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
             Rvalue::Repeat(op, len) => {
                 w!(self, "[");
                 self.operand(op);
-                w!(self, "; {}]", len.as_ref().display_test(self.db, self.display_target));
+                w!(self, "; {}]", len.borrow().display_test(self.db, self.display_target));
             }
             Rvalue::Aggregate(AggregateKind::Adt(_, _), it) => {
                 w!(self, "Adt(");
@@ -475,7 +476,7 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
             Rvalue::Cast(ck, op, ty) => {
                 w!(self, "Cast({ck:?}, ");
                 self.operand(op);
-                w!(self, ", {})", self.hir_display(&ty.as_ref()));
+                w!(self, ", {})", self.hir_display(&ty.borrow()));
             }
             Rvalue::CheckedBinaryOp(b, o1, o2) => {
                 self.operand(o1);
