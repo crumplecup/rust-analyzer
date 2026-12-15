@@ -323,8 +323,8 @@ macro_rules! impl_foldable_for_stored_type {
                 &self,
                 visitor: &mut V,
             ) -> V::Result {
-                // FIXME: a visitor has no interner to give, so this is the attached database, as `conjure` is.
-                self.as_ref(DbInterner::conjure()).visit_with(visitor)
+                // A visitor has no interner to give: see `DbInterner::for_visit`.
+                self.as_ref(DbInterner::for_visit()).visit_with(visitor)
             }
         }
 
@@ -445,10 +445,15 @@ pub struct DbInterner<'db> {
 }
 
 impl<'db> DbInterner<'db> {
-    // FIXME(next-solver): remove this method
-    #[doc(hidden)]
-    pub fn conjure() -> DbInterner<'db> {
-        // Here we can not reinit the cache since we do that when we attach the db.
+    /// An interner of the database that is attached to the thread, of the lifetime that a visitor is
+    /// of: the one use is the visit of a stored value, where `TypeVisitable::visit_with` gives no
+    /// interner and the visitor's `'db` is all that there is.
+    ///
+    /// What makes that sound is that interned values are freed only by `collect_ty_garbage`, which needs
+    /// `salsa::Exclusive`, so no value is freed while any borrow of the database is alive; a visitor that
+    /// keeps what it is given (as `Type::walk` does) is made with such a borrow, which is its `'db`.
+    /// Visiting a stored value with no database attached panics.
+    pub(in crate::next_solver) fn for_visit() -> DbInterner<'db> {
         crate::with_attached_db(|db| DbInterner {
             db: unsafe { std::mem::transmute::<&dyn HirDatabase, &'db dyn HirDatabase>(db) },
             krate: None,
