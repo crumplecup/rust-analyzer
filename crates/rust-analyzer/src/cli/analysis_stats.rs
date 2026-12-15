@@ -1740,6 +1740,17 @@ fn report_fetches_by_query() {
         cold += counts.cold;
         executed += counts.executed;
     }
+    // Who read: a result read thousands of times per run points at the query whose loop reads it.
+    for (reader, read, hits) in ide_db::base_db::salsa::hits_by_reader().into_iter().take(200) {
+        let reader = reader.unwrap_or("(no query)").replace(':', ".");
+        report_metric(&format!("hits {reader} reading {}", read.replace(':', ".")), hits, "#");
+    }
+    // Of the reads a running query made, those that gave it a dependency and those that repeated one it had.
+    for (name, (new, repeat)) in ide_db::base_db::salsa::reads_by_ingredient() {
+        let name = name.replace(':', ".");
+        report_metric(&format!("reads new {name}"), new, "#");
+        report_metric(&format!("reads repeated {name}"), repeat, "#");
+    }
     report_metric("fetch hits", hits, "#");
     report_metric("fetch cold", cold, "#");
     report_metric("executed", executed, "#");
