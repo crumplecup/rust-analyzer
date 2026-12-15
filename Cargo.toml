@@ -36,7 +36,7 @@ debug = 2
 
 [patch.'crates-io']
 # The persistence work needs the fork of salsa that can save and restore memos.
-salsa = { git = "https://github.com/crumplecup/salsa", branch = "persistence" }
+salsa = { git = "https://github.com/crumplecup/salsa", branch = "detached-handle" }
 # rowan = { path = "../rowan" }
 
 # line-index = { path = "lib/line-index" }

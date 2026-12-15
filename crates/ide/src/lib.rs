@@ -976,7 +976,11 @@ impl Analysis {
         F: FnOnce(&RootDatabase) -> T + std::panic::UnwindSafe,
     {
         // We use `attach_db_allow_change()` and not `attach_db()` because fixture injection can change the database.
-        hir::attach_db_allow_change(&self.db, || Cancelled::catch(|| f(&self.db)))
+        // The session says `Ok` only if no cancellation was raised while `f` ran, even if something in
+        // `f` caught the unwind and went on, which `Cancelled::catch` alone cannot say.
+        hir::attach_db_allow_change(&self.db, || {
+            ide_db::base_db::salsa::with_session(&self.db, |_session| f(&self.db))
+        })
     }
 }
 
