@@ -242,8 +242,7 @@ pub fn monomorphized_mir_body_query<'db>(
     subst: StoredGenericArgs,
     trait_env: StoredParamEnvAndCrate,
 ) -> Result<MirBody<'db>, MirLowerError<'db>> {
-    let mut filler =
-        Filler::new(db, trait_env.as_ref(db), subst.as_ref(DbInterner::new_no_crate(db)));
+    let mut filler = Filler::new(db, trait_env.as_ref(db), subst.as_ref(db));
     let body = db.mir_body(owner)?;
     let mut body = (*body).clone();
     filler.fill_body(&mut body)?;
@@ -267,8 +266,7 @@ pub fn monomorphized_mir_body_for_closure_query<'db>(
     subst: StoredGenericArgs,
     trait_env: StoredParamEnvAndCrate,
 ) -> Result<MirBody<'db>, MirLowerError<'db>> {
-    let mut filler =
-        Filler::new(db, trait_env.as_ref(db), subst.as_ref(DbInterner::new_no_crate(db)));
+    let mut filler = Filler::new(db, trait_env.as_ref(db), subst.as_ref(db));
     let body = db.mir_body_for_closure(closure)?;
     let mut body = (*body).clone();
     filler.fill_body(&mut body)?;

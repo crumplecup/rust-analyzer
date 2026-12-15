@@ -62,7 +62,7 @@ pub struct StoredParamEnvAndCrate {
 impl StoredParamEnvAndCrate {
     #[inline]
     pub fn param_env<'db>(&self, db: &'db dyn HirDatabase) -> ParamEnv<'db> {
-        ParamEnv { clauses: self.param_env.as_ref(DbInterner::new_no_crate(db)) }
+        ParamEnv { clauses: self.param_env.as_ref(db) }
     }
 
     #[inline]

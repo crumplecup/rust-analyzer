@@ -31,7 +31,7 @@ use crate::{
 };
 
 pub(crate) fn variances_of(db: &dyn HirDatabase, def: GenericDefId) -> VariancesOf<'_> {
-    variances_of_query(db, def).as_ref(crate::next_solver::DbInterner::new_no_crate(db))
+    variances_of_query(db, def).as_ref(db)
 }
 
 #[salsa::tracked(

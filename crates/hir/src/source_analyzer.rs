@@ -550,9 +550,7 @@ impl<'db> SourceAnalyzer<'db> {
         let coerced = expr_id
             .as_expr()
             .and_then(|expr_id| infer.expr_adjustment(expr_id))
-            .and_then(|adjusts| {
-                adjusts.last().map(|adjust| adjust.target.as_ref(DbInterner::new_no_crate(db)))
-            });
+            .and_then(|adjusts| adjusts.last().map(|adjust| adjust.target.as_ref(db)));
         let ty = infer.expr_or_pat_ty(expr_id);
         let mk_ty = |ty: Ty<'db>| self.ty(ty);
         Some((mk_ty(ty), coerced.map(mk_ty)))
@@ -569,11 +567,11 @@ impl<'db> SourceAnalyzer<'db> {
             ExprOrPatId::ExprId(idx) => infer
                 .expr_adjustment(idx)
                 .and_then(|adjusts| adjusts.last())
-                .map(|adjust| adjust.target.as_ref(DbInterner::new_no_crate(db))),
+                .map(|adjust| adjust.target.as_ref(db)),
             ExprOrPatId::PatId(idx) => infer
                 .pat_adjustment(idx)
                 .and_then(|adjusts| adjusts.last())
-                .map(|adjust| adjust.source.as_ref(DbInterner::new_no_crate(db))),
+                .map(|adjust| adjust.source.as_ref(db)),
         };
 
         let ty = infer.expr_or_pat_ty(expr_or_pat_id);
@@ -634,7 +632,7 @@ impl<'db> SourceAnalyzer<'db> {
             infer
                 .pat_adjustment(pat_id.as_pat()?)?
                 .iter()
-                .map(|adjust| self.ty(adjust.source.as_ref(DbInterner::new_no_crate(db))))
+                .map(|adjust| self.ty(adjust.source.as_ref(db)))
                 .collect(),
         )
     }

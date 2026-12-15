@@ -226,11 +226,8 @@ macro_rules! impl_stored_interned_slice {
             /// which needs it exclusively, so what is borrowed from one lives as long as it is borrowed,
             /// whatever becomes of what stored it. `interner` is that borrow.
             #[inline]
-            pub fn as_ref<'db>(
-                &self,
-                interner: $crate::next_solver::DbInterner<'db>,
-            ) -> $name<'db> {
-                $name { interned: self.interned.as_ref_alive(&interner) }
+            pub fn as_ref<'db>(&self, evidence: impl ::intern::Alive<'db>) -> $name<'db> {
+                $name { interned: self.interned.as_ref_alive(&evidence) }
             }
             /// What is stored, for as long as `self` is borrowed: it is kept alive by `self`, so it is not
             /// given for longer, and no other evidence is needed.
@@ -365,11 +362,8 @@ macro_rules! impl_stored_interned {
             /// which needs it exclusively, so what is borrowed from one lives as long as it is borrowed,
             /// whatever becomes of what stored it. `interner` is that borrow.
             #[inline]
-            pub fn as_ref<'db>(
-                &self,
-                interner: $crate::next_solver::DbInterner<'db>,
-            ) -> $name<'db> {
-                $name { interned: self.interned.as_ref_alive(&interner) }
+            pub fn as_ref<'db>(&self, evidence: impl ::intern::Alive<'db>) -> $name<'db> {
+                $name { interned: self.interned.as_ref_alive(&evidence) }
             }
             /// What is stored, for as long as `self` is borrowed: it is kept alive by `self`, so it is not
             /// given for longer, and no other evidence is needed.
@@ -426,6 +420,11 @@ pub trait WorldExposer {
         interned: InternedSliceRef<'_, T>,
     ) -> ControlFlow<()>;
 }
+
+// SAFETY: A shared borrow of the database for `'db` is what a collection of the interned values cannot be
+// made with: it needs `salsa::Exclusive`, which is a mutable borrow. What a query returns is borrowed from the
+// database for as long, so it is read with this.
+unsafe impl<'db> intern::Alive<'db> for &'db dyn HirDatabase {}
 
 // SAFETY: An interner holds a shared borrow of the database for `'db`, and a collection of the interned
 // values needs `salsa::Exclusive`, which is a mutable borrow of it.

@@ -2805,9 +2805,7 @@ pub(crate) fn param_env_from_predicates<'db>(
 }
 
 pub(crate) fn trait_environment<'db>(db: &'db dyn HirDatabase, def: GenericDefId) -> ParamEnv<'db> {
-    return ParamEnv {
-        clauses: trait_environment_query(db, def).as_ref(DbInterner::new_no_crate(db)),
-    };
+    return ParamEnv { clauses: trait_environment_query(db, def).as_ref(db) };
 
     #[salsa::tracked(returns(ref))]
     pub(crate) fn trait_environment_query(
@@ -3209,9 +3207,7 @@ pub(crate) fn associated_type_by_name_including_super_traits_allow_ambiguity<'db
         return None;
     };
     let (assoc_type, trait_args) = assoc_type
-        .get_with(|(assoc_type, trait_args)| {
-            (*assoc_type, trait_args.as_ref(DbInterner::new_no_crate(db)))
-        })
+        .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref(db)))
         .skip_binder();
     let interner = DbInterner::new_no_crate(db);
     Some((
