@@ -441,11 +441,9 @@ pub struct DbInterner<'db> {
     pub db: &'db dyn HirDatabase,
     krate: Option<Crate>,
     lang_items: Option<&'db LangItems>,
+    /// The solver cache is the thread's own, and was made ready on the thread that made the interner.
+    thread: std::marker::PhantomData<*const ()>,
 }
-
-// FIXME: very wrong, see https://github.com/rust-lang/rust/pull/144808
-unsafe impl Send for DbInterner<'_> {}
-unsafe impl Sync for DbInterner<'_> {}
 
 impl<'db> DbInterner<'db> {
     // FIXME(next-solver): remove this method
@@ -456,6 +454,7 @@ impl<'db> DbInterner<'db> {
             db: unsafe { std::mem::transmute::<&dyn HirDatabase, &'db dyn HirDatabase>(db) },
             krate: None,
             lang_items: None,
+            thread: std::marker::PhantomData,
         })
     }
 
@@ -466,7 +465,7 @@ impl<'db> DbInterner<'db> {
     pub fn new_no_crate(db: &'db dyn HirDatabase) -> Self {
         // We do not reinit the cache here, since anything accessing the cache needs an InferCtxt,
         // and we panic when trying to construct an InferCtxt for an Interner without a crate.
-        DbInterner { db, krate: None, lang_items: None }
+        DbInterner { db, krate: None, lang_items: None, thread: std::marker::PhantomData }
     }
 
     pub fn new_with(db: &'db dyn HirDatabase, krate: Crate) -> DbInterner<'db> {
@@ -477,6 +476,7 @@ impl<'db> DbInterner<'db> {
             // As an approximation, when we call `new_with` we're trait solving, therefore we need the lang items.
             // This is also convenient since here we have a starting crate but not in `new_no_crate`.
             lang_items: Some(hir_def::lang_item::lang_items(db, krate)),
+            thread: std::marker::PhantomData,
         }
     }
 
@@ -2526,7 +2526,12 @@ mod tls_cache {
         }
 
         GLOBAL_CACHE.with_borrow_mut(|handle| {
-            // SAFETY: No idea
+            // SAFETY: The values in the cache are interned, which are freed only by the collection that
+            // needs `salsa::Exclusive`, so they are valid for as long as the database is borrowed (`'db`),
+            // and the cache is cleared when the database or its revision is not the one it was made for.
+            // The interner that asks is made by `new_with`, which makes the cache ready, and is not `Send`
+            // (see its `thread` field), so it asks on the thread whose cache that was. What stays to the
+            // debug assertion above: a second database used on this thread between the two.
             f(unsafe {
                 std::mem::transmute::<
                     &mut GlobalCache<DbInterner<'static>>,
