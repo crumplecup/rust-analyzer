@@ -1,7 +1,7 @@
 //! The ids of modules and blocks that have their lifetime taken off and put back
 //! (`to_static`, `to_db`).
 //!
-//! These are `unsafe` and mean to be a change of a lifetime and nothing else. What is tested here
+//! These mean to be a change of a lifetime and nothing else. What is tested here
 //! makes the ids in a query of its own, with no syntax read, and so can be run under Miri, which
 //! cannot run what parses a file (rowan, which does that, is not clean under it): they are made,
 //! stripped, put back, used as the keys of a map, hashed and printed.
@@ -58,9 +58,8 @@ fn an_id_that_has_its_lifetime_taken_off_is_the_same_id_when_it_is_put_back() {
     let made = made(&db, db.fetch_test_crate());
 
     for module in [made.root, made.in_block, made.child] {
-        // SAFETY: from `db`, and used here and not kept past it.
-        let stripped = unsafe { module.to_static() };
-        let back = unsafe { stripped.to_db(&db) };
+        let stripped = module.to_static();
+        let back = stripped.to_db(&db);
         assert_eq!(back, module);
         assert_eq!(back.krate(&db), module.krate(&db));
         assert_eq!(back.block(&db), module.block(&db));
@@ -69,9 +68,9 @@ fn an_id_that_has_its_lifetime_taken_off_is_the_same_id_when_it_is_put_back() {
             module.name(&db).map(|it| it.as_str().to_owned())
         );
     }
-    let stripped_block = unsafe { made.block.to_static() };
-    assert_eq!(unsafe { stripped_block.to_db(&db) }, made.block);
-    assert_eq!(unsafe { stripped_block.to_db(&db) }.module(&db), made.root);
+    let stripped_block = made.block.to_static();
+    assert_eq!(stripped_block.to_db(&db), made.block);
+    assert_eq!(stripped_block.to_db(&db).module(&db), made.root);
 }
 
 /// How `DefMap` holds its modules: by the id with the lifetime off, found by one that is made again
@@ -82,16 +81,14 @@ fn ids_with_the_lifetime_off_are_found_by_those_that_are_made_again() {
     let made = made(&db, db.fetch_test_crate());
 
     let mut by_id: FxHashMap<ModuleId, &str> = FxHashMap::default();
-    unsafe {
-        by_id.insert(made.root.to_static(), "root");
-        by_id.insert(made.in_block.to_static(), "in_block");
-        by_id.insert(made.child.to_static(), "child");
-    }
+    by_id.insert(made.root.to_static(), "root");
+    by_id.insert(made.in_block.to_static(), "in_block");
+    by_id.insert(made.child.to_static(), "child");
     // The query is not run again: what it made is what is given back.
     let again = self::made(&db, db.fetch_test_crate());
-    assert_eq!(unsafe { by_id[&again.root.to_static()] }, "root");
-    assert_eq!(unsafe { by_id[&again.in_block.to_static()] }, "in_block");
-    assert_eq!(unsafe { by_id[&again.child.to_static()] }, "child");
+    assert_eq!(by_id[&again.root.to_static()], "root");
+    assert_eq!(by_id[&again.in_block.to_static()], "in_block");
+    assert_eq!(by_id[&again.child.to_static()], "child");
     assert_eq!(by_id.len(), 3);
 }
 

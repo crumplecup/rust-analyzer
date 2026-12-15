@@ -234,7 +234,7 @@ fn find_path_for_module<'db>(
             ctx.db,
             ctx.from_def_map,
             ctx.from,
-            ItemInNs::Types(unsafe { module_id.to_static() }.into()),
+            ItemInNs::Types(module_id.to_static().into()),
             ctx.ignore_local_imports,
         );
         if let Some(scope_name) = scope_name {
@@ -256,7 +256,7 @@ fn find_path_for_module<'db>(
     }
 
     // - if the module is in the prelude, return it by that path
-    let item = ItemInNs::Types(unsafe { module_id.to_static() }.into());
+    let item = ItemInNs::Types(module_id.to_static().into());
     if let Some(choice) = find_in_prelude(ctx.db, ctx.from_def_map, item, ctx.from) {
         return Some(choice);
     }

@@ -2432,16 +2432,14 @@ impl ModCollector<'_, '_> {
             },
         };
 
-        let module = unsafe {
-            crate::ModuleIdLt::new(
-                self.def_collector.db,
-                self.def_collector.def_map.krate,
-                self.def_collector.def_map.block_id(),
-                Some(self.module_id),
-                name.clone(),
-            )
-            .to_static()
-        };
+        let module = crate::ModuleIdLt::new(
+            self.def_collector.db,
+            self.def_collector.def_map.krate,
+            self.def_collector.def_map.block_id(),
+            Some(self.module_id),
+            name.clone(),
+        )
+        .to_static();
         let def_map = &mut self.def_collector.def_map;
         let modules = &mut def_map.modules;
         let mut data = ModuleData::new(origin, vis, Some(self.module_id));

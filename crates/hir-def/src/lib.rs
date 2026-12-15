@@ -589,19 +589,18 @@ impl<'db> BlockIdLt<'db> {
         BlockIdLt::new_(db, ast_id, module)
     }
 
-    /// # Safety
+    /// The block with no database lifetime, which is its id and nothing else.
     ///
-    /// The caller must ensure that the `ModuleId` is not leaked outside of query computations.
-    pub unsafe fn to_static(self) -> BlockId {
-        unsafe { std::mem::transmute(self) }
+    /// What is read of it is looked up by that id, and a slot that is no longer there is not found
+    /// and panics, as for any read of a salsa struct: a stale id is a panic and not a stale read.
+    pub fn to_static(self) -> BlockId {
+        salsa::plumbing::FromId::from_id(salsa::plumbing::AsId::as_id(&self))
     }
 }
 impl BlockId {
-    /// # Safety
-    ///
-    /// The caller must ensure that the `BlockId` comes from the given database.
-    pub unsafe fn to_db<'db>(self, _db: &'db dyn SourceDatabase) -> BlockIdLt<'db> {
-        unsafe { std::mem::transmute(self) }
+    /// The block for the borrow of `db`, which it is looked up in by its id.
+    pub fn to_db<'db>(self, _db: &'db dyn SourceDatabase) -> BlockIdLt<'db> {
+        salsa::plumbing::FromId::from_id(salsa::plumbing::AsId::as_id(&self))
     }
 }
 
@@ -626,11 +625,12 @@ pub struct ModuleIdLt<'db> {
 pub type ModuleId = ModuleIdLt<'static>;
 
 impl<'db> ModuleIdLt<'db> {
-    /// # Safety
+    /// The module with no database lifetime, which is its id and nothing else.
     ///
-    /// The caller must ensure that the `ModuleId` is not leaked outside of query computations.
-    pub unsafe fn to_static(self) -> ModuleId {
-        unsafe { std::mem::transmute(self) }
+    /// What is read of it is looked up by that id, and a slot that is no longer there is not found
+    /// and panics, as for any read of a salsa struct: a stale id is a panic and not a stale read.
+    pub fn to_static(self) -> ModuleId {
+        salsa::plumbing::FromId::from_id(salsa::plumbing::AsId::as_id(&self))
     }
 
     pub fn def_map(self, db: &'db dyn SourceDatabase) -> &'db DefMap {
@@ -679,11 +679,9 @@ impl<'db> ModuleIdLt<'db> {
 }
 
 impl ModuleId {
-    /// # Safety
-    ///
-    /// The caller must ensure that the `ModuleId` comes from the given database.
-    pub unsafe fn to_db<'db>(self, _db: &'db dyn SourceDatabase) -> ModuleIdLt<'db> {
-        unsafe { std::mem::transmute(self) }
+    /// The module for the borrow of `db`, which it is looked up in by its id.
+    pub fn to_db<'db>(self, _db: &'db dyn SourceDatabase) -> ModuleIdLt<'db> {
+        salsa::plumbing::FromId::from_id(salsa::plumbing::AsId::as_id(&self))
     }
 }
 

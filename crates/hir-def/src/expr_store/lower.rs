@@ -2815,7 +2815,7 @@ impl<'db> ExprCollector<'db> {
             let token = self.lowering_mode.allow_tracked_structs()?;
             let file_local_id = self.expander.ast_id_map().ast_id_for_block(&block)?;
             let ast_id = self.expander.in_file(file_local_id);
-            Some(unsafe { BlockIdLt::new(self.db, ast_id, self.module, token).to_static() })
+            Some(BlockIdLt::new(self.db, ast_id, self.module, token).to_static())
         })();
 
         let (module, def_map) =

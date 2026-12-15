@@ -628,7 +628,7 @@ impl Module {
         while id.is_block_module(db) {
             id = id.containing_module(db).expect("block without parent module");
         }
-        Module { id: unsafe { id.to_static() } }
+        Module { id: id.to_static() }
     }
 
     pub fn path_to_root(self, db: &dyn HirDatabase) -> Vec<Module> {

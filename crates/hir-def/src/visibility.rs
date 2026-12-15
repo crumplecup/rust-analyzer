@@ -47,7 +47,7 @@ impl Visibility {
         from_module: ModuleIdLt<'db>,
     ) -> bool {
         let to_module = match self {
-            Visibility::Module(m, _) => unsafe { m.to_db(db) },
+            Visibility::Module(m, _) => m.to_db(db),
             Visibility::PubCrate(krate) => return from_module.krate(db) == krate,
             Visibility::Public => return true,
         };

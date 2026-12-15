@@ -430,9 +430,9 @@ pub(crate) fn crate_local_def_map(db: &dyn SourceDatabase, crate_id: Crate) -> D
 
 #[salsa::tracked(returns(ref), persist)]
 pub fn block_def_map<'db>(db: &'db dyn SourceDatabase, block_id: BlockIdLt<'db>) -> DefMap {
-    let block_id = unsafe { block_id.to_static() };
+    let block_id = block_id.to_static();
     let ast_id = block_id.ast_id(db);
-    let module = unsafe { block_id.module(db).to_static() };
+    let module = block_id.module(db).to_static();
 
     let visibility = Visibility::Module(module, VisibilityExplicitness::Implicit);
     let module_data =
@@ -476,16 +476,14 @@ impl DefMap {
         block: Option<BlockInfo>,
     ) -> DefMap {
         let mut modules = ModulesMap::new();
-        let root = unsafe {
-            ModuleIdLt::new(
-                db,
-                krate,
-                block.map(|it| it.block),
-                None,
-                Name::new_symbol_root(sym::__empty),
-            )
-            .to_static()
-        };
+        let root = ModuleIdLt::new(
+            db,
+            krate,
+            block.map(|it| it.block),
+            None,
+            Name::new_symbol_root(sym::__empty),
+        )
+        .to_static();
         modules.insert(root, module_data);
 
         DefMap {
@@ -935,7 +933,7 @@ impl Index<ModuleIdLt<'_>> for ModulesMap {
 
     fn index(&self, id: ModuleIdLt<'_>) -> &ModuleData {
         self.inner
-            .get(&unsafe { id.to_static() })
+            .get(&id.to_static())
             .unwrap_or_else(|| panic!("ModuleId not found in ModulesMap: {id:#?}"))
     }
 }
