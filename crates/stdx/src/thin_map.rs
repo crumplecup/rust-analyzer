@@ -911,6 +911,21 @@ mod unsafe_encapsulation {
 
     unsafe impl<K, V, M> Sync for ThinMap<K, V, M> where Repr<K, V, M>: Sync {}
 
+    // A `ThinMap` is kept across revisions only when what it holds is a `SalsaValue`, which holds no handle,
+    // so it has none to say.
+    #[cfg(feature = "salsa")]
+    impl<K, V, M> salsa::Trace for ThinMap<K, V, M>
+    where
+        Repr<K, V, M>: salsa::SalsaValue,
+    {
+        fn trace(&self, _tracer: &mut dyn salsa::Tracer) {}
+    }
+
+    // SAFETY: As for `SalsaValue` below, which is the only way a `ThinMap` is `Retained`: it holds nothing that
+    // can go stale, and says nothing to a tracer.
+    #[cfg(feature = "salsa")]
+    unsafe impl<K, V, M> salsa::Retained for ThinMap<K, V, M> where Repr<K, V, M>: salsa::SalsaValue {}
+
     #[cfg(feature = "salsa")]
     unsafe impl<K, V, M> salsa::SalsaValue for ThinMap<K, V, M> where Repr<K, V, M>: salsa::SalsaValue {}
 

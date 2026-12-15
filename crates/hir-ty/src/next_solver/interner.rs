@@ -244,6 +244,16 @@ macro_rules! impl_stored_interned_slice {
             }
         }
 
+        // A stored type is counted: what it holds is kept by the count, not by being found, so it says nothing
+        // to a tracer.
+        impl salsa::Trace for $stored_name {
+            #[inline(always)]
+            fn trace(&self, _tracer: &mut dyn salsa::Tracer) {}
+        }
+
+        // SAFETY: As `SalsaValue` below: a stored type holds a count of what it names, nothing that goes stale.
+        unsafe impl salsa::Retained for $stored_name {}
+
         // SAFETY: It is safe to store this type in queries (but not `$name`).
         unsafe impl salsa::SalsaValue for $stored_name {}
 
