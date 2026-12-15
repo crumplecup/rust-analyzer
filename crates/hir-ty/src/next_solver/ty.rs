@@ -41,6 +41,7 @@ use crate::{
     },
 };
 
+use super::relife::Handle;
 use super::{
     DbInterner, GenericArgs, SolverDefId,
     util::{FloatExt, IntegerExt},
@@ -71,19 +72,28 @@ const _: () = {
     is_copy::<Ty<'static>>();
 };
 
+// SAFETY: The payload is the interned `TyKind` and its flags, which hold only other interned values.
+unsafe impl<'db> Handle<'db> for Ty<'db> {
+    type Payload<'a> = WithCachedTypeInfo<TyKind<'a>>;
+
+    #[inline]
+    fn stored(&self) -> &WithCachedTypeInfo<TyKind<'static>> {
+        &self.interned.0
+    }
+}
+
 impl<'db> Ty<'db> {
     /// You should avoid using this if you can, since we want `Const` to be defined in `rustc_type_ir` and then this method
     /// will become more difficult to use.
     #[inline]
     pub fn new_without_interner(kind: TyKind<'db>) -> Self {
-        let kind = unsafe { std::mem::transmute::<TyKind<'db>, TyKind<'static>>(kind) };
         let flags = FlagComputation::for_kind(&kind);
         let cached = WithCachedTypeInfo {
             internee: kind,
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         };
-        Self { interned: Interned::new_gc(TyInterned(cached)) }
+        Self { interned: Interned::new_gc(TyInterned(<Self as Handle<'db>>::erase(cached))) }
     }
 
     #[inline]
@@ -93,13 +103,7 @@ impl<'db> Ty<'db> {
 
     #[inline]
     pub fn inner(&self) -> &WithCachedTypeInfo<TyKind<'db>> {
-        let inner = &self.interned.0;
-        unsafe {
-            std::mem::transmute::<
-                &WithCachedTypeInfo<TyKind<'static>>,
-                &WithCachedTypeInfo<TyKind<'db>>,
-            >(inner)
-        }
+        Handle::payload(self)
     }
 
     pub fn new_adt(interner: DbInterner<'db>, adt_id: AdtId, args: GenericArgs<'db>) -> Self {

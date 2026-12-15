@@ -54,6 +54,7 @@ use crate::{
     },
 };
 
+use super::relife::Handle;
 use super::{
     Binder, BoundExistentialPredicates, BoundTy, BoundTyKind, Clause, ClauseKind, Clauses, Const,
     ErrorGuaranteed, ExprConst, ExternalConstraints, GenericArg, GenericArgs, ParamConst, ParamEnv,
@@ -85,6 +86,14 @@ macro_rules! interned_slice {
             }
         }
 
+        // SAFETY: The elements hold only other interned values and data that they own.
+        unsafe impl<'db> $crate::next_solver::relife::SliceHandle<'db, $ty_db, $ty_static> for $name<'db> {
+            #[inline]
+            fn stored(self) -> &'db [$ty_static] {
+                &self.interned.get().slice
+            }
+        }
+
         impl<'db> $name<'db> {
             #[inline]
             pub fn empty() -> Self {
@@ -105,7 +114,7 @@ macro_rules! interned_slice {
             /// needs to intern the global slice as well.
             #[inline]
             pub(crate) fn new_from_slice_no_empty_check(slice: &[$ty_db]) -> Self {
-                let slice = unsafe { ::std::mem::transmute::<&[$ty_db], &[$ty_static]>(slice) };
+                let slice = <Self as $crate::next_solver::relife::SliceHandle<'db, $ty_db, $ty_static>>::erase(slice);
                 Self { interned: ::intern::InternedSlice::from_header_and_slice((), slice) }
             }
 
@@ -122,8 +131,7 @@ macro_rules! interned_slice {
 
             #[inline]
             pub fn as_slice(self) -> &'db [$ty_db] {
-                let slice = &self.interned.get().slice;
-                unsafe { ::std::mem::transmute::<&[$ty_static], &[$ty_db]>(slice) }
+                $crate::next_solver::relife::SliceHandle::<'db, $ty_db, $ty_static>::elements(self)
             }
 
             #[inline]
@@ -871,15 +879,23 @@ const _: () = {
     is_copy::<Pattern<'static>>();
 };
 
+// SAFETY: The payload holds only other interned values and data that it owns.
+unsafe impl<'db> Handle<'db> for Pattern<'db> {
+    type Payload<'a> = PatternKind<'a>;
+
+    #[inline]
+    fn stored(&self) -> &PatternKind<'static> {
+        &self.interned.0
+    }
+}
+
 impl<'db> Pattern<'db> {
     pub fn new(_interner: DbInterner<'db>, kind: PatternKind<'db>) -> Self {
-        let kind = unsafe { std::mem::transmute::<PatternKind<'db>, PatternKind<'static>>(kind) };
-        Self { interned: Interned::new_gc(PatternInterned(kind)) }
+        Self { interned: Interned::new_gc(PatternInterned(<Self as Handle<'db>>::erase(kind))) }
     }
 
     pub fn inner(&self) -> &PatternKind<'db> {
-        let inner = &self.interned.0;
-        unsafe { std::mem::transmute::<&PatternKind<'static>, &PatternKind<'db>>(inner) }
+        Handle::payload(self)
     }
 }
 

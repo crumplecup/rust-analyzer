@@ -14,6 +14,7 @@ use crate::{
 };
 
 use super::{DbInterner, Ty};
+use crate::next_solver::relife::Handle;
 
 pub type ValTreeKind<'db> = rustc_type_ir::ValTreeKind<DbInterner<'db>>;
 
@@ -332,12 +333,21 @@ impl<'db> IntoKind for ValTree<'db> {
     }
 }
 
+// SAFETY: The payload holds only other interned values and data that it owns.
+unsafe impl<'db> Handle<'db> for ValTree<'db> {
+    type Payload<'a> = ValTreeKind<'a>;
+
+    #[inline]
+    fn stored(&self) -> &ValTreeKind<'static> {
+        &self.interned.0
+    }
+}
+
 impl<'db> ValTree<'db> {
     #[inline]
     // TODO: make this take `interner`, similarly to `Ty::new`?
     pub fn new(kind: ValTreeKind<'db>) -> Self {
-        let kind = unsafe { std::mem::transmute::<ValTreeKind<'db>, ValTreeKind<'static>>(kind) };
-        Self { interned: Interned::new_gc(ValTreeInterned(kind)) }
+        Self { interned: Interned::new_gc(ValTreeInterned(<Self as Handle<'db>>::erase(kind))) }
     }
 
     /// Returns the zero-sized valtree: `Branch([])`.
@@ -351,8 +361,7 @@ impl<'db> ValTree<'db> {
 
     #[inline]
     pub fn inner(&self) -> &ValTreeKind<'db> {
-        let inner = &self.interned.0;
-        unsafe { std::mem::transmute::<&ValTreeKind<'static>, &ValTreeKind<'db>>(inner) }
+        Handle::payload(self)
     }
 
     pub fn from_scalar_int(_interner: DbInterner<'db>, i: ScalarInt) -> Self {

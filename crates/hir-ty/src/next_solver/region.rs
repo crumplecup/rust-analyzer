@@ -15,6 +15,7 @@ use crate::next_solver::{
     interned_slice,
 };
 
+use super::relife::Handle;
 use super::{SolverDefId, interner::DbInterner};
 
 pub type RegionKind<'db> = rustc_type_ir::RegionKind<DbInterner<'db>>;
@@ -46,12 +47,21 @@ const _: () = {
     is_copy::<Region<'static>>();
 };
 
+// SAFETY: The payload holds only other interned values and data that it owns.
+unsafe impl<'db> Handle<'db> for Region<'db> {
+    type Payload<'a> = RegionKind<'a>;
+
+    #[inline]
+    fn stored(&self) -> &RegionKind<'static> {
+        &self.interned.0
+    }
+}
+
 impl<'db> Region<'db> {
     /// You should avoid using this if you can, since we want `Region` to be defined in `rustc_type_ir` and then this method
     /// will become more difficult to use.
     pub fn new_without_interner(kind: RegionKind<'db>) -> Self {
-        let kind = unsafe { std::mem::transmute::<RegionKind<'db>, RegionKind<'static>>(kind) };
-        Self { interned: Interned::new_gc(RegionInterned(kind)) }
+        Self { interned: Interned::new_gc(RegionInterned(<Self as Handle<'db>>::erase(kind))) }
     }
 
     pub fn new(_interner: DbInterner<'db>, kind: RegionKind<'db>) -> Self {
@@ -59,8 +69,7 @@ impl<'db> Region<'db> {
     }
 
     pub fn inner(&self) -> &RegionKind<'db> {
-        let inner = &self.interned.0;
-        unsafe { std::mem::transmute::<&RegionKind<'static>, &RegionKind<'db>>(inner) }
+        Handle::payload(self)
     }
 
     pub fn new_early_param(

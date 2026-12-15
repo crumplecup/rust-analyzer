@@ -4,6 +4,7 @@ use intern::{Interned, InternedRef, impl_internable};
 use macros::GenericTypeVisitable;
 use rustc_type_ir::GenericTypeVisitable;
 
+use super::relife::Handle;
 use crate::{
     MemoryMap,
     next_solver::{Ty, impl_stored_interned},
@@ -14,11 +15,19 @@ pub struct Allocation<'db> {
     interned: InternedRef<'db, AllocationInterned>,
 }
 
+// SAFETY: The payload holds only other interned values and data that it owns.
+unsafe impl<'db> Handle<'db> for Allocation<'db> {
+    type Payload<'a> = AllocationData<'a>;
+
+    #[inline]
+    fn stored(&self) -> &AllocationData<'static> {
+        &self.interned.0
+    }
+}
+
 impl<'db> Allocation<'db> {
     pub fn new(data: AllocationData<'db>) -> Self {
-        let data =
-            unsafe { std::mem::transmute::<AllocationData<'db>, AllocationData<'static>>(data) };
-        Self { interned: Interned::new_gc(AllocationInterned(data)) }
+        Self { interned: Interned::new_gc(AllocationInterned(<Self as Handle<'db>>::erase(data))) }
     }
 }
 
@@ -27,8 +36,7 @@ impl<'db> std::ops::Deref for Allocation<'db> {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        let inner = &self.interned.0;
-        unsafe { std::mem::transmute::<&AllocationData<'static>, &AllocationData<'db>>(inner) }
+        Handle::payload(self)
     }
 }
 

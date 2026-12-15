@@ -7,6 +7,7 @@ use rustc_type_ir::inherent::SliceLike;
 
 use crate::next_solver::{impl_foldable_for_interned_slice, interned_slice};
 
+use super::relife::Handle;
 use super::{DbInterner, SolverDefId, Ty};
 
 pub type OpaqueTypeKey<'db> = rustc_type_ir::OpaqueTypeKey<DbInterner<'db>>;
@@ -50,25 +51,29 @@ const _: () = {
     is_copy::<ExternalConstraints<'static>>();
 };
 
+// SAFETY: The payload holds only other interned values and data that it owns.
+unsafe impl<'db> Handle<'db> for ExternalConstraints<'db> {
+    type Payload<'a> = ExternalConstraintsData<'a>;
+
+    #[inline]
+    fn stored(&self) -> &ExternalConstraintsData<'static> {
+        &self.interned.0
+    }
+}
+
 impl<'db> ExternalConstraints<'db> {
     #[inline]
     pub fn new(_interner: DbInterner<'db>, data: ExternalConstraintsData<'db>) -> Self {
-        let data = unsafe {
-            std::mem::transmute::<ExternalConstraintsData<'db>, ExternalConstraintsData<'static>>(
+        Self {
+            interned: Interned::new_gc(ExternalConstraintsInterned(<Self as Handle<'db>>::erase(
                 data,
-            )
-        };
-        Self { interned: Interned::new_gc(ExternalConstraintsInterned(data)) }
+            ))),
+        }
     }
 
     #[inline]
     pub fn inner(&self) -> &ExternalConstraintsData<'db> {
-        let inner = &self.interned.0;
-        unsafe {
-            std::mem::transmute::<&ExternalConstraintsData<'static>, &ExternalConstraintsData<'db>>(
-                inner,
-            )
-        }
+        Handle::payload(self)
     }
 }
 

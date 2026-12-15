@@ -24,6 +24,7 @@ use crate::{
     },
 };
 
+use super::relife::Handle;
 use super::{DbInterner, ErrorGuaranteed, GenericArgs, Ty};
 
 pub use self::{int::*, valtree::*};
@@ -48,19 +49,28 @@ const _: () = {
     is_copy::<Const<'static>>();
 };
 
+// SAFETY: The payload holds only other interned values and data that it owns.
+unsafe impl<'db> Handle<'db> for Const<'db> {
+    type Payload<'a> = WithCachedTypeInfo<ConstKind<'a>>;
+
+    #[inline]
+    fn stored(&self) -> &WithCachedTypeInfo<ConstKind<'static>> {
+        &self.interned.0
+    }
+}
+
 impl<'db> Const<'db> {
     /// You should avoid using this if you can, since we want `Const` to be defined in `rustc_type_ir` and then this method
     /// will become more difficult to use.
     #[inline]
     pub fn new_without_interner(kind: ConstKind<'db>) -> Self {
-        let kind = unsafe { std::mem::transmute::<ConstKind<'db>, ConstKind<'static>>(kind) };
         let flags = FlagComputation::for_const_kind(&kind);
         let cached = WithCachedTypeInfo {
             internee: kind,
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         };
-        Self { interned: Interned::new_gc(ConstInterned(cached)) }
+        Self { interned: Interned::new_gc(ConstInterned(<Self as Handle<'db>>::erase(cached))) }
     }
 
     pub fn new(_interner: DbInterner<'db>, kind: ConstKind<'db>) -> Self {
@@ -68,13 +78,7 @@ impl<'db> Const<'db> {
     }
 
     pub fn inner(&self) -> &WithCachedTypeInfo<ConstKind<'db>> {
-        let inner = &self.interned.0;
-        unsafe {
-            std::mem::transmute::<
-                &WithCachedTypeInfo<ConstKind<'static>>,
-                &WithCachedTypeInfo<ConstKind<'db>>,
-            >(inner)
-        }
+        Handle::payload(self)
     }
 
     pub fn error(interner: DbInterner<'db>) -> Self {

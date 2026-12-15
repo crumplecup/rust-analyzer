@@ -20,6 +20,7 @@ use crate::next_solver::{
     impl_stored_interned_slice, interned_slice,
 };
 
+use super::relife::{Handle, SliceHandle};
 use super::{Binder, BoundVarKinds, DbInterner, Region, Ty};
 
 pub type BoundExistentialPredicate<'db> = Binder<'db, ExistentialPredicate<'db>>;
@@ -197,31 +198,29 @@ const _: () = {
     is_copy::<Predicate<'static>>();
 };
 
+// SAFETY: The payload holds only other interned values and data that it owns.
+unsafe impl<'db> Handle<'db> for Predicate<'db> {
+    type Payload<'a> = WithCachedTypeInfo<Binder<'a, PredicateKind<'a>>>;
+
+    #[inline]
+    fn stored(&self) -> &WithCachedTypeInfo<Binder<'static, PredicateKind<'static>>> {
+        &self.interned.0
+    }
+}
+
 impl<'db> Predicate<'db> {
     pub fn new(_interner: DbInterner<'db>, kind: Binder<'db, PredicateKind<'db>>) -> Self {
-        let kind = unsafe {
-            std::mem::transmute::<
-                Binder<'db, PredicateKind<'db>>,
-                Binder<'static, PredicateKind<'static>>,
-            >(kind)
-        };
         let flags = FlagComputation::for_predicate(kind);
         let cached = WithCachedTypeInfo {
             internee: kind,
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         };
-        Self { interned: Interned::new_gc(PredicateInterned(cached)) }
+        Self { interned: Interned::new_gc(PredicateInterned(<Self as Handle<'db>>::erase(cached))) }
     }
 
     pub fn inner(&self) -> &WithCachedTypeInfo<Binder<'db, PredicateKind<'db>>> {
-        let inner = &self.interned.0;
-        unsafe {
-            std::mem::transmute::<
-                &WithCachedTypeInfo<Binder<'static, PredicateKind<'static>>>,
-                &WithCachedTypeInfo<Binder<'db, PredicateKind<'db>>>,
-            >(inner)
-        }
+        Handle::payload(self)
     }
 
     /// Flips the polarity of a Predicate.
@@ -270,6 +269,14 @@ impl<'db> std::fmt::Debug for Clauses<'db> {
     }
 }
 
+// SAFETY: The elements hold only other interned values.
+unsafe impl<'db> SliceHandle<'db, Clause<'db>, Clause<'static>> for Clauses<'db> {
+    #[inline]
+    fn stored(self) -> &'db [Clause<'static>] {
+        &self.interned.get().slice
+    }
+}
+
 impl<'db> Clauses<'db> {
     #[inline]
     pub fn empty() -> Self {
@@ -290,7 +297,7 @@ impl<'db> Clauses<'db> {
     /// needs to intern the global slice as well.
     #[inline]
     pub(crate) fn new_from_slice_no_empty_check(slice: &[Clause<'db>]) -> Self {
-        let slice = unsafe { ::std::mem::transmute::<&[Clause<'db>], &[Clause<'static>]>(slice) };
+        let slice = <Self as SliceHandle<'db, Clause<'db>, Clause<'static>>>::erase(slice);
         let flags = FlagComputation::<DbInterner<'db>>::for_clauses(slice);
         let flags = ClausesCachedTypeInfo(WithCachedTypeInfo {
             internee: (),
@@ -311,8 +318,7 @@ impl<'db> Clauses<'db> {
 
     #[inline]
     pub fn as_slice(self) -> &'db [Clause<'db>] {
-        let slice = &self.interned.get().slice;
-        unsafe { ::std::mem::transmute::<&[Clause<'static>], &[Clause<'db>]>(slice) }
+        SliceHandle::<'db, Clause<'db>, Clause<'static>>::elements(self)
     }
 
     #[inline]
