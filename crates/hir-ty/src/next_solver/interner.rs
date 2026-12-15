@@ -2561,12 +2561,13 @@ impl WorldExposer for intern::GarbageCollector {
     }
 }
 
-/// # Safety
+/// Frees the interned values that nothing refers to.
 ///
-/// This cannot be called if there are some not-yet-recorded type values. Generally, if you have a mutable
-/// reference to the database, and there are no other database - then you can call this safely, but you
-/// also need to make sure to maintain the mutable reference while this is running.
-pub unsafe fn collect_ty_garbage() {
+/// `exclusive` is the proof that it is safe to: it holds the mutable borrow of the database, so no
+/// type that was borrowed from it is alive, and the other handles were cancelled and drained when it
+/// was made. What is held in a thread's own cache (`clear_tls_solver_cache`) is for the caller to
+/// have cleared first.
+pub fn collect_ty_garbage(_exclusive: &salsa::Exclusive<'_>) {
     let mut gc = intern::GarbageCollector::default();
 
     gc.add_storage::<super::consts::ConstInterned>();
@@ -2593,7 +2594,7 @@ pub unsafe fn collect_ty_garbage() {
     gc.add_slice_storage::<crate::mir::ProjectionStorage>();
 
     // SAFETY:
-    //  - By our precondition, there are no unrecorded types.
+    //  - By `exclusive`, there are no unrecorded types.
     //  - We implement `GcInternedVisit` and `GcInternedSliceVisit` correctly for all types.
     //  - We added all storages (FIXME: it's too easy to forget to add a new storage here).
     unsafe { gc.collect() };
