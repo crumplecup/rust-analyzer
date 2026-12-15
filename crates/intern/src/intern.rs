@@ -249,6 +249,13 @@ pub struct InternedRef<'a, T> {
 }
 
 impl<'a, T: Internable> InternedRef<'a, T> {
+    /// Where the value is: what a collector that is told of a value by a walk of what is kept finds it by.
+    /// It is a number, not a pointer, and gives no access to the value.
+    #[inline]
+    pub fn address(self) -> usize {
+        self.as_raw().addr()
+    }
+
     #[inline]
     pub fn as_raw(self) -> *const T {
         // Not `ptr::from_ref(&*self.arc)`, because we need to keep the provenance.

@@ -244,17 +244,29 @@ macro_rules! impl_stored_interned_slice {
             }
         }
 
-        // A stored type is counted: what it holds is kept by the count, not by being found, so it says nothing
-        // to a tracer.
-        impl salsa::Trace for $stored_name {
-            #[inline(always)]
-            fn trace(&self, _tracer: &mut dyn salsa::Tracer) {}
+        impl salsa::Handle for $name<'_> {
+            #[inline]
+            fn address(&self) -> usize {
+                self.interned.address()
+            }
         }
 
-        // SAFETY: As `SalsaValue` below: a stored type holds a count of what it names, nothing that goes stale.
-        unsafe impl salsa::Retained for $stored_name {}
+        // A stored type is counted, and says where it is as well, so that the collection finds what a query
+        // holds without the count: until the count is gone, what is counted and not said is what is held elsewhere.
+        impl salsa::Handle for $stored_name {
+            #[inline]
+            fn address(&self) -> usize {
+                self.interned.as_ref().address()
+            }
+        }
 
-        // SAFETY: It is safe to store this type in queries (but not `$name`).
+        salsa::handle! {
+            impl<'db> $name<'db>;
+            impl<> $stored_name;
+        }
+
+        // SAFETY: It is safe to store this type in queries (but not `$name`): it holds a count of what it
+        // names, nothing that goes stale.
         unsafe impl salsa::SalsaValue for $stored_name {}
 
         impl $crate::next_solver::interner::AsRefIn for $stored_name {
@@ -355,7 +367,7 @@ pub(crate) use impl_foldable_for_stored_type;
 
 macro_rules! impl_stored_interned {
     ( $storage:ident, $name:ident, $stored_name:ident $(,)? ) => {
-        #[derive(Clone, PartialEq, Eq, Hash, ::salsa::SalsaValue)]
+        #[derive(Clone, PartialEq, Eq, Hash)]
         pub struct $stored_name {
             interned: ::intern::Interned<$storage>,
         }
@@ -401,6 +413,30 @@ macro_rules! impl_stored_interned {
                 $name { interned: self.interned.as_ref_alive(of) }
             }
         }
+
+        impl salsa::Handle for $name<'_> {
+            #[inline]
+            fn address(&self) -> usize {
+                self.interned.address()
+            }
+        }
+
+        // A stored type is counted, and says where it is as well (see `impl_stored_interned_slice`).
+        impl salsa::Handle for $stored_name {
+            #[inline]
+            fn address(&self) -> usize {
+                self.interned.as_ref().address()
+            }
+        }
+
+        salsa::handle! {
+            impl<'db> $name<'db>;
+            impl<> $stored_name;
+        }
+
+        // SAFETY: It is safe to store this type in queries (but not `$name`): it holds a count of what it
+        // names, nothing that goes stale.
+        unsafe impl salsa::SalsaValue for $stored_name {}
 
         impl std::fmt::Debug for $stored_name {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2512,14 +2548,41 @@ impl WorldExposer for intern::GarbageCollector {
     }
 }
 
-/// Frees the interned values that nothing refers to.
+/// Says what a walk of the database found to the collector, which keeps what it is told of.
+struct GcTracer<'a>(&'a mut intern::GarbageCollector);
+
+impl salsa::Tracer for GcTracer<'_> {
+    #[inline]
+    fn mark(&mut self, address: usize) {
+        self.0.add_traced(address);
+    }
+}
+
+/// What a collection saw of how the values it keeps are held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GcReport {
+    /// Whether anything was freed: it is not when another database exists.
+    pub collected: bool,
+    /// How many values the walk of the database found held by something it keeps. A type that holds
+    /// a borrowed handle (`Ty<'db>`) is not `'static`, so the query macros require it to be `Retained`, and
+    /// it is found. A type that holds a stored type (a count) is `'static`, and says nothing unless it is
+    /// `Trace`: such a value is kept by its count, not by this walk.
+    pub traced: usize,
+    /// How many values are held by a count that the walk did not find: held outside the database, by a
+    /// local or a cache, or by a stored type inside a `'static` type. It falls as types that hold stored types
+    /// hold borrowed handles instead, and what is left at the end is held outside the database.
+    pub counted_untraced: usize,
+}
+
+/// Frees the interned values that nothing refers to: those that are neither counted nor found by a walk of
+/// what the database keeps.
 ///
-/// `sole` is the proof that it is safe to. The interner is shared by every database of the process,
-/// so exclusive access to one is not enough: `sole` is made from `salsa::Exclusive`, which holds the
-/// mutable borrow of the database (so no type that was borrowed from it is alive, and the other handles
-/// were cancelled and drained), and says that there is no other database whose threads could hold a
-/// type that is not counted, and that none can be made until it is dropped.
-pub fn collect_ty_garbage(_sole: &salsa::Sole<'_>) {
+/// `exclusive` is the proof that it is safe to. It holds the mutable borrow of the database (so no
+/// type that was borrowed from it is alive, and the other handles were cancelled and drained), and the
+/// walk is made through it. The interner is shared by every database of the process, so exclusive access to
+/// one is not enough: `exclusive.sole()` says that there is no other database whose threads could hold a
+/// type that is not counted, and that none can be made until it is dropped. With another database, nothing is freed.
+pub fn collect_ty_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
     let mut gc = intern::GarbageCollector::default();
 
     gc.add_storage::<super::consts::ConstInterned>();
@@ -2545,11 +2608,27 @@ pub fn collect_ty_garbage(_sole: &salsa::Sole<'_>) {
     gc.add_slice_storage::<super::ty::TysStorage>();
     gc.add_slice_storage::<crate::mir::ProjectionStorage>();
 
+    // What the database keeps is told to the collector before anything can change it: the walk is made through
+    // `exclusive`, and nothing else uses the database until `gc` is done.
+    exclusive.trace_handles(&mut GcTracer(&mut gc));
+    let mut report = GcReport {
+        collected: false,
+        traced: gc.traced_len(),
+        counted_untraced: gc.counted_untraced(),
+    };
+
+    let Some(_sole) = exclusive.sole() else {
+        return report;
+    };
+
     // SAFETY:
-    //  - By `sole`, there are no unrecorded types: no database but the exclusively borrowed one exists.
+    //  - By `_sole`, there are no unrecorded types: no database but the exclusively borrowed one exists.
     //  - We implement `GcInternedVisit` and `GcInternedSliceVisit` correctly for all types.
     //  - We added all storages (FIXME: it's too easy to forget to add a new storage here).
+    //  - What the database keeps is counted or told to `gc` by the walk, so it is a root.
     unsafe { gc.collect() };
+    report.collected = true;
+    report
 }
 
 macro_rules! impl_gc_visit {

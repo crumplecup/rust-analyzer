@@ -222,11 +222,9 @@ impl AnalysisHost {
         // That is `trigger_lru_eviction` is currently bugged wrt to cancellation.
         // self.db.trigger_lru_eviction();
         self.db.synthetic_write(Durability::LOW);
-        let exclusive = self.db.exclusive();
+        let mut exclusive = self.db.exclusive();
         // Another database in the process (as tests make) may hold types that are not counted, so then nothing is freed.
-        if let Some(sole) = exclusive.sole() {
-            hir::collect_ty_garbage(&sole);
-        }
+        hir::collect_ty_garbage(&mut exclusive);
     }
     pub fn raw_database(&self) -> &RootDatabase {
         &self.db

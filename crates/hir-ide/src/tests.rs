@@ -6,6 +6,7 @@ mod consteval;
 mod diagnostics;
 mod display_source_code;
 mod dyn_compatibility;
+mod gc_trace;
 mod incremental;
 mod layout;
 mod macros;

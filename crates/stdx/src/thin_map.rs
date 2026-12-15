@@ -911,23 +911,48 @@ mod unsafe_encapsulation {
 
     unsafe impl<K, V, M> Sync for ThinMap<K, V, M> where Repr<K, V, M>: Sync {}
 
-    // A `ThinMap` is kept across revisions only when what it holds is a `SalsaValue`, which holds no handle,
-    // so it has none to say.
+    // What a `ThinMap` holds is said, entry by entry or as the map it is backed by, so that a counted handle in it is.
     #[cfg(feature = "salsa")]
     impl<K, V, M> salsa::Trace for ThinMap<K, V, M>
     where
         Repr<K, V, M>: salsa::SalsaValue,
+        K: salsa::SalsaValue,
+        V: salsa::SalsaValue,
+        M: salsa::SalsaValue,
     {
-        fn trace(&self, _tracer: &mut dyn salsa::Tracer) {}
+        fn trace(&self, tracer: &mut dyn salsa::Tracer) {
+            match self.repr_ref() {
+                ReprRef::Thin(items) => {
+                    for Align((key, value)) in items {
+                        key.trace(tracer);
+                        value.trace(tracer);
+                    }
+                }
+                ReprRef::Map(map) => map.trace(tracer),
+            }
+        }
     }
 
-    // SAFETY: As for `SalsaValue` below, which is the only way a `ThinMap` is `Retained`: it holds nothing that
-    // can go stale, and says nothing to a tracer.
+    // SAFETY: It holds a `Repr`, which is a `SalsaValue`, and `trace` says every entry of it.
     #[cfg(feature = "salsa")]
-    unsafe impl<K, V, M> salsa::Retained for ThinMap<K, V, M> where Repr<K, V, M>: salsa::SalsaValue {}
+    unsafe impl<K, V, M> salsa::Retained for ThinMap<K, V, M>
+    where
+        Repr<K, V, M>: salsa::SalsaValue,
+        K: salsa::SalsaValue,
+        V: salsa::SalsaValue,
+        M: salsa::SalsaValue,
+    {
+    }
 
     #[cfg(feature = "salsa")]
-    unsafe impl<K, V, M> salsa::SalsaValue for ThinMap<K, V, M> where Repr<K, V, M>: salsa::SalsaValue {}
+    unsafe impl<K, V, M> salsa::SalsaValue for ThinMap<K, V, M>
+    where
+        Repr<K, V, M>: salsa::SalsaValue,
+        K: salsa::SalsaValue,
+        V: salsa::SalsaValue,
+        M: salsa::SalsaValue,
+    {
+    }
 
     impl<K, V, M> ThinMap<K, V, M> {
         const TAG: usize = 0b1;

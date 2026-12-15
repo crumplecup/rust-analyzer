@@ -19,6 +19,9 @@ trait Storage {
 
     fn mark(&self, gc: &mut GarbageCollector);
 
+    /// How many values are held by a count that no one has traced: held by something that is not found.
+    fn counted_untraced(&self, gc: &GarbageCollector) -> usize;
+
     fn sweep(&self, gc: &GarbageCollector);
 }
 
@@ -34,10 +37,21 @@ impl<T: Internable + GcInternedVisit> Storage for InternedStorage<T> {
         for item in storage {
             let item = item.key();
             let addr = Arc::as_ptr(item).addr();
-            if Arc::strong_count(item) > 1 && gc.alive.insert(addr) {
+            if (Arc::strong_count(item) > 1 || gc.traced.contains(&addr)) && gc.alive.insert(addr) {
                 item.visit_with(gc);
             }
         }
+    }
+
+    fn counted_untraced(&self, gc: &GarbageCollector) -> usize {
+        T::storage()
+            .get()
+            .iter()
+            .filter(|item| {
+                let item = item.key();
+                Arc::strong_count(item) > 1 && !gc.traced.contains(&Arc::as_ptr(item).addr())
+            })
+            .count()
     }
 
     fn sweep(&self, gc: &GarbageCollector) {
@@ -58,11 +72,25 @@ impl<T: SliceInternable + GcInternedSliceVisit> Storage for InternedSliceStorage
         for item in storage {
             let item = item.key();
             let addr = ThinArc::as_ptr(item).addr();
-            if ThinArc::strong_count(item) > 1 && gc.alive.insert(addr) {
+            if (ThinArc::strong_count(item) > 1 || gc.traced.contains(&addr))
+                && gc.alive.insert(addr)
+            {
                 T::visit_header(&item.header.header, gc);
                 T::visit_slice(&item.slice, gc);
             }
         }
+    }
+
+    fn counted_untraced(&self, gc: &GarbageCollector) -> usize {
+        T::storage()
+            .get()
+            .iter()
+            .filter(|item| {
+                let item = item.key();
+                ThinArc::strong_count(item) > 1
+                    && !gc.traced.contains(&ThinArc::as_ptr(item).addr())
+            })
+            .count()
     }
 
     fn sweep(&self, gc: &GarbageCollector) {
@@ -83,10 +111,30 @@ pub trait GcInternedSliceVisit: SliceInternable {
 #[derive(Default)]
 pub struct GarbageCollector {
     alive: FxHashSet<usize>,
+    /// The addresses of the values that a walk of what is kept said, which are kept as the counted are.
+    traced: FxHashSet<usize>,
     storages: Vec<&'static (dyn Storage + Send + Sync)>,
 }
 
 impl GarbageCollector {
+    /// The value at `address` is held by something that has been found, so it and what it reaches are kept.
+    pub fn add_traced(&mut self, address: usize) {
+        self.traced.insert(address);
+    }
+
+    /// How many values are held by a count that nothing traced said: held by something outside what the walk
+    /// finds. A walk that finds everything that is kept in the database leaves exactly the values that are
+    /// held elsewhere (by a local, a cache, a thread), which is what a collector that does not count has to
+    /// be told of some other way.
+    pub fn counted_untraced(&self) -> usize {
+        self.storages.iter().map(|storage| storage.counted_untraced(self)).sum()
+    }
+
+    /// How many addresses a walk said.
+    pub fn traced_len(&self) -> usize {
+        self.traced.len()
+    }
+
     pub fn add_storage<T: Internable + GcInternedVisit>(&mut self) {
         const { assert!(T::USE_GC) };
 

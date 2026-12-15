@@ -410,10 +410,12 @@ impl flags::AnalysisStats {
 
         let db = host.raw_database_mut();
         db.trigger_lru_eviction();
-        let exclusive = db.exclusive();
-        if let Some(sole) = exclusive.sole() {
-            hir::collect_ty_garbage(&sole);
-        }
+        let mut exclusive = db.exclusive();
+        let gc = hir::collect_ty_garbage(&mut exclusive);
+        // What the database says it holds, and what is held by a count it does not say: what is left to
+        // account for before a value can be kept by being found alone.
+        report_metric("gc traced", gc.traced as u64, "");
+        report_metric("gc counted untraced", gc.counted_untraced as u64, "");
 
         let total_span = analysis_sw.elapsed();
         eprintln!("{:<20} {total_span}", "Total:");
