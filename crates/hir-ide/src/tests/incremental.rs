@@ -649,6 +649,7 @@ fn main() {
                 "AttrFlags::query_",
                 "GenericPredicates::query_with_diagnostics_",
                 "inherent_impls_for_crate",
+                "TraitsInScope < 'db >::named_",
                 "TraitImpls < 'db >::for_crate_and_deps_",
                 "trait_impls_for_crate",
                 "trait_impl_key",

@@ -529,6 +529,12 @@ trait ProbeChoice<'db>: Sized {
         callback: impl FnMut(&mut ProbeContext<'a, 'db, Self>, CandidateId),
     );
 
+    /// Calls `callback` for the item that each of the traits in scope has to offer, with the trait.
+    fn with_items_of_traits_in_scope<'a>(
+        this: &mut ProbeContext<'a, 'db, Self>,
+        callback: impl FnMut(&mut ProbeContext<'a, 'db, Self>, TraitId, CandidateId),
+    );
+
     fn consider_candidates(
         this: &ProbeContext<'_, 'db, Self>,
         self_ty: Ty<'db>,
@@ -599,6 +605,18 @@ impl<'db> ProbeChoice<'db> for ProbeForNameChoice<'db> {
             .filter(|id| this.mode == Mode::Path || matches!(id, CandidateId::FunctionId(_)));
         if let Some(item) = item {
             callback(this, item);
+        }
+    }
+
+    fn with_items_of_traits_in_scope<'a>(
+        this: &mut ProbeContext<'a, 'db, Self>,
+        mut callback: impl FnMut(&mut ProbeContext<'a, 'db, Self>, TraitId, CandidateId),
+    ) {
+        let found = this.ctx.traits_in_scope.named(this.db(), this.choice.item_name.clone());
+        for &(trait_, item) in found.iter() {
+            if this.mode == Mode::Path || matches!(item, CandidateId::FunctionId(_)) {
+                callback(this, trait_, item);
+            }
         }
     }
 
@@ -744,6 +762,20 @@ impl<'db> ProbeChoice<'db> for ProbeAllChoice<'db> {
             .iter()
             .filter_map(|(_, id)| is_relevant_kind_for_mode(mode, *id))
             .for_each(|id| callback(this, id));
+    }
+
+    fn with_items_of_traits_in_scope<'a>(
+        this: &mut ProbeContext<'a, 'db, Self>,
+        mut callback: impl FnMut(&mut ProbeContext<'a, 'db, Self>, TraitId, CandidateId),
+    ) {
+        let traits_in_scope = this.ctx.traits_in_scope;
+        for &trait_ in traits_in_scope.traits(this.db()).iter() {
+            Self::with_impl_or_trait_item(
+                this,
+                &trait_.trait_items(this.db()).items,
+                |this, item| callback(this, trait_, item),
+            );
+        }
     }
 
     fn consider_candidates(
@@ -1115,26 +1147,26 @@ impl<'a, 'db, Choice: ProbeChoice<'db>> ProbeContext<'a, 'db, Choice> {
 
     #[instrument(level = "debug", skip(self))]
     fn assemble_extension_candidates_for_traits_in_scope(&mut self) {
-        for &trait_did in self.ctx.traits_in_scope {
-            self.assemble_extension_candidates_for_trait(trait_did);
-        }
-    }
-
-    #[instrument(level = "debug", skip(self))]
-    fn assemble_extension_candidates_for_trait(&mut self, trait_def_id: TraitId) {
-        let mut trait_ref = None;
-        self.with_trait_item(trait_def_id, |this, item| {
+        let mut trait_ref = None::<(TraitId, TraitRef<'db>)>;
+        Choice::with_items_of_traits_in_scope(self, |this, trait_def_id, item| {
             // Check whether `trait_def_id` defines a method with suitable name.
             if !this.has_applicable_self(item) {
                 debug!("method has inapplicable self");
                 this.record_static_candidate(CandidateSource::Trait(trait_def_id));
                 return;
             }
-            let trait_ref = *trait_ref.get_or_insert_with(|| {
-                let trait_args =
-                    this.infcx().fresh_args_for_item(this.ctx.call_span, trait_def_id.into());
-                TraitRef::new_from_args(this.interner(), trait_def_id.into(), trait_args)
-            });
+            // One trait reference per trait, as a trait can offer more than one item.
+            let trait_ref = match trait_ref {
+                Some((of, trait_ref)) if of == trait_def_id => trait_ref,
+                _ => {
+                    let trait_args =
+                        this.infcx().fresh_args_for_item(this.ctx.call_span, trait_def_id.into());
+                    let made =
+                        TraitRef::new_from_args(this.interner(), trait_def_id.into(), trait_args);
+                    trait_ref = Some((trait_def_id, made));
+                    made
+                }
+            };
             this.push_candidate(
                 Candidate { item, kind: TraitCandidate(Binder::dummy(trait_ref)) },
                 false,

@@ -45,7 +45,7 @@ use base_db::{Crate, FxIndexMap};
 use either::Either;
 use hir_def::{
     AdtId, AssocItemId, AttrDefId, DefWithBodyId, ExpressionStoreOwnerId, FieldId, FunctionId,
-    GenericDefId, GenericParamId, HasModule, LocalFieldId, Lookup, TraitId, TupleFieldId, TupleId,
+    GenericDefId, GenericParamId, HasModule, LocalFieldId, Lookup, TupleFieldId, TupleId,
     VariantId,
     attrs::AttrFlags,
     expr_store::{Body, ExpressionStore, HygieneId, body::Param, path::Path},
@@ -100,7 +100,7 @@ use crate::{
         ImplTraitIdx, LifetimeElisionKind, LifetimeLoweringMode, LoweringMode,
         diagnostics::TyLoweringDiagnostic,
     },
-    method_resolution::CandidateId,
+    method_resolution::{CandidateId, TraitsInScope},
     next_solver::{
         AliasTy, Const, ConstKind, DbInterner, GenericArgs, Region, StoredFnSig, StoredGenericArg,
         StoredGenericArgs, StoredTerm, StoredTy, StoredTys, Term, TermRefIdPacked, Ty, TyKind, Tys,
@@ -1392,7 +1392,7 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) lang_items: &'db LangItems,
     pub(crate) features: &'db UnstableFeatures,
     /// The traits in scope, disregarding block modules. This is used for caching purposes.
-    traits_in_scope: FxHashSet<TraitId>,
+    traits_in_scope: TraitsInScope<'db>,
     pub(crate) result: InferenceResult<'db>,
     tuple_field_accesses_rev:
         IndexSet<Tys<'db>, std::hash::BuildHasherDefault<rustc_hash::FxHasher>>,
@@ -1496,7 +1496,7 @@ impl<'db> InferenceContext<'db> {
             generics: OnceCell::new(),
             identity_args: OnceCell::new(),
             store,
-            traits_in_scope: resolver.traits_in_scope(db),
+            traits_in_scope: TraitsInScope::from_traits(db, resolver.traits_in_scope(db)),
             resolver,
             diverges: Diverges::Maybe,
             breakables: Vec::new(),
@@ -2641,12 +2641,15 @@ impl<'db> InferenceContext<'db> {
         Some(struct_.into())
     }
 
-    pub(crate) fn get_traits_in_scope(&self) -> Either<FxHashSet<TraitId>, &FxHashSet<TraitId>> {
+    pub(crate) fn get_traits_in_scope(&self) -> TraitsInScope<'db> {
         let mut b_traits = self.resolver.traits_in_scope_from_block_scopes().peekable();
         if b_traits.peek().is_some() {
-            Either::Left(self.traits_in_scope.iter().copied().chain(b_traits).collect())
+            TraitsInScope::from_traits(
+                self.db,
+                self.traits_in_scope.traits(self.db).iter().copied().chain(b_traits),
+            )
         } else {
-            Either::Right(&self.traits_in_scope)
+            self.traits_in_scope
         }
     }
 

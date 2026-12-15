@@ -18,7 +18,7 @@ use hir_expand::{
 };
 use hir_ide::{
     db::HirDatabase,
-    method_resolution::{self, CandidateId, MethodError, MethodResolutionContext},
+    method_resolution::{self, CandidateId, MethodError, MethodResolutionContext, TraitsInScope},
     next_solver::{DbInterner, TypingMode, infer::DbInternerInferExt},
 };
 use intern::Symbol;
@@ -503,7 +503,7 @@ fn resolve_impl_trait_item<'db>(
         infcx: &infcx,
         resolver: &resolver,
         param_env: param_env.param_env,
-        traits_in_scope: &traits_in_scope,
+        traits_in_scope: TraitsInScope::from_traits(db, traits_in_scope.iter().copied()),
         edition: krate.data(db).edition,
         features,
         call_span: hir_ide::Span::Dummy,

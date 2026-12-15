@@ -31,7 +31,7 @@ use hir_def::{
     signatures::{ConstSignature, FunctionSignature},
     unstable_features::UnstableFeatures,
 };
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use rustc_type_ir::{
     TypeFoldable, TypeVisitableExt, VisitorResult,
     fast_reject::{TreatParams, simplify_type},
@@ -69,7 +69,7 @@ pub struct MethodResolutionContext<'a, 'db> {
     pub infcx: &'a InferCtxt<'db>,
     pub resolver: &'a Resolver<'db>,
     pub param_env: ParamEnv<'db>,
-    pub traits_in_scope: &'a FxHashSet<TraitId>,
+    pub traits_in_scope: TraitsInScope<'db>,
     pub edition: Edition,
     pub features: &'a UnstableFeatures,
     pub call_span: Span,
@@ -84,6 +84,55 @@ pub enum CandidateId {
     ConstId(ConstId),
 }
 impl_from!(FunctionId, ConstId for CandidateId);
+
+/// The traits that a method can come from at one place, as the resolver says: the same set for every place that
+/// has the same traits in scope, so that what is asked of it is answered once for all of them.
+///
+/// It is made only from a set of traits, which it keeps sorted and without repeats, so two places with the same
+/// traits are the same `TraitsInScope`, and the answers for one are the answers for the other.
+#[salsa::interned(debug, revisions = usize::MAX, constructor = new_)]
+pub struct TraitsInScope {
+    #[returns(ref)]
+    pub(crate) traits: Box<[TraitId]>,
+}
+
+impl<'db> TraitsInScope<'db> {
+    pub fn from_traits(
+        db: &'db dyn HirDatabase,
+        traits: impl IntoIterator<Item = TraitId>,
+    ) -> Self {
+        let mut traits = traits.into_iter().collect::<Vec<_>>();
+        traits.sort_unstable();
+        traits.dedup();
+        Self::new_(db, traits.into_boxed_slice())
+    }
+}
+
+#[salsa::tracked]
+impl<'db> TraitsInScope<'db> {
+    /// What the traits in scope have with this name, as an associated function or constant: the trait, and the item
+    /// that it found there. A probe for the name takes these, and does not look at the items of any trait again.
+    ///
+    /// This depends on the items of the traits in scope, and on nothing else, so it is redone when one of them
+    /// changes, and for no other edit.
+    #[salsa::tracked(returns(ref))]
+    pub fn named(self, db: &'db dyn HirDatabase, name: Name) -> Box<[(TraitId, CandidateId)]> {
+        self.traits(db)
+            .iter()
+            .filter_map(|&trait_| {
+                let (_, item) = trait_.trait_items(db).items.iter().find(|(item_name, item)| {
+                    *item_name == name && !matches!(item, AssocItemId::TypeAliasId(_))
+                })?;
+                let item = match *item {
+                    AssocItemId::FunctionId(id) => id.into(),
+                    AssocItemId::ConstId(id) => id.into(),
+                    AssocItemId::TypeAliasId(_) => return None,
+                };
+                Some((trait_, item))
+            })
+            .collect()
+    }
+}
 
 impl CandidateId {
     fn container(self, db: &dyn HirDatabase) -> ItemContainerId {
@@ -188,10 +237,6 @@ impl<'db> InferenceContext<'db> {
         f: impl FnOnce(&MethodResolutionContext<'_, 'db>) -> R,
     ) -> R {
         let traits_in_scope = self.get_traits_in_scope();
-        let traits_in_scope = match &traits_in_scope {
-            Either::Left(it) => it,
-            Either::Right(it) => *it,
-        };
         let ctx = MethodResolutionContext {
             infcx: &self.table.infer_ctxt,
             resolver: &self.resolver,

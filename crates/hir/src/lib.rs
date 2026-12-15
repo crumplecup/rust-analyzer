@@ -83,7 +83,7 @@ use hir_ide::{
     },
     direct_super_traits, known_const_to_ast,
     layout::{Layout as TyLayout, RustcEnumVariantIdx, RustcFieldIdx, TagEncoding},
-    method_resolution::{self, InherentImpls, MethodResolutionContext},
+    method_resolution::{self, InherentImpls, MethodResolutionContext, TraitsInScope},
     mir::interpret_mir,
     mir_pretty::{MirBodyPretty as _, MirEvalErrorPretty as _},
     next_solver::{
@@ -5474,7 +5474,7 @@ impl<'db> Type<'db> {
             infcx: &infcx,
             resolver,
             param_env: environment.param_env,
-            traits_in_scope,
+            traits_in_scope: TraitsInScope::from_traits(db, traits_in_scope.iter().copied()),
             edition: resolver.krate().data(db).edition,
             features,
             call_span: hir_ide::Span::Dummy,
