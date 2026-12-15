@@ -97,6 +97,8 @@ syntax-bridge.workspace = true
 intern = { path = "../intern", features = ["prevent-gc"] }
 
 [features]
+# `analysis-stats` reports, by query, how many fetches were hits, cold, and runs (METRIC lines).
+salsa-statistics = ["ide-db/salsa-statistics"]
 jemalloc = ["jemallocator", "profile/jemalloc"]
 force-always-assert = ["stdx/force-always-assert"]
 in-rust-tree = [

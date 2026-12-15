@@ -420,6 +420,8 @@ impl flags::AnalysisStats {
             report_metric("total instructions", instructions, "#instr");
         }
         report_metric("total memory", total_span.memory.allocated.megabytes() as u64, "MB");
+        #[cfg(feature = "salsa-statistics")]
+        report_fetches_by_query();
 
         if let Some(path) = &self.save {
             let mut save_sw = self.stop_watch();
@@ -1719,3 +1721,26 @@ impl fmt::Display for PrettyItemStats {
 //     // to make macro and non-macro code comparable.
 //     drop_whitespace(&node.to_string()).len()
 // }
+
+/// What the fetches of each query did, one `METRIC` per query and count, so a build can be compared with
+/// another by what the work was and not only by what it cost. A hit found its memo current, a cold fetch
+/// verified, restored or ran it, and `executed` counts the runs.
+#[cfg(feature = "salsa-statistics")]
+fn report_fetches_by_query() {
+    let mut queries: Vec<_> = ide_db::base_db::salsa::fetches_by_ingredient().into_iter().collect();
+    queries.sort_by_key(|(name, counts)| (std::cmp::Reverse(counts.hits + counts.cold), *name));
+    let (mut hits, mut cold, mut executed) = (0, 0, 0);
+    for (name, counts) in &queries {
+        // The harness splits a METRIC line at every colon.
+        let name = name.replace(':', ".");
+        report_metric(&format!("fetch hits {name}"), counts.hits, "#");
+        report_metric(&format!("fetch cold {name}"), counts.cold, "#");
+        report_metric(&format!("executed {name}"), counts.executed, "#");
+        hits += counts.hits;
+        cold += counts.cold;
+        executed += counts.executed;
+    }
+    report_metric("fetch hits", hits, "#");
+    report_metric("fetch cold", cold, "#");
+    report_metric("executed", executed, "#");
+}
