@@ -7,7 +7,6 @@ use intern::{Interned, InternedRef, InternedSliceRef, impl_internable};
 use macros::GenericTypeVisitable;
 use rustc_abi::ReprOptions;
 use rustc_ast_ir::{FloatTy, IntTy, UintTy};
-pub use tls_cache::clear_tls_solver_cache;
 pub use tls_db::{attach_db, attach_db_allow_change, is_db_attached, with_attached_db};
 
 use base_db::Crate;
@@ -469,7 +468,6 @@ impl<'db> DbInterner<'db> {
     }
 
     pub fn new_with(db: &'db dyn HirDatabase, krate: Crate) -> DbInterner<'db> {
-        tls_cache::reinit_cache(db);
         DbInterner {
             db,
             krate: Some(krate),
@@ -1137,8 +1135,8 @@ impl<'db> Interner for DbInterner<'db> {
         self,
         f: impl FnOnce(&mut rustc_type_ir::search_graph::GlobalCache<Self>) -> R,
     ) -> R {
-        // We make sure to reinit the cache when constructing the Interner.
-        tls_cache::borrow_assume_valid(self.db, f)
+        let db: &'db dyn salsa::Database = self.db;
+        db.with_scratch::<SolverCache, _>(f)
     }
 
     fn canonical_param_env_cache_get_or_insert<R>(
@@ -2401,7 +2399,6 @@ mod tls_db {
             }
 
             let _guard = DbGuard::new(self, db);
-            super::tls_cache::reinit_cache(db);
             op()
         }
 
@@ -2424,14 +2421,10 @@ mod tls_db {
                 #[inline]
                 fn drop(&mut self) {
                     self.state.database.set(self.prev);
-                    if let Some(prev) = self.prev {
-                        super::tls_cache::reinit_cache(unsafe { prev.as_ref() });
-                    }
                 }
             }
 
             let _guard = DbGuard::new(self, db);
-            super::tls_cache::reinit_cache(db);
             op()
         }
 
@@ -2476,81 +2469,11 @@ mod tls_db {
     }
 }
 
-mod tls_cache {
-    use crate::db::HirDatabase;
+/// The solver's global cache, kept by the database handle for as long as nothing frees what it holds.
+struct SolverCache;
 
-    use super::DbInterner;
-    use base_db::Nonce;
-    use rustc_type_ir::search_graph::GlobalCache;
-    use salsa::Revision;
-    use std::cell::RefCell;
-
-    struct Cache {
-        cache: GlobalCache<DbInterner<'static>>,
-        revision: Revision,
-        db_nonce: Nonce,
-    }
-
-    impl Cache {
-        const fn default() -> Cache {
-            Cache {
-                cache: GlobalCache::new(),
-                revision: Revision::max(),
-                db_nonce: Nonce::invalid(),
-            }
-        }
-    }
-
-    thread_local! {
-        static GLOBAL_CACHE: RefCell<Cache> = const { RefCell::new(Cache::default()) };
-    }
-
-    pub(super) fn reinit_cache(db: &dyn HirDatabase) {
-        GLOBAL_CACHE.with_borrow_mut(|handle| {
-            let (db_nonce, revision) = db.nonce_and_revision();
-            if handle.revision != revision || db_nonce != handle.db_nonce {
-                *handle = Cache { cache: GlobalCache::default(), revision, db_nonce };
-            }
-        })
-    }
-
-    #[inline]
-    pub(super) fn borrow_assume_valid<'db, T>(
-        db: &'db dyn HirDatabase,
-        f: impl FnOnce(&mut GlobalCache<DbInterner<'db>>) -> T,
-    ) -> T {
-        if cfg!(debug_assertions) {
-            let get_state =
-                || GLOBAL_CACHE.with_borrow(|handle| (handle.db_nonce, handle.revision));
-            let old_state = get_state();
-            reinit_cache(db);
-            let new_state = get_state();
-            assert_eq!(old_state, new_state, "you assumed the cache is valid!");
-        }
-
-        GLOBAL_CACHE.with_borrow_mut(|handle| {
-            // SAFETY: The values in the cache are interned, which are freed only by the collection that
-            // needs `salsa::Exclusive`, so they are valid for as long as the database is borrowed (`'db`),
-            // and the cache is cleared when the database or its revision is not the one it was made for.
-            // The interner that asks is made by `new_with`, which makes the cache ready, and is not `Send`
-            // (see its `thread` field), so it asks on the thread whose cache that was. What stays to the
-            // debug assertion above: a second database used on this thread between the two.
-            f(unsafe {
-                std::mem::transmute::<
-                    &mut GlobalCache<DbInterner<'static>>,
-                    &mut GlobalCache<DbInterner<'db>>,
-                >(&mut handle.cache)
-            })
-        })
-    }
-
-    /// Clears the thread-local trait solver cache.
-    ///
-    /// Should be called before getting memory usage estimations, as the solver cache
-    /// is per-revision and usually should be excluded from estimations.
-    pub fn clear_tls_solver_cache() {
-        GLOBAL_CACHE.with_borrow_mut(|handle| *handle = Cache::default());
-    }
+impl salsa::Scratch for SolverCache {
+    type At<'db> = rustc_type_ir::search_graph::GlobalCache<DbInterner<'db>>;
 }
 
 impl WorldExposer for intern::GarbageCollector {
@@ -2573,8 +2496,7 @@ impl WorldExposer for intern::GarbageCollector {
 ///
 /// `exclusive` is the proof that it is safe to: it holds the mutable borrow of the database, so no
 /// type that was borrowed from it is alive, and the other handles were cancelled and drained when it
-/// was made. What is held in a thread's own cache (`clear_tls_solver_cache`) is for the caller to
-/// have cleared first.
+/// was made.
 pub fn collect_ty_garbage(_exclusive: &salsa::Exclusive<'_>) {
     let mut gc = intern::GarbageCollector::default();
 

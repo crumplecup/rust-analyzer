@@ -410,7 +410,6 @@ impl flags::AnalysisStats {
 
         let db = host.raw_database_mut();
         db.trigger_lru_eviction();
-        hir::clear_tls_solver_cache();
         let exclusive = db.exclusive();
         hir::collect_ty_garbage(&exclusive);
 
