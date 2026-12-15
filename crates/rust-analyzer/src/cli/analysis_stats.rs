@@ -1751,6 +1751,11 @@ fn report_fetches_by_query() {
         report_metric(&format!("reads new {name}"), new, "#");
         report_metric(&format!("reads repeated {name}"), repeat, "#");
     }
+    // The places the reads were made from: which line of the program reads the same result over and over.
+    for (query, file, line, hits) in ide_db::base_db::salsa::hits_by_site().into_iter().take(200) {
+        let place = format!("{}.{line}", file.replace(':', "."));
+        report_metric(&format!("site {} {place}", query.replace(':', ".")), hits, "#");
+    }
     report_metric("fetch hits", hits, "#");
     report_metric("fetch cold", cold, "#");
     report_metric("executed", executed, "#");
