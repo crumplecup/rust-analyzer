@@ -20,6 +20,7 @@ use rustc_type_ir::{
     inherent::{AdtDef as _, IntoKind as _},
 };
 use test_fixture::WithFixture;
+use test_utils::{bench, skip_slow_tests};
 
 use crate::next_solver::ImplTraitIdx;
 
@@ -286,79 +287,115 @@ fn a_type_is_not_restored_where_no_database_is_attached() {
     assert!(error.to_string().contains("database attached"), "{error}");
 }
 
+/// Function pointers of every header, trait objects, patterns and an unsafe binder: the types that
+/// carry a marker field, which restoring them needs an interner for.
+fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
+    let interner = DbInterner::new_no_crate(db);
+    let u8 = ty(TyKind::Uint(UintTy::U8));
+    let never = ty(TyKind::Never);
+    let vars = BoundVarKinds::new_from_slice(&[
+        BoundVariableKind::Region(BoundRegionKind::Anon),
+        BoundVariableKind::Ty(BoundTyKind::Anon),
+        BoundVariableKind::Ty(BoundTyKind::Param(SolverDefId::TraitId(items.tr))),
+        BoundVariableKind::Region(BoundRegionKind::Named(SolverDefId::FunctionId(items.function))),
+        BoundVariableKind::Const,
+    ]);
+    let header =
+        |abi, safety, variadic| FnHeader { fn_sig_kind: FnSigKind::new(abi, safety, variadic) };
+    let mut types = Vec::new();
+    for abi in [ExternAbi::Rust, ExternAbi::C { unwind: false }, ExternAbi::C { unwind: true }] {
+        for safety in [Safety::Safe, Safety::Unsafe] {
+            for variadic in [false, true] {
+                types.push(ty(TyKind::FnPtr(
+                    Binder::bind_with_vars(sig(&[u8, never]), vars),
+                    header(abi, safety, variadic),
+                )));
+            }
+        }
+    }
+    types.push(ty(TyKind::FnPtr(
+        Binder::bind_with_vars(sig(&[]), BoundVarKinds::new_from_slice(&[])),
+        header(ExternAbi::Rust, Safety::Safe, false),
+    )));
+
+    let trait_ref =
+        ExistentialTraitRef::new_from_args(interner, TraitIdWrapper(items.tr), args(&[u8.into()]));
+    let projection = ExistentialProjection::new_from_args(
+        interner,
+        TraitAssocTermId(TermId::TypeAliasId(items.alias)),
+        args(&[]),
+        u8.into(),
+    );
+    types.push(object(&[ExistentialPredicate::Trait(trait_ref)], vars));
+    types.push(object(
+        &[
+            ExistentialPredicate::Trait(trait_ref),
+            ExistentialPredicate::Projection(projection),
+            ExistentialPredicate::AutoTrait(TraitIdWrapper(items.tr)),
+        ],
+        vars,
+    ));
+
+    let five = Const::new_without_interner(ConstKind::Value(ValueConst::new(
+        u8,
+        ValTreeKind::Leaf(ScalarInt::try_from_uint(5u8, Size::from_bytes(1)).unwrap()),
+    )));
+    let patterns = [
+        PatternKind::NotNull,
+        PatternKind::Range { start: five, end: five },
+        PatternKind::Or(PatList::new_from_slice(&[
+            Pattern::new(interner, PatternKind::NotNull),
+            Pattern::new(interner, PatternKind::Range { start: five, end: five }),
+        ])),
+    ];
+    types.extend(patterns.map(|kind| ty(TyKind::Pat(u8, Pattern::new(interner, kind)))));
+    types.push(ty(TyKind::UnsafeBinder(Binder::bind_with_vars(u8, vars).into())));
+    types
+}
+
 #[test]
 fn function_pointers_trait_objects_patterns_and_unsafe_binders_are_restored_as_they_were_saved() {
     let db = TestDB::with_files(FIXTURE);
     let items = items(&db);
+    restoring(&db, || assert_round_trips(&marker_types(&db, &items)));
+}
+
+/// The cost of restoring a stored type, which is what `RestoringInterner` is on the way of: the
+/// types are written once, and read `RA_BENCH_ROUNDS` times over (default 20) in `restore_all`.
+/// For instructions, run it under callgrind with `--toggle-collect=*restore_all*`, at two numbers of
+/// rounds, and divide the difference by the types restored.
+#[test]
+fn benchmark_restore_stored_types() {
+    if skip_slow_tests() {
+        return;
+    }
+    let db = TestDB::with_files(FIXTURE);
+    let items = items(&db);
+    let saved: Vec<Vec<u8>> = marker_types(&db, &items)
+        .iter()
+        .map(|it| rmp_serde::to_vec(&it.store()).expect("a type can be saved"))
+        .collect();
+    let rounds = std::env::var("RA_BENCH_ROUNDS").ok().and_then(|it| it.parse().ok()).unwrap_or(20);
     restoring(&db, || {
-        let interner = DbInterner::new_no_crate(&db);
-        let u8 = ty(TyKind::Uint(UintTy::U8));
-        let never = ty(TyKind::Never);
-        let vars = BoundVarKinds::new_from_slice(&[
-            BoundVariableKind::Region(BoundRegionKind::Anon),
-            BoundVariableKind::Ty(BoundTyKind::Anon),
-            BoundVariableKind::Ty(BoundTyKind::Param(SolverDefId::TraitId(items.tr))),
-            BoundVariableKind::Region(BoundRegionKind::Named(SolverDefId::FunctionId(
-                items.function,
-            ))),
-            BoundVariableKind::Const,
-        ]);
-        let header =
-            |abi, safety, variadic| FnHeader { fn_sig_kind: FnSigKind::new(abi, safety, variadic) };
-        let mut types = Vec::new();
-        for abi in [ExternAbi::Rust, ExternAbi::C { unwind: false }, ExternAbi::C { unwind: true }]
-        {
-            for safety in [Safety::Safe, Safety::Unsafe] {
-                for variadic in [false, true] {
-                    types.push(ty(TyKind::FnPtr(
-                        Binder::bind_with_vars(sig(&[u8, never]), vars),
-                        header(abi, safety, variadic),
-                    )));
-                }
-            }
-        }
-        types.push(ty(TyKind::FnPtr(
-            Binder::bind_with_vars(sig(&[]), BoundVarKinds::new_from_slice(&[])),
-            header(ExternAbi::Rust, Safety::Safe, false),
-        )));
-
-        let trait_ref = ExistentialTraitRef::new_from_args(
-            interner,
-            TraitIdWrapper(items.tr),
-            args(&[u8.into()]),
-        );
-        let projection = ExistentialProjection::new_from_args(
-            interner,
-            TraitAssocTermId(TermId::TypeAliasId(items.alias)),
-            args(&[]),
-            u8.into(),
-        );
-        types.push(object(&[ExistentialPredicate::Trait(trait_ref)], vars));
-        types.push(object(
-            &[
-                ExistentialPredicate::Trait(trait_ref),
-                ExistentialPredicate::Projection(projection),
-                ExistentialPredicate::AutoTrait(TraitIdWrapper(items.tr)),
-            ],
-            vars,
-        ));
-
-        let five = Const::new_without_interner(ConstKind::Value(ValueConst::new(
-            u8,
-            ValTreeKind::Leaf(ScalarInt::try_from_uint(5u8, Size::from_bytes(1)).unwrap()),
-        )));
-        let patterns = [
-            PatternKind::NotNull,
-            PatternKind::Range { start: five, end: five },
-            PatternKind::Or(PatList::new_from_slice(&[
-                Pattern::new(interner, PatternKind::NotNull),
-                Pattern::new(interner, PatternKind::Range { start: five, end: five }),
-            ])),
-        ];
-        types.extend(patterns.map(|kind| ty(TyKind::Pat(u8, Pattern::new(interner, kind)))));
-        types.push(ty(TyKind::UnsafeBinder(Binder::bind_with_vars(u8, vars).into())));
-        assert_round_trips(&types);
+        let restored = {
+            let _b = bench("restore stored types");
+            restore_all(&saved, rounds)
+        };
+        assert_eq!(restored, saved.len() * rounds);
     });
+}
+
+#[inline(never)]
+fn restore_all(saved: &[Vec<u8>], rounds: usize) -> usize {
+    let mut restored = 0;
+    for _ in 0..rounds {
+        for bytes in saved {
+            let back: StoredTy = rmp_serde::from_slice(bytes).expect("a type can be restored");
+            std::hint::black_box(&back);
+            restored += 1;
+        }
+    }
+    restored
 }
 
 #[test]

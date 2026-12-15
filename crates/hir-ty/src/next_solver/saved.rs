@@ -332,19 +332,27 @@ impl SavedMutability {
 /// What is needed to build the types that have a marker field, which take an interner (an alias,
 /// an unevaluated constant, an existential predicate) and use it for an assertion that is not made
 /// here. It is of the database that is attached to the thread, which for a restore is an empty one
-/// that nothing is asked of. Having one is the proof that a database is attached: the only way to
-/// get one asks.
+/// that nothing is asked of.
+///
+/// It is only given to the closure of [`Self::scope`], which is for every `'db`: what is built with it
+/// is of a lifetime that the closure cannot name, so it can leave as a stored value (which has none)
+/// and in no other form.
 #[derive(Clone, Copy)]
 pub(crate) struct RestoringInterner<'db>(DbInterner<'db>);
 
-impl<'db> RestoringInterner<'db> {
-    pub(crate) fn current() -> Option<Self> {
-        is_db_attached().then(|| Self(DbInterner::conjure()))
+impl RestoringInterner<'_> {
+    /// Runs `f` with the interner to restore with, or gives `None` when no database is attached.
+    pub(crate) fn scope<R>(f: impl for<'db> FnOnce(RestoringInterner<'db>) -> R) -> Option<R> {
+        is_db_attached().then(|| {
+            crate::with_attached_db(|db| f(RestoringInterner(DbInterner::new_no_crate(db))))
+        })
     }
 
-    /// The interner to restore with, or the error that a deserializer gives when there is none.
-    pub(crate) fn expected<E: serde::de::Error>() -> Result<Self, E> {
-        Self::current()
+    /// As [`Self::scope`], with the error that a deserializer gives when there is no database.
+    pub(crate) fn scope_or_error<R, E: serde::de::Error>(
+        f: impl for<'db> FnOnce(RestoringInterner<'db>) -> R,
+    ) -> Result<R, E> {
+        Self::scope(f)
             .ok_or_else(|| E::custom("a type is restored with a database attached, and none is"))
     }
 }
@@ -466,7 +474,7 @@ impl SavedTy {
             // Made once for the database: a type that a thousand values name is built the first time and is the same type after.
             let ty = salsa::rows::cached(salsa::rows::RowId::new(*row), |bytes| {
                 let saved: SavedTy = rmp_serde::from_slice(bytes).ok()?;
-                Some(saved.to(RestoringInterner::current()?).store())
+                RestoringInterner::scope(|i| saved.to(i).store())
             })
             .unwrap_or_else(|| panic!("row {row} of a saved type is not in the table of the file"));
             return ty.as_ref(i.0);
@@ -950,7 +958,7 @@ impl Serialize for StoredTy {
 impl<'de> Deserialize<'de> for StoredTy {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let saved = SavedTy::deserialize(deserializer)?;
-        Ok(saved.to(RestoringInterner::expected()?).store())
+        RestoringInterner::scope_or_error(|i| saved.to(i).store())
     }
 }
 
@@ -969,7 +977,7 @@ impl Serialize for StoredGenericArgs {
 impl<'de> Deserialize<'de> for StoredGenericArgs {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let saved = Vec::<SavedArg>::deserialize(deserializer)?;
-        Ok(SavedArg::args(&saved, RestoringInterner::expected()?).store())
+        RestoringInterner::scope_or_error(|i| SavedArg::args(&saved, i).store())
     }
 }
 
@@ -988,9 +996,10 @@ impl Serialize for StoredTys {
 impl<'de> Deserialize<'de> for StoredTys {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let saved = Vec::<SavedTy>::deserialize(deserializer)?;
-        let i = RestoringInterner::expected()?;
-        let tys: Vec<Ty<'_>> = saved.iter().map(|ty| ty.to(i)).collect();
-        Ok(Tys::new_from_slice(&tys).store())
+        RestoringInterner::scope_or_error(|i| {
+            let tys: Vec<Ty<'_>> = saved.iter().map(|ty| ty.to(i)).collect();
+            Tys::new_from_slice(&tys).store()
+        })
     }
 }
 
@@ -1009,7 +1018,7 @@ impl Serialize for StoredTerm {
 impl<'de> Deserialize<'de> for StoredTerm {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let saved = SavedTerm::deserialize(deserializer)?;
-        Ok(saved.to(RestoringInterner::expected()?).store())
+        RestoringInterner::scope_or_error(|i| saved.to(i).store())
     }
 }
 
@@ -1028,6 +1037,6 @@ impl Serialize for StoredGenericArg {
 impl<'de> Deserialize<'de> for StoredGenericArg {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let saved = SavedArg::deserialize(deserializer)?;
-        Ok(saved.to(RestoringInterner::expected()?).store())
+        RestoringInterner::scope_or_error(|i| saved.to(i).store())
     }
 }
