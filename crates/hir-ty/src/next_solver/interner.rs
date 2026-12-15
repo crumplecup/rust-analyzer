@@ -2499,10 +2499,12 @@ impl WorldExposer for intern::GarbageCollector {
 
 /// Frees the interned values that nothing refers to.
 ///
-/// `exclusive` is the proof that it is safe to: it holds the mutable borrow of the database, so no
-/// type that was borrowed from it is alive, and the other handles were cancelled and drained when it
-/// was made.
-pub fn collect_ty_garbage(_exclusive: &salsa::Exclusive<'_>) {
+/// `sole` is the proof that it is safe to. The interner is shared by every database of the process,
+/// so exclusive access to one is not enough: `sole` is made from `salsa::Exclusive`, which holds the
+/// mutable borrow of the database (so no type that was borrowed from it is alive, and the other handles
+/// were cancelled and drained), and says that there is no other database whose threads could hold a
+/// type that is not counted, and that none can be made until it is dropped.
+pub fn collect_ty_garbage(_sole: &salsa::Sole<'_>) {
     let mut gc = intern::GarbageCollector::default();
 
     gc.add_storage::<super::consts::ConstInterned>();
@@ -2529,7 +2531,7 @@ pub fn collect_ty_garbage(_exclusive: &salsa::Exclusive<'_>) {
     gc.add_slice_storage::<crate::mir::ProjectionStorage>();
 
     // SAFETY:
-    //  - By `exclusive`, there are no unrecorded types.
+    //  - By `sole`, there are no unrecorded types: no database but the exclusively borrowed one exists.
     //  - We implement `GcInternedVisit` and `GcInternedSliceVisit` correctly for all types.
     //  - We added all storages (FIXME: it's too easy to forget to add a new storage here).
     unsafe { gc.collect() };

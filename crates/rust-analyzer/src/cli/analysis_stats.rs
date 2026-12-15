@@ -411,7 +411,9 @@ impl flags::AnalysisStats {
         let db = host.raw_database_mut();
         db.trigger_lru_eviction();
         let exclusive = db.exclusive();
-        hir::collect_ty_garbage(&exclusive);
+        if let Some(sole) = exclusive.sole() {
+            hir::collect_ty_garbage(&sole);
+        }
 
         let total_span = analysis_sw.elapsed();
         eprintln!("{:<20} {total_span}", "Total:");
