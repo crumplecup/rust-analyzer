@@ -65,6 +65,42 @@ fn a_collection_with_the_walk_leaves_every_body_as_it_was() {
     assert_eq!(inferred(&db), before);
 }
 
+/// A result of inference holds the types of its expressions as handles that are not counted: only the walk keeps
+/// them. After a collection, types that churn through the table take the place of what was freed, so a type
+/// that was freed while it was held reads back as another or as garbage.
+#[test]
+fn types_that_only_an_inference_result_holds_are_kept_by_the_walk() {
+    use hir_ty::next_solver::{DbInterner, Ty};
+    use rustc_type_ir::{UintTy, inherent::Ty as _};
+
+    let bodies = 16;
+    let mut db = TestDB::with_files(&fixture(bodies));
+    let before = inferred(&db);
+    assert_eq!(before.lines().count(), bodies);
+
+    let report = collect(&mut db);
+    assert!(report.collected, "this is the only database of its process (run under nextest)");
+    // Each body has a closure of its own, and every closure is a type that a result holds.
+    assert!(
+        report.traced >= bodies,
+        "the walk found {} of at least {} types that results hold",
+        report.traced,
+        bodies
+    );
+
+    // What was freed is reused by what is made now.
+    crate::attach_db(&db, || {
+        let interner = DbInterner::new_no_crate(&db);
+        let byte = Ty::new_uint(interner, UintTy::U8);
+        for n in 2..4000 {
+            let _ = Ty::new_tup(interner, &vec![byte; n]);
+        }
+    });
+    assert!(collect(&mut db).collected);
+
+    assert_eq!(inferred(&db), before);
+}
+
 /// The declared types of consts and statics, which a memo holds as a handle that is not counted: only the walk
 /// keeps them. Each is of a type of its own, so each is a value that only the walk can be keeping.
 fn declared(db: &TestDB) -> String {

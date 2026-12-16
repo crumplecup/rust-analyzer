@@ -29,7 +29,7 @@ impl<'db> InferenceContext<'db> {
                         if mutability == Mutability::Mut {
                             let source_ty = match adjustments.peek() {
                                 Some(prev_adj) => prev_adj.target.as_ref(interner),
-                                None => self.result.type_of_expr[tgt_expr].as_ref(interner),
+                                None => self.result.type_of_expr[tgt_expr],
                             };
                             if let Some(infer_ok) = Self::try_mutable_overloaded_place_op(
                                 &self.table,

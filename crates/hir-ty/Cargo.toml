@@ -24,7 +24,7 @@ either.workspace = true
 oorandom = "11.1.5"
 tracing = { workspace = true, features = ["attributes"] }
 rustc-hash.workspace = true
-la-arena.workspace = true
+la-arena = { workspace = true, features = ["salsa"] }
 triomphe.workspace = true
 indexmap.workspace = true
 rustc_apfloat = "0.2.3"

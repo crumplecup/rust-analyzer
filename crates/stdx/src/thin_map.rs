@@ -19,7 +19,7 @@ pub use self::set::{ThinHashSet, ThinSet};
 pub use self::unsafe_encapsulation::ThinMap;
 
 #[derive(Clone, PartialEq)]
-#[cfg_attr(feature = "salsa", derive(salsa::SalsaValue))]
+#[cfg_attr(feature = "salsa", derive(salsa::Retained))]
 #[repr(align(2))]
 struct Align<T>(T);
 
@@ -36,7 +36,7 @@ enum ReprMut<'a, K, V, M> {
     Map(&'a mut M),
 }
 
-#[cfg_attr(feature = "salsa", derive(salsa::SalsaValue))]
+#[cfg_attr(feature = "salsa", derive(salsa::Retained))]
 enum Repr<K, V, M> {
     Thin(ThinReprVec<K, V>),
     Map(Box<Align<M>>),
@@ -915,10 +915,9 @@ mod unsafe_encapsulation {
     #[cfg(feature = "salsa")]
     impl<K, V, M> salsa::Trace for ThinMap<K, V, M>
     where
-        Repr<K, V, M>: salsa::SalsaValue,
-        K: salsa::SalsaValue,
-        V: salsa::SalsaValue,
-        M: salsa::SalsaValue,
+        K: salsa::Retained,
+        V: salsa::Retained,
+        M: salsa::Retained,
     {
         fn trace(&self, tracer: &mut dyn salsa::Tracer) {
             match self.repr_ref() {
@@ -933,21 +932,19 @@ mod unsafe_encapsulation {
         }
     }
 
-    // SAFETY: It holds a `Repr`, which is a `SalsaValue`, and `trace` says every entry of it.
+    // SAFETY: It holds a `Repr`, which is `Retained` when its parts are, and `trace` says every entry of it.
     #[cfg(feature = "salsa")]
     unsafe impl<K, V, M> salsa::Retained for ThinMap<K, V, M>
     where
-        Repr<K, V, M>: salsa::SalsaValue,
-        K: salsa::SalsaValue,
-        V: salsa::SalsaValue,
-        M: salsa::SalsaValue,
+        K: salsa::Retained,
+        V: salsa::Retained,
+        M: salsa::Retained,
     {
     }
 
     #[cfg(feature = "salsa")]
     unsafe impl<K, V, M> salsa::SalsaValue for ThinMap<K, V, M>
     where
-        Repr<K, V, M>: salsa::SalsaValue,
         K: salsa::SalsaValue,
         V: salsa::SalsaValue,
         M: salsa::SalsaValue,

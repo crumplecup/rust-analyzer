@@ -16,6 +16,7 @@ pub use map::{ArenaMap, Entry, OccupiedEntry, VacantEntry};
 
 /// The raw index of a value in an arena.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "salsa", derive(salsa::SalsaValue))]
 pub struct RawIdx(u32);
 
 impl RawIdx {
@@ -57,6 +58,7 @@ impl fmt::Display for RawIdx {
 }
 
 /// The index of a value allocated in an arena that holds `T`s.
+#[cfg_attr(feature = "salsa", derive(salsa::SalsaValue))]
 pub struct Idx<T> {
     raw: RawIdx,
     _ty: PhantomData<fn() -> T>,

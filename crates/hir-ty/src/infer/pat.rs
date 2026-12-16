@@ -943,7 +943,7 @@ impl<'db> InferenceContext<'db> {
         if let Some(existing_local_ty) = self.result.type_of_binding.get(var_id) {
             // If there are multiple arms, make sure they all agree on
             // what the type of the binding `x` ought to be.
-            _ = self.demand_eqtype(pat.into(), existing_local_ty.as_ref(self.interner()), local_ty);
+            _ = self.demand_eqtype(pat.into(), *existing_local_ty, local_ty);
         } else {
             self.write_binding_ty(var_id, local_ty);
         }

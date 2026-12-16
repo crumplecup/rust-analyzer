@@ -187,8 +187,8 @@ impl StoredGenericArg {
     /// collection that runs when a database is changed, which needs it exclusively, so what is borrowed
     /// from one lives as long as it is borrowed. `interner` is that borrow.
     #[inline]
-    pub fn as_ref<'db>(&self, interner: super::DbInterner<'db>) -> GenericArg<'db> {
-        _ = interner;
+    pub fn as_ref<'db>(&self, evidence: impl ::intern::Alive<'db>) -> GenericArg<'db> {
+        _ = evidence;
         GenericArg { ptr: self.ptr }
     }
 
@@ -236,6 +236,21 @@ impl salsa::Handle for GenericArg<'_> {
 
 salsa::handle! {
     impl<'db> GenericArg<'db>;
+}
+
+impl salsa::Handle for Term<'_> {
+    /// Where the interned type or const that this is lives.
+    #[inline]
+    fn address(&self) -> usize {
+        match self.kind() {
+            TermKind::Ty(it) => it.address(),
+            TermKind::Const(it) => it.address(),
+        }
+    }
+}
+
+salsa::handle! {
+    impl<'db> Term<'db>;
 }
 
 impl<'db> std::fmt::Debug for GenericArg<'db> {
@@ -357,8 +372,8 @@ impl StoredTerm {
     /// collection that runs when a database is changed, which needs it exclusively, so what is borrowed
     /// from one lives as long as it is borrowed. `interner` is that borrow.
     #[inline]
-    pub fn as_ref<'db>(&self, interner: super::DbInterner<'db>) -> Term<'db> {
-        _ = interner;
+    pub fn as_ref<'db>(&self, evidence: impl ::intern::Alive<'db>) -> Term<'db> {
+        _ = evidence;
         Term { ptr: self.ptr }
     }
 

@@ -293,7 +293,7 @@ impl<'db> InferenceContext<'db> {
             None => return,
         };
         debug!("convert_place_op_to_mutable: method={:?}", method);
-        self.result.method_resolutions.insert(expr, (method.def_id, method.args.store()));
+        self.result.method_resolutions.insert(expr, (method.def_id, method.args));
 
         let TyKind::Ref(region, _, Mutability::Mut) =
             method.sig.inputs_and_output.inputs()[0].kind()

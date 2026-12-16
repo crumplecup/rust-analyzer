@@ -17,7 +17,7 @@ use hir_def::{
 use la_arena::RawIdx;
 use thin_vec::ThinVec;
 
-use crate::next_solver::{StoredTerm, Term};
+use crate::next_solver::Term;
 use crate::{
     InferenceDiagnostic, Span, ThinFxHashMap, TyLoweringDiagnostic,
     db::{AnonConstId, HirDatabase},
@@ -65,7 +65,7 @@ pub(crate) struct PathDiagnosticCallbackData<'a> {
 
 pub(super) struct InferenceTyLoweringVarsCtx<'a, 'db> {
     pub(super) table: &'a mut InferenceTable<'db>,
-    pub(super) term_of_term_placeholders: &'a mut ThinFxHashMap<TermRefIdPacked, StoredTerm>,
+    pub(super) term_of_term_placeholders: &'a mut ThinFxHashMap<TermRefIdPacked, Term<'db>>,
 }
 
 impl<'db> TyLoweringInferVarsCtx<'db> for InferenceTyLoweringVarsCtx<'_, 'db> {
@@ -73,7 +73,7 @@ impl<'db> TyLoweringInferVarsCtx<'db> for InferenceTyLoweringVarsCtx<'_, 'db> {
         let ty = self.table.infer_ctxt.next_ty_var(span);
 
         if let Span::TypeRefId(type_ref) = span {
-            self.term_of_term_placeholders.insert(type_ref.into(), Term::from(ty).store());
+            self.term_of_term_placeholders.insert(type_ref.into(), Term::from(ty));
         }
 
         ty
@@ -87,7 +87,7 @@ impl<'db> TyLoweringInferVarsCtx<'db> for InferenceTyLoweringVarsCtx<'_, 'db> {
             _ => None,
         };
         if let Some(key) = term_ref {
-            self.term_of_term_placeholders.insert(key, Term::from(const_).store());
+            self.term_of_term_placeholders.insert(key, Term::from(const_));
         }
 
         const_

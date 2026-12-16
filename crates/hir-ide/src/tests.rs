@@ -274,10 +274,9 @@ fn check_impl(
             let inference_result = InferenceResult::of(&db, def);
 
             for (pat, ty) in inference_result.type_of_pat.iter() {
-                let mut ty = ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db));
+                let mut ty = *ty;
                 if let Pat::Bind { id, .. } = store[pat] {
-                    ty = inference_result.type_of_binding[id]
-                        .as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db));
+                    ty = inference_result.type_of_binding[id];
                 }
                 let node = match pat_node(source_map, pat, &db) {
                     Some(value) => value,
@@ -295,7 +294,7 @@ fn check_impl(
             }
 
             for (expr, ty) in inference_result.type_of_expr.iter() {
-                let ty = ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db));
+                let ty = *ty;
                 let node = match expr_node(source_map, expr, &db) {
                     Some(value) => value,
                     None => continue,
@@ -492,10 +491,7 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
                 if let Some(syntax_ptr) = syntax_ptr {
                     let root = syntax_ptr.file_id.parse_or_expand(&db);
                     let node = syntax_ptr.map(|ptr| ptr.to_node(&root).syntax().clone());
-                    types.push((
-                        node,
-                        ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
-                    ));
+                    types.push((node, *ty));
                 }
             }
 
@@ -510,10 +506,7 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
                     }
                     Err(SyntheticSyntax) => continue,
                 };
-                types.push((
-                    node.clone(),
-                    ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
-                ));
+                types.push((node.clone(), *ty));
                 if let Some(mismatch) = type_mismatch_for_node.get(&pat.into()) {
                     mismatches.push((node, *mismatch));
                 }
@@ -527,10 +520,7 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
                     }
                     Err(SyntheticSyntax) => continue,
                 };
-                types.push((
-                    node.clone(),
-                    ty.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
-                ));
+                types.push((node.clone(), *ty));
                 if let Some(mismatch) = type_mismatch_for_node.get(&expr.into()) {
                     mismatches.push((node, *mismatch));
                 }

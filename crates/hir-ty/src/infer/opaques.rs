@@ -114,12 +114,12 @@ impl<'db> InferenceContext<'db> {
                     _ = self.demand_eqtype_fixme_no_diag(expected, hidden_type.ty);
                 }
 
-                self.result.type_of_opaque.insert(def_id, ty.ty.store());
+                self.result.type_of_opaque.insert(def_id, ty.ty);
 
                 continue;
             }
 
-            self.result.type_of_opaque.insert(def_id, self.types.types.error.store());
+            self.result.type_of_opaque.insert(def_id, self.types.types.error);
         }
     }
 

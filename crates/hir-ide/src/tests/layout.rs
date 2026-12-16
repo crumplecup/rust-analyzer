@@ -142,7 +142,7 @@ fn eval_expr(
             .unwrap()
             .0;
         let infer = InferenceResult::of(&db, DefWithBodyId::from(function_id));
-        let goal_ty = infer.type_of_binding[b].clone();
+        let goal_ty = infer.type_of_binding[b].store();
         let param_env = db.trait_environment(function_id.into());
         let krate = function_id.krate(&db);
         db.layout_of_ty(goal_ty, ParamEnvAndCrate { param_env, krate }.store())

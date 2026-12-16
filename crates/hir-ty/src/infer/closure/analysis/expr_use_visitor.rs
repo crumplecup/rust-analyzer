@@ -1468,13 +1468,8 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         hir_id: ExprOrPatIdPacked,
         var_id: BindingId,
     ) -> Result<PlaceWithOrigin> {
-        let var_ty = self.expect_and_resolve_type(
-            self.cx
-                .result
-                .type_of_binding
-                .get(var_id)
-                .map(|it| it.as_ref(self.cx.infcx().interner)),
-        )?;
+        let var_ty =
+            self.expect_and_resolve_type(self.cx.result.type_of_binding.get(var_id).copied())?;
 
         Ok(PlaceWithOrigin::new_no_projections(
             hir_id,

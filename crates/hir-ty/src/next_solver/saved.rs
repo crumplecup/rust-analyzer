@@ -1040,3 +1040,50 @@ impl<'de> Deserialize<'de> for StoredGenericArg {
         RestoringInterner::scope_or_error(|i| saved.to(i).store())
     }
 }
+
+/// Evidence that what is decoded is the value of a memo.
+///
+/// A handle is made from what was saved as the value of a memo is decoded, and then the memo holds it: the
+/// walk of the memos says it to the collection, which frees only what was not said. [`salsa::Restoring`]
+/// exists only while salsa decodes a memo's value, which it does with the database borrowed: no collection
+/// runs until it has ended.
+#[derive(Clone, Copy)]
+struct Restored(salsa::Restoring);
+
+impl Restored {
+    fn current<E: serde::de::Error>() -> Result<Self, E> {
+        salsa::Restoring::current().map(Self).ok_or_else(|| {
+            E::custom("a handle is restored as the value of a memo, and this is not one")
+        })
+    }
+}
+
+// SAFETY: A `Restored` exists only while salsa decodes the value of a memo, which it does with the database
+// borrowed, and a collection needs it exclusively. What is decoded is held by the memo afterwards, and the
+// walk that is made before any collection says it, by the `Retained` of the memo's value.
+unsafe impl<'db> intern::Alive<'db> for Restored {}
+
+macro_rules! handle_serde {
+    ($($handle:ident => $stored:ident),+ $(,)?) => {$(
+        impl Serialize for $handle<'_> {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                self.store().serialize(serializer)
+            }
+        }
+
+        impl<'de, 'db> Deserialize<'de> for $handle<'db> {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let evidence = Restored::current()?;
+                Ok($stored::deserialize(deserializer)?.as_ref(evidence))
+            }
+        }
+    )+};
+}
+
+handle_serde! {
+    Ty => StoredTy,
+    Tys => StoredTys,
+    GenericArgs => StoredGenericArgs,
+    Term => StoredTerm,
+    GenericArg => StoredGenericArg,
+}

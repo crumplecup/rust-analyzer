@@ -11,9 +11,11 @@ rust-version = "1.85"
 
 [dependencies]
 serde = { version = "1.0.219", optional = true }
+salsa = { workspace = true, optional = true }
 
 [features]
 serde = ["dep:serde"]
+salsa = ["dep:salsa"]
 
 [lints]
 workspace = true
