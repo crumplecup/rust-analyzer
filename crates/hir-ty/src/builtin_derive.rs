@@ -140,7 +140,7 @@ pub fn impl_trait<'db>(
         }
         BuiltinDeriveImplTrait::CoerceUnsized | BuiltinDeriveImplTrait::DispatchFromDyn => {
             let generic_params = GenericParams::of(db, loc.adt.into());
-            let interner = DbInterner::new_no_crate(db);
+            let interner = DbInterner::new_with(db, loc.adt.krate(db));
             let args = GenericArgs::identity_for_item(interner, loc.adt.into());
             let self_ty = Ty::new_adt(interner, loc.adt, args);
             let Some((pointee_param_idx, _, new_param_ty)) =

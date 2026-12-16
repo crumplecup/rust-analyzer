@@ -658,7 +658,7 @@ fn key_of(ty: SimplifiedType<'_>) -> Option<SavedSimplified> {
 /// was, the index is left as it was.
 #[salsa::tracked(returns(ref), persist)]
 fn inherent_impl_key(db: &dyn HirDatabase, impl_id: ImplId) -> InherentKey {
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, impl_id.krate(db));
     let self_ty = db.impl_self_ty(impl_id);
     let self_ty = self_ty.instantiate_identity().skip_norm_wip();
     let self_ty = simplify_type(interner, self_ty, TreatParams::InstantiateWithInfer);
@@ -827,7 +827,7 @@ fn trait_impl_key(db: &dyn HirDatabase, impl_id: ImplId) -> TraitImplKey {
         return TraitImplKey::Skipped;
     }
 
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, impl_id.krate(db));
     let trait_id = trait_ref.def_id.0;
     match simplify_type(interner, self_ty, TreatParams::InstantiateWithInfer) {
         Some(self_ty) => match key_of(self_ty) {

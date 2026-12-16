@@ -359,7 +359,7 @@ pub fn associated_type_shorthand_candidates(
     res: TypeNs,
     mut cb: impl FnMut(&Name, TypeAliasId) -> bool,
 ) -> Option<TypeAliasId> {
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, def.krate(db));
     let (def, param) = match res {
         TypeNs::GenericParam(param) => (def, param),
         TypeNs::SelfType(impl_) => {

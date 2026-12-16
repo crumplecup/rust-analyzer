@@ -18,7 +18,7 @@ use crate::{
     InferenceResult, ParamEnvAndCrate,
     db::HirDatabase,
     layout::{Layout, LayoutError},
-    next_solver::{DbInterner, GenericArgs},
+    next_solver::GenericArgs,
     setup_tracing,
     test_db::TestDB,
 };
@@ -84,7 +84,7 @@ fn eval_goal(
         })
         .unwrap();
     crate::attach_db(&db, || {
-        let interner = DbInterner::new_no_crate(&db);
+        let interner = crate::tests::test_interner(&db);
         let goal_ty = match adt_or_type_alias_id {
             Either::Left(adt_id) => crate::next_solver::Ty::new_adt(
                 interner,

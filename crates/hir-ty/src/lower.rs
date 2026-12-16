@@ -769,7 +769,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
                 return None;
             }
         };
-        Some(Pattern::new(self.interner, pat_kind))
+        Some(Pattern::new(pat_kind))
     }
 
     fn lower_fn_ptr(&mut self, fn_: &FnType) -> Ty<'db> {
@@ -1489,7 +1489,7 @@ pub(crate) fn impl_trait_query<'db>(
 ) -> Option<EarlyBinder<'db, TraitRef<'db>>> {
     impl_trait_with_diagnostics(db, impl_id)
         .as_ref()
-        .map(|it| EarlyBinder::bind(it.value.get(DbInterner::new_no_crate(db))))
+        .map(|it| EarlyBinder::bind(it.value.get(DbInterner::new_with(db, impl_id.krate(db)))))
 }
 
 #[salsa::tracked(returns(ref), cycle_result = impl_trait_with_diagnostics_cycle_result)]
@@ -1622,14 +1622,9 @@ impl ValueTyDefId {
 /// the constructor function `(usize) -> Foo` which lives in the values
 /// namespace.
 pub(crate) fn ty_query<'db>(db: &'db dyn HirDatabase, def: TyDefId) -> EarlyBinder<'db, Ty<'db>> {
-    let interner = DbInterner::new_no_crate(db);
     match def {
-        TyDefId::BuiltinType(it) => EarlyBinder::bind(Ty::from_builtin_type(interner, it)),
-        TyDefId::AdtId(it) => EarlyBinder::bind(Ty::new_adt(
-            interner,
-            it,
-            GenericArgs::identity_for_item(interner, it.into()),
-        )),
+        TyDefId::BuiltinType(it) => EarlyBinder::bind(Ty::from_builtin_type(it)),
+        TyDefId::AdtId(it) => type_for_adt(db, it),
         TyDefId::TypeAliasId(it) => {
             EarlyBinder::bind(db.type_for_type_alias_with_diagnostics(it).value.value)
         }
@@ -1639,7 +1634,7 @@ pub(crate) fn ty_query<'db>(db: &'db dyn HirDatabase, def: TyDefId) -> EarlyBind
 /// Build the declared type of a function. This should not need to look at the
 /// function body.
 fn type_for_fn<'db>(db: &'db dyn HirDatabase, def: FunctionId) -> EarlyBinder<'db, Ty<'db>> {
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, def.krate(db));
     EarlyBinder::bind(Ty::new_fn_def(
         interner,
         CallableDefId::FunctionId(def).into(),
@@ -1720,7 +1715,7 @@ fn type_for_struct_constructor<'db>(
         FieldsShape::Record => None,
         FieldsShape::Unit => Some(type_for_adt(db, def.into())),
         FieldsShape::Tuple => {
-            let interner = DbInterner::new_no_crate(db);
+            let interner = DbInterner::new_with(db, def.krate(db));
             let def = CallableDefId::StructId(def);
             Some(EarlyBinder::bind(Ty::new_fn_def(
                 interner,
@@ -1741,7 +1736,7 @@ fn type_for_enum_variant_constructor<'db>(
         FieldsShape::Record => None,
         FieldsShape::Unit => Some(type_for_adt(db, def.loc(db).parent.into())),
         FieldsShape::Tuple => {
-            let interner = DbInterner::new_no_crate(db);
+            let interner = DbInterner::new_with(db, def.krate(db));
             let def = CallableDefId::EnumVariantId(def);
             Some(EarlyBinder::bind(Ty::new_fn_def(
                 interner,
@@ -1772,7 +1767,7 @@ pub(crate) fn type_for_type_alias_with_diagnostics<'db>(
     t: TypeAliasId,
 ) -> TyLoweringResult<'db, WithDefinedOpaques<'db, Ty<'db>>> {
     let type_alias_data = TypeAliasSignature::of(db, t);
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, t.krate(db));
     if type_alias_data.flags.contains(TypeAliasFlags::IS_EXTERN) {
         TyLoweringResult::empty(WithDefinedOpaques {
             value: Ty::new_foreign(interner, t.into()),
@@ -1804,12 +1799,12 @@ pub(crate) fn type_for_type_alias_with_diagnostics<'db>(
 }
 
 pub(crate) fn type_for_type_alias_with_diagnostics_cycle_result<'db>(
-    db: &'db dyn HirDatabase,
+    _db: &'db dyn HirDatabase,
     _: salsa::Id,
     _adt: TypeAliasId,
 ) -> TyLoweringResult<'db, WithDefinedOpaques<'db, Ty<'db>>> {
     TyLoweringResult::empty(WithDefinedOpaques {
-        value: Ty::new_error(DbInterner::new_no_crate(db), ErrorGuaranteed),
+        value: crate::next_solver::default_types().types.error,
         impl_traits: ThinVec::new(),
     })
 }
@@ -1845,11 +1840,11 @@ pub(crate) fn impl_self_ty_with_diagnostics<'db>(
 }
 
 pub(crate) fn impl_self_ty_with_diagnostics_cycle_result<'db>(
-    db: &'db dyn HirDatabase,
+    _db: &'db dyn HirDatabase,
     _: salsa::Id,
     _impl_id: ImplId,
 ) -> TyLoweringResult<'db, Ty<'db>> {
-    TyLoweringResult::empty(Ty::new_error(DbInterner::new_no_crate(db), ErrorGuaranteed))
+    TyLoweringResult::empty(crate::next_solver::default_types().types.error)
 }
 
 pub(crate) fn const_param_ty<'db>(db: &'db dyn HirDatabase, def: ConstParamId) -> Ty<'db> {
@@ -2848,7 +2843,7 @@ fn generic_predicates<'db>(
     let store = generics.store();
     let generics = &OnceCell::from(generics);
     let resolver = def.resolver(db);
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, resolver.krate());
     let mut ctx = TyLoweringContext::new(
         db,
         &resolver,
@@ -2884,7 +2879,7 @@ fn generic_predicates<'db>(
         }
     }
 
-    push_const_arg_has_type_predicates(db, &mut own_predicates, generics);
+    push_const_arg_has_type_predicates(interner, &mut own_predicates, generics);
 
     if let Some(sized_trait) = sized_trait {
         let mut add_sized_clause = |param_idx, param_id, param_data| {
@@ -2976,12 +2971,12 @@ fn generic_predicates<'db>(
 }
 
 fn push_const_arg_has_type_predicates<'db>(
-    db: &'db dyn HirDatabase,
+    interner: DbInterner<'db>,
     predicates: &mut Vec<Clause<'db>>,
     generics: &SingleGenerics<'db>,
 ) {
+    let db = interner.db;
     let mut const_param_tys = None;
-    let interner = DbInterner::new_no_crate(db);
     generics.iter_with_idx().for_each(|(param_index, param_id, _)| {
         let GenericParamId::ConstParamId(param_id) = param_id else { return };
 
@@ -3121,7 +3116,7 @@ pub(crate) fn fn_sig_for_fn<'db>(
 ) -> TyLoweringResult<'db, WithDefinedOpaques<'db, HeldPolyFnSig<'db>>> {
     let data = FunctionSignature::of(db, def);
     let resolver = def.resolver(db);
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, resolver.krate());
     let generics = OnceCell::new();
     let mut ctx_params = TyLoweringContext::new(
         db,
@@ -3172,7 +3167,7 @@ pub(crate) fn fn_sig_for_fn<'db>(
 }
 
 fn type_for_adt<'db>(db: &'db dyn HirDatabase, adt: AdtId) -> EarlyBinder<'db, Ty<'db>> {
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, adt.krate(db));
     let args = GenericArgs::identity_for_item(interner, adt.into());
     let ty = Ty::new_adt(interner, adt, args);
     EarlyBinder::bind(ty)
@@ -3227,7 +3222,7 @@ pub(crate) fn associated_type_by_name_including_super_traits_allow_ambiguity<'db
         return None;
     };
     let &(assoc_type, trait_args) = assoc_type;
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, trait_ref.def_id.0.krate(db));
     Some((
         assoc_type,
         EarlyBinder::bind(trait_args).instantiate(interner, trait_ref.args).skip_norm_wip(),

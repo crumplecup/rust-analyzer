@@ -116,10 +116,9 @@ fn args<'db>(args: &[GenericArg<'db>]) -> GenericArgs<'db> {
 
 /// Written, and read as a restore reads: it is the same type.
 fn assert_round_trips(db: &TestDB, types: &[Ty<'_>]) {
-    let interner = DbInterner::new_no_crate(db);
     for &it in types {
         let bytes = rmp_serde::to_vec(&it).expect("a type can be saved");
-        let back = restore_ty(&bytes, interner).expect("a type can be restored");
+        let back = restore_ty(&bytes, db).expect("a type can be restored");
         assert_eq!(back, it, "{it:?} was not restored as it was saved");
     }
 }
@@ -180,7 +179,7 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
     let db = TestDB::with_files(FIXTURE);
     let items = items(&db);
     restoring(&db, || {
-        let interner = DbInterner::new_no_crate(&db);
+        let interner = crate::tests::test_interner(&db);
         let u8 = ty(TyKind::Uint(UintTy::U8));
         let mut types = Vec::new();
         for &id in &items.adts {
@@ -217,7 +216,7 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
             .find(|def| def.is_packed())
             .expect("the packed struct");
         let bytes = rmp_serde::to_vec(&ty(TyKind::Adt(packed, args(&[])))).unwrap();
-        let back = restore_ty(&bytes, interner).unwrap();
+        let back = restore_ty(&bytes, &db).unwrap();
         let TyKind::Adt(restored, _) = back.kind() else { panic!("an ADT") };
         assert!(restored.is_packed());
     });
@@ -294,7 +293,7 @@ fn a_type_is_not_restored_where_no_memo_is_decoded() {
 /// Function pointers of every header, trait objects, patterns and an unsafe binder: the types that
 /// carry a marker field, which restoring them needs an interner for.
 fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
-    let interner = DbInterner::new_no_crate(db);
+    let interner = crate::tests::test_interner(db);
     let u8 = ty(TyKind::Uint(UintTy::U8));
     let never = ty(TyKind::Never);
     let vars = BoundVarKinds::new_from_slice(&[
@@ -348,11 +347,11 @@ fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
         PatternKind::NotNull,
         PatternKind::Range { start: five, end: five },
         PatternKind::Or(PatList::new_from_slice(&[
-            Pattern::new(interner, PatternKind::NotNull),
-            Pattern::new(interner, PatternKind::Range { start: five, end: five }),
+            Pattern::new(PatternKind::NotNull),
+            Pattern::new(PatternKind::Range { start: five, end: five }),
         ])),
     ];
-    types.extend(patterns.map(|kind| ty(TyKind::Pat(u8, Pattern::new(interner, kind)))));
+    types.extend(patterns.map(|kind| ty(TyKind::Pat(u8, Pattern::new(kind)))));
     types.push(ty(TyKind::UnsafeBinder(Binder::bind_with_vars(u8, vars).into())));
     types
 }
@@ -391,11 +390,10 @@ fn benchmark_restore_stored_types() {
 
 #[inline(never)]
 fn restore_all(db: &TestDB, saved: &[Vec<u8>], rounds: usize) -> usize {
-    let interner = DbInterner::new_no_crate(db);
     let mut restored = 0;
     for _ in 0..rounds {
         for bytes in saved {
-            let back = restore_ty(bytes, interner).expect("a type can be restored");
+            let back = restore_ty(bytes, db).expect("a type can be restored");
             std::hint::black_box(&back);
             restored += 1;
         }
@@ -527,7 +525,7 @@ fn closures_coroutines_opaque_types_and_anonymous_constants_are_restored_as_they
                 ty(TyKind::CoroutineWitness(CoroutineIdWrapper(ids.coroutine), one)),
                 ty(TyKind::CoroutineClosure(CoroutineClosureIdWrapper(ids.coroutine_closure), one)),
                 ty(TyKind::Alias(AliasTy::new_from_args(
-                    DbInterner::new_no_crate(&db),
+                    crate::tests::test_interner(&db),
                     AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(ids.opaque) },
                     one,
                 ))),

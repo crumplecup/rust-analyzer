@@ -70,7 +70,7 @@ fn a_collection_with_the_walk_leaves_every_body_as_it_was() {
 /// that was freed while it was held reads back as another or as garbage.
 #[test]
 fn types_that_only_an_inference_result_holds_are_kept_by_the_walk() {
-    use hir_ty::next_solver::{DbInterner, Ty};
+    use hir_ty::next_solver::Ty;
     use rustc_type_ir::{UintTy, inherent::Ty as _};
 
     let bodies = 16;
@@ -90,7 +90,7 @@ fn types_that_only_an_inference_result_holds_are_kept_by_the_walk() {
 
     // What was freed is reused by what is made now.
     crate::attach_db(&db, || {
-        let interner = DbInterner::new_no_crate(&db);
+        let interner = crate::tests::test_interner(&db);
         let byte = Ty::new_uint(interner, UintTy::U8);
         for n in 2..4000 {
             let _ = Ty::new_tup(interner, &vec![byte; n]);

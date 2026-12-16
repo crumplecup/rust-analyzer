@@ -123,7 +123,7 @@ fn check_closure_captures(#[rust_analyzer::rust_fixture] ra_fixture: &str, expec
                     };
                     let place = display_place(db, body, &capture.place, captured_local);
                     let capture_ty = capture
-                        .captured_ty(db)
+                        .captured_ty(crate::next_solver::DbInterner::new_with(db, module.krate(db)))
                         .display_test(db, DisplayTarget::from_crate(db, module.krate(db)))
                         .to_string();
                     let spans = capture

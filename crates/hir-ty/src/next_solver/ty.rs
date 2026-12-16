@@ -28,7 +28,7 @@ use rustc_type_ir::{
 };
 
 use crate::{
-    db::{HirDatabase, InternedOpaqueTyId},
+    db::InternedOpaqueTyId,
     lower::GenericPredicates,
     next_solver::{
         AdtDef, AliasTy, Binder, CallableIdWrapper, Clause, ClauseKind, ClosureIdWrapper, Const,
@@ -209,10 +209,7 @@ impl<'db> Ty<'db> {
     pub fn new_array_opt(interner: DbInterner<'db>, ty: Ty<'db>, n: Option<u128>) -> Ty<'db> {
         Ty::new(
             interner,
-            TyKind::Array(
-                ty,
-                crate::consteval::usize_const(interner.db, n, interner.expect_crate()),
-            ),
+            TyKind::Array(ty, crate::consteval::usize_const(interner.db, n, interner.krate())),
         )
     }
 
@@ -691,11 +688,8 @@ impl<'db> Ty<'db> {
         ))
     }
 
-    pub fn from_builtin_type(
-        interner: DbInterner<'db>,
-        ty: hir_def::builtin_type::BuiltinType,
-    ) -> Ty<'db> {
-        let types = interner.default_types();
+    pub fn from_builtin_type(ty: hir_def::builtin_type::BuiltinType) -> Ty<'db> {
+        let types = crate::next_solver::default_types();
         match ty {
             hir_def::builtin_type::BuiltinType::Char => types.types.char,
             hir_def::builtin_type::BuiltinType::Bool => types.types.bool,
@@ -758,8 +752,8 @@ impl<'db> Ty<'db> {
     }
 
     // FIXME: Should this be here?
-    pub fn impl_trait_bounds(self, db: &'db dyn HirDatabase) -> Option<Vec<Clause<'db>>> {
-        let interner = DbInterner::new_no_crate(db);
+    pub fn impl_trait_bounds(self, interner: DbInterner<'db>) -> Option<Vec<Clause<'db>>> {
+        let db = interner.db;
 
         match self.kind() {
             TyKind::Alias(AliasTy { kind: AliasTyKind::Opaque { def_id }, args, .. }) => Some(

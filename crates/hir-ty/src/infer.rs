@@ -945,10 +945,9 @@ impl<'db> CapturedPlace<'db> {
 
     /// The type of the capture stored in the closure, which is different from the type of the captured place
     /// if we capture by reference.
-    pub fn captured_ty(&self, db: &'db dyn HirDatabase) -> Ty<'db> {
+    pub fn captured_ty(&self, interner: DbInterner<'db>) -> Ty<'db> {
         let place_ty = self.place.ty();
         let make_ref = |mutbl| {
-            let interner = DbInterner::new_no_crate(db);
             let region = Region::new_erased(interner);
             Ty::new_ref(interner, region, place_ty, mutbl)
         };
@@ -1357,13 +1356,12 @@ impl<'db> InferenceResult<'db> {
     /// Like [`Self::closure_captures_tys()`], but using [`CapturedPlace::captured_ty()`].
     pub fn closure_captures_captured_tys(
         &self,
-        db: &'db dyn HirDatabase,
+        interner: DbInterner<'db>,
         closure: ExprId,
     ) -> impl Iterator<Item = Ty<'db>> {
-        self.closures_data[&closure]
-            .min_captures
-            .values()
-            .flat_map(|captures| captures.iter().map(|capture| capture.captured_ty(db)))
+        self.closures_data[&closure].min_captures.values().flat_map(move |captures| {
+            captures.iter().map(move |capture| capture.captured_ty(interner))
+        })
     }
 
     pub fn is_skipped_ref_pat(&self, pat: PatId) -> bool {

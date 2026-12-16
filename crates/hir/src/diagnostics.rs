@@ -1969,7 +1969,7 @@ impl<'db> AnyDiagnostic<'db> {
         span: SpanSyntax,
         type_owner: TypeOwnerId,
     ) -> Option<AnyDiagnostic<'db>> {
-        let interner = DbInterner::new_no_crate(db);
+        let interner = DbInterner::new_with(db, type_owner.krate(db));
         Some(match d {
             SolverDiagnosticKind::TraitUnimplemented {
                 trait_predicate,

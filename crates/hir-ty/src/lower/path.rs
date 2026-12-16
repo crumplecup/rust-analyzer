@@ -2,7 +2,7 @@
 
 use either::Either;
 use hir_def::{
-    GenericDefId, GenericParamId, Lookup, TraitId, TypeParamId,
+    GenericDefId, GenericParamId, HasModule, Lookup, TraitId, TypeParamId,
     expr_store::{
         ExpressionStore, HygieneId,
         path::{
@@ -554,7 +554,7 @@ impl<'a, 'b, 'db> PathLoweringContext<'a, 'b, 'db> {
     fn lower_path_inner(&mut self, typeable: TyDefId, infer_args: bool, span: Span) -> Ty<'db> {
         let generic_def = match typeable {
             TyDefId::BuiltinType(builtinty) => {
-                return Ty::from_builtin_type(self.ctx.interner, builtinty);
+                return Ty::from_builtin_type(builtinty);
             }
             TyDefId::AdtId(it) => it.into(),
             TyDefId::TypeAliasId(it) => it.into(),
@@ -1163,7 +1163,7 @@ pub(crate) fn substs_from_args_and_bindings<'db>(
     explicit_self_ty: Option<Ty<'db>>,
     ctx: &mut impl GenericArgsLowerer<'db>,
 ) -> GenericArgs<'db> {
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, def.krate(db));
 
     tracing::debug!(?args_and_bindings);
 

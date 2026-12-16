@@ -274,7 +274,7 @@ impl<'db> SolverDelegate for SolverContext<'db> {
             Ok(ec) => Const::new_from_allocation(
                 self.interner,
                 &ec,
-                ParamEnvAndCrate { param_env, krate: self.interner.expect_crate() },
+                ParamEnvAndCrate { param_env, krate: self.interner.krate() },
             ),
             // FIXME: Not all evaluation errors should return an error const, rustc returns None on `EvaluateConstErr::{HasGenericsOrInfers, InvalidConstParamTy}`.
             Err(_) => Const::new_error(self.interner, ErrorGuaranteed),

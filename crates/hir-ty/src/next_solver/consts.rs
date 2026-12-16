@@ -127,7 +127,7 @@ impl<'db> Const<'db> {
     /// Creates an interned usize constant.
     pub fn from_target_usize(interner: DbInterner<'db>, n: u64) -> Self {
         let usize_ty = interner.default_types().types.usize;
-        let data_layout = interner.db.target_data_layout_or_default(interner.expect_crate());
+        let data_layout = interner.db.target_data_layout_or_default(interner.krate());
         Const::new_value(
             interner,
             ValTree::from_scalar_int(

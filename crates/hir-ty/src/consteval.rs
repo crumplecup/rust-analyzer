@@ -56,7 +56,7 @@ fn intern_const_ref<'db>(
     value: &Literal,
     ty: Ty<'db>,
 ) -> Option<Result<Const<'db>, CreateConstError<'db>>> {
-    let Ok(data_layout) = interner.db.target_data_layout(interner.expect_crate()) else {
+    let Ok(data_layout) = interner.db.target_data_layout(interner.krate()) else {
         return Some(Ok(Const::error(interner)));
     };
     let valtree = match (ty.kind(), value) {
@@ -183,7 +183,7 @@ pub(crate) fn literal_ty<'db>(
 
 /// Interns a possibly-unknown target usize
 pub fn usize_const<'db>(db: &'db dyn HirDatabase, value: Option<u128>, krate: Crate) -> Const<'db> {
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, krate);
     let value = match value {
         Some(value) => value,
         None => {
@@ -297,7 +297,7 @@ pub(crate) fn path_to_const<'a, 'db>(
     forbid_params_after: Option<u32>,
     path: &Path,
 ) -> Result<Const<'db>, CreateConstError<'db>> {
-    let interner = DbInterner::new_no_crate(db);
+    let interner = DbInterner::new_with(db, resolver.krate());
     let resolution = resolver
         .resolve_path_in_value_ns_fully(db, path, HygieneId::ROOT)
         .ok_or(CreateConstError::DoesNotResolve)?;

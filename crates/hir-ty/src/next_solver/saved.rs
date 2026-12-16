@@ -11,8 +11,9 @@
 //! that is numbered by the process (an inference variable), and saving the value fails and says
 //! so, where a type that restored as something else would be found by nobody.
 
+use base_db::Crate;
 use hir_def::{
-    ConstId, ConstParamId, LifetimeParamId, StaticId, TraitId, TypeAliasId, TypeParamId,
+    ConstId, ConstParamId, HasModule, LifetimeParamId, StaticId, TraitId, TypeAliasId, TypeParamId,
 };
 use macros::SerializeIndexed;
 use rustc_abi::{ExternAbi, Size};
@@ -24,8 +25,9 @@ use rustc_type_ir::{
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
+    ImplTraitId,
     db::{
-        AnonConstId, GeneralConstId, InternedClosureId, InternedCoroutineClosureId,
+        AnonConstId, GeneralConstId, HirDatabase, InternedClosureId, InternedCoroutineClosureId,
         InternedCoroutineId, InternedOpaqueTyId,
     },
     method_resolution::saved::{SavedDef, SavedFloat, SavedInt, SavedUint},
@@ -173,6 +175,19 @@ pub(crate) enum SavedAliasKind {
     Inherent(TypeAliasId),
     Free(TypeAliasId),
     Opaque(SavedOpaqueTyId),
+}
+
+impl SavedAliasKind {
+    /// The crate that the alias is in.
+    fn krate(&self, db: &dyn HirDatabase) -> Crate {
+        match self {
+            Self::Projection(id) | Self::Inherent(id) | Self::Free(id) => id.krate(db),
+            Self::Opaque(id) => match id.to().loc(db) {
+                ImplTraitId::ReturnTypeImplTrait(function, _) => function.krate(db),
+                ImplTraitId::TypeAliasImplTrait(alias, _) => alias.krate(db),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, Deserialize)]
@@ -338,14 +353,12 @@ impl SavedMutability {
 /// is of a lifetime that the closure cannot name, so it can leave as a stored value (which has none)
 /// and in no other form.
 #[derive(Clone, Copy)]
-pub(crate) struct RestoringInterner<'db>(DbInterner<'db>);
+pub(crate) struct RestoringInterner<'db>(&'db dyn HirDatabase);
 
 impl RestoringInterner<'_> {
     /// Runs `f` with the interner to restore with, or gives `None` when no database is attached.
     pub(crate) fn scope<R>(f: impl for<'db> FnOnce(RestoringInterner<'db>) -> R) -> Option<R> {
-        is_db_attached().then(|| {
-            crate::with_attached_db(|db| f(RestoringInterner(DbInterner::new_no_crate(db))))
-        })
+        is_db_attached().then(|| crate::with_attached_db(|db| f(RestoringInterner(db))))
     }
 
     /// As [`Self::scope`], with the error that a deserializer gives when there is no database.
@@ -503,8 +516,8 @@ impl SavedTy {
                 CallableIdWrapper::try_from(def.to()).expect("a function or a constructor"),
                 SavedArg::args(args, i),
             ),
-            Self::Alias(kind, args) => {
-                let kind = match *kind {
+            Self::Alias(saved_kind, args) => {
+                let kind = match *saved_kind {
                     SavedAliasKind::Projection(id) => {
                         AliasTyKind::Projection { def_id: TraitAssocTyId(id) }
                     }
@@ -516,7 +529,8 @@ impl SavedTy {
                         AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(id.to()) }
                     }
                 };
-                TyKind::Alias(AliasTy::new_from_args(i.0, kind, SavedArg::args(args, i)))
+                let interner = DbInterner::new_with(i.0, saved_kind.krate(i.0));
+                TyKind::Alias(AliasTy::new_from_args(interner, kind, SavedArg::args(args, i)))
             }
             Self::Bound(index, bound) => TyKind::Bound(index.to(), bound.to()),
             Self::Placeholder(universe, bound) => TyKind::Placeholder(PlaceholderType::new(
@@ -661,14 +675,20 @@ impl SavedExistential {
         let predicate = match &self.predicate {
             SavedExistentialPredicate::Trait(id, args) => {
                 ExistentialPredicate::Trait(ExistentialTraitRef::new_from_args(
-                    i.0,
+                    DbInterner::new_with(i.0, id.krate(i.0)),
                     TraitIdWrapper(*id),
                     SavedArg::args(args, i),
                 ))
             }
             SavedExistentialPredicate::Projection(id, args, term) => {
                 ExistentialPredicate::Projection(ExistentialProjection::new_from_args(
-                    i.0,
+                    DbInterner::new_with(
+                        i.0,
+                        match id {
+                            TermId::TypeAliasId(id) => id.krate(i.0),
+                            TermId::ConstId(id) => id.krate(i.0),
+                        },
+                    ),
                     TraitAssocTermId(*id),
                     SavedArg::args(args, i),
                     term.to(i),
@@ -712,19 +732,14 @@ impl SavedPattern {
     }
 
     fn to<'db>(&self, i: RestoringInterner<'db>) -> Pattern<'db> {
-        Pattern::new(
-            i.0,
-            match self {
-                Self::Range(start, end) => {
-                    PatternKind::Range { start: start.to(i), end: end.to(i) }
-                }
-                Self::Or(patterns) => {
-                    let patterns: Vec<_> = patterns.iter().map(|it| it.to(i)).collect();
-                    PatternKind::Or(PatList::new_from_slice(&patterns))
-                }
-                Self::NotNull => PatternKind::NotNull,
-            },
-        )
+        Pattern::new(match self {
+            Self::Range(start, end) => PatternKind::Range { start: start.to(i), end: end.to(i) },
+            Self::Or(patterns) => {
+                let patterns: Vec<_> = patterns.iter().map(|it| it.to(i)).collect();
+                PatternKind::Or(PatList::new_from_slice(&patterns))
+            }
+            Self::NotNull => PatternKind::NotNull,
+        })
     }
 }
 
@@ -1049,14 +1064,14 @@ impl<'de, 'db> Deserialize<'de> for GenericArg<'db> {
     }
 }
 
-/// A type as it is read from what was written by serializing it, for the borrow of the database that `interner` is of.
+/// A type as it is read from what was written by serializing it, for the borrow of the database `db`.
 /// A memo's value is read with [`Deserialize`], which says it is one; this is for what is read where none is (a test).
 pub fn restore_ty<'db>(
     bytes: &[u8],
-    interner: DbInterner<'db>,
+    db: &'db dyn HirDatabase,
 ) -> Result<Ty<'db>, rmp_serde::decode::Error> {
     let saved: SavedTy = rmp_serde::from_slice(bytes)?;
-    Ok(saved.to(RestoringInterner(interner)))
+    Ok(saved.to(RestoringInterner(db)))
 }
 
 /// Evidence that what is decoded is the value of a memo.

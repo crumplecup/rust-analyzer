@@ -36,7 +36,7 @@ use hir_ide::{
     diagnostics::unsafe_operations,
     infer_query_with_inspect,
     next_solver::{
-        AnyImplId, DbInterner,
+        AnyImplId,
         format_proof_tree::{ProofTreeData, dump_proof_tree_structured},
     },
 };
@@ -1826,7 +1826,7 @@ impl<'db> SemanticsImpl<'db> {
         subst: impl IntoIterator<Item = Type<'db>>,
     ) -> Option<Function> {
         let AnyFunctionId::FunctionId(func) = func.id else { return Some(func) };
-        let interner = DbInterner::new_no_crate(self.db);
+        let interner = env.interner(self.db);
         let mut subst = subst.into_iter();
         let substs = hir_ide::next_solver::GenericArgs::for_item(
             interner,

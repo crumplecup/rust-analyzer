@@ -354,7 +354,7 @@ impl<'db> InferCtxtBuilder<'db> {
         // We do not allow creating an InferCtxt for an Interner without a crate, because this means
         // an interner without a crate cannot access the cache, therefore constructing it doesn't need
         // to reinit the cache, and we construct a lot of no-crate interners.
-        self.interner.expect_crate();
+        self.interner.krate();
         let InferCtxtBuilder { interner } = *self;
         InferCtxt {
             interner,
@@ -389,7 +389,7 @@ impl<'db> InferCtxt<'db> {
         // FIXME: rustc removes defining opaques/generators here, should we?
         // https://github.com/rust-lang/rust/blob/bd4c6cc4aeef0eb9919c6f73c1e690677e9c6b38/compiler/rustc_infer/src/infer/mod.rs#L1676-L1697
         let typing_mode = self.typing_mode;
-        TypingEnv { typing_mode, krate: self.interner.expect_crate(), param_env }
+        TypingEnv { typing_mode, krate: self.interner.krate(), param_env }
     }
 
     /// Evaluates whether the predicate can be satisfied (by any means)

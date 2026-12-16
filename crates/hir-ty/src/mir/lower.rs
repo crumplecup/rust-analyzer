@@ -1137,7 +1137,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     let p = convert_place(self, &capture.place)?;
                     match capture.info.capture_kind {
                         UpvarCapture::ByRef(bk) => {
-                            let tmp_ty = capture.captured_ty(self.db);
+                            let tmp_ty = capture.captured_ty(self.interner());
                             // FIXME: Handle more than one span.
                             let capture_span = span(&capture.info.sources);
                             let tmp = self.temp(tmp_ty, current, capture_span)?.into();
@@ -2032,7 +2032,8 @@ pub fn mir_body_for_closure_query<'db>(
     let mut upvar_map: FxHashMap<LocalId, Vec<(&CapturedPlace<'db>, LocalId)>> =
         FxHashMap::default();
     for (capture_idx, capture) in captures.enumerate() {
-        let capture_local = ctx.result.locals.alloc(Local { ty: capture.captured_ty(db) });
+        let capture_local =
+            ctx.result.locals.alloc(Local { ty: capture.captured_ty(ctx.interner()) });
         ctx.push_storage_live_for_local(capture_local, current, MirSpan::Unknown)?;
         let mut projections = Vec::with_capacity(usize::from(is_by_ref_closure) + 1);
         if is_by_ref_closure {

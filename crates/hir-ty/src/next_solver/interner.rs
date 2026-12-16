@@ -325,30 +325,20 @@ unsafe impl<'db> intern::Alive<'db> for DbInterner<'db> {}
 #[derive(Debug, Copy, Clone)]
 pub struct DbInterner<'db> {
     pub db: &'db dyn HirDatabase,
-    krate: Option<Crate>,
-    lang_items: Option<&'db LangItems>,
+    krate: Crate,
+    lang_items: &'db LangItems,
     /// The solver cache is the thread's own, and was made ready on the thread that made the interner.
     thread: std::marker::PhantomData<*const ()>,
 }
 
 impl<'db> DbInterner<'db> {
-    /// Creates a new interner without an active crate. Good only for interning things, not for trait solving etc..
-    /// As a rule of thumb, when you create an `InferCtxt`, you need to provide the crate (and the block).
-    ///
-    /// Elaboration is a special kind: it needs lang items (for `Sized`), therefore it needs `new_with()`.
-    pub fn new_no_crate(db: &'db dyn HirDatabase) -> Self {
-        // We do not reinit the cache here, since anything accessing the cache needs an InferCtxt,
-        // and we panic when trying to construct an InferCtxt for an Interner without a crate.
-        DbInterner { db, krate: None, lang_items: None, thread: std::marker::PhantomData }
-    }
-
+    /// Creates an interner for `krate`: the crate that the items of it are interned and solved in, and the
+    /// lang items that it sees.
     pub fn new_with(db: &'db dyn HirDatabase, krate: Crate) -> DbInterner<'db> {
         DbInterner {
             db,
-            krate: Some(krate),
-            // As an approximation, when we call `new_with` we're trait solving, therefore we need the lang items.
-            // This is also convenient since here we have a starting crate but not in `new_no_crate`.
-            lang_items: Some(hir_def::lang_item::lang_items(db, krate)),
+            krate,
+            lang_items: hir_def::lang_item::lang_items(db, krate),
             thread: std::marker::PhantomData,
         }
     }
@@ -359,23 +349,18 @@ impl<'db> DbInterner<'db> {
     }
 
     #[inline]
-    #[track_caller]
     pub fn lang_items(&self) -> &'db LangItems {
-        self.lang_items.expect(
-            "Must have `DbInterner::lang_items`.\n\n\
-            Note: you might have called `DbInterner::new_no_crate()` \
-            where you should've called `DbInterner::new_with()`",
-        )
+        self.lang_items
+    }
+
+    #[inline]
+    pub fn krate(&self) -> Crate {
+        self.krate
     }
 
     #[inline]
     pub fn default_types(&self) -> &'db crate::next_solver::DefaultAny<'db> {
         crate::next_solver::default_types()
-    }
-
-    #[inline]
-    pub(crate) fn expect_crate(&self) -> Crate {
-        self.krate.expect("should have a crate")
     }
 }
 
@@ -750,7 +735,7 @@ unsafe impl<'db> Handle<'db> for Pattern<'db> {
 }
 
 impl<'db> Pattern<'db> {
-    pub fn new(_interner: DbInterner<'db>, kind: PatternKind<'db>) -> Self {
+    pub fn new(kind: PatternKind<'db>) -> Self {
         Self { interned: Interned::new_gc(PatternInterned(<Self as Handle<'db>>::erase(kind))) }
     }
 
@@ -830,11 +815,11 @@ impl<'db> rustc_type_ir::TypeFoldable<DbInterner<'db>> for Pattern<'db> {
         self,
         folder: &mut F,
     ) -> Result<Self, F::Error> {
-        Ok(Pattern::new(folder.cx(), self.kind().try_fold_with(folder)?))
+        Ok(Pattern::new(self.kind().try_fold_with(folder)?))
     }
 
     fn fold_with<F: rustc_type_ir::TypeFolder<DbInterner<'db>>>(self, folder: &mut F) -> Self {
-        Pattern::new(folder.cx(), self.kind().fold_with(folder))
+        Pattern::new(self.kind().fold_with(folder))
     }
 }
 
@@ -844,7 +829,6 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for Pattern<'db> {
         a: Self,
         b: Self,
     ) -> rustc_type_ir::relate::RelateResult<DbInterner<'db>, Self> {
-        let tcx = relation.cx();
         match (a.kind(), b.kind()) {
             (
                 PatternKind::Range { start: start_a, end: end_a },
@@ -852,7 +836,7 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for Pattern<'db> {
             ) => {
                 let start = relation.relate(start_a, start_b)?;
                 let end = relation.relate(end_a, end_b)?;
-                Ok(Pattern::new(tcx, PatternKind::Range { start, end }))
+                Ok(Pattern::new(PatternKind::Range { start, end }))
             }
             (PatternKind::Or(a), PatternKind::Or(b)) => {
                 if a.len() != b.len() {
@@ -861,7 +845,7 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for Pattern<'db> {
                 let pats = PatList::new_from_iter(
                     std::iter::zip(a.iter(), b.iter()).map(|(a, b)| relation.relate(a, b)),
                 )?;
-                Ok(Pattern::new(tcx, PatternKind::Or(pats)))
+                Ok(Pattern::new(PatternKind::Or(pats)))
             }
             (PatternKind::NotNull, PatternKind::NotNull) => Ok(a),
             (PatternKind::Range { .. } | PatternKind::Or(_) | PatternKind::NotNull, _) => {
@@ -1450,7 +1434,7 @@ impl<'db> Interner for DbInterner<'db> {
         self_ty: Self::Ty,
         mut f: impl FnMut(Self::ImplId) -> R,
     ) -> R {
-        let krate = self.krate.expect("trait solving requires setting `DbInterner::krate`");
+        let krate = self.krate;
         let trait_block = trait_def_id.0.loc(self.db).container.block(self.db);
         let mut in_self_and_deps = None;
         let mut in_self_and_deps = || {
@@ -1611,9 +1595,7 @@ impl<'db> Interner for DbInterner<'db> {
         trait_def_id: Self::TraitId,
         mut f: impl FnMut(Self::ImplId) -> R,
     ) -> R {
-        let Some(krate) = self.krate else {
-            return R::output();
-        };
+        let krate = self.krate;
         let block = trait_def_id.0.loc(self.db).container.block(self.db);
 
         TraitImpls::for_each_blanket_impl(

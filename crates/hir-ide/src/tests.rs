@@ -56,6 +56,11 @@ use crate::{
     test_db::TestDB,
 };
 
+/// An interner for the first crate of a database that has one.
+pub(crate) fn test_interner(db: &dyn crate::db::HirDatabase) -> crate::next_solver::DbInterner<'_> {
+    crate::next_solver::DbInterner::new_with(db, base_db::all_crates(db)[0])
+}
+
 #[test]
 fn leaf_variables_keep_their_interned_identity() {
     use rustc_type_ir::{
@@ -64,11 +69,11 @@ fn leaf_variables_keep_their_interned_identity() {
     };
 
     use crate::next_solver::{
-        BoundRegion, BoundRegionKind, BoundTy, BoundTyKind, DbInterner, Region, RegionKind, TyKind,
+        BoundRegion, BoundRegionKind, BoundTy, BoundTyKind, Region, RegionKind, TyKind,
     };
 
-    let db = TestDB::default();
-    let interner = DbInterner::new_no_crate(&db);
+    let db = TestDB::with_files("//- /lib.rs\n");
+    let interner = test_interner(&db);
     for index in [0, 127, 128, 255, 256, 1023, 1024] {
         let ty_vid = TyVid::from_usize(index);
         let infer = InferTy::TyVar(ty_vid);
