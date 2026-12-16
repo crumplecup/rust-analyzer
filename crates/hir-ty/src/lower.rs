@@ -1826,14 +1826,14 @@ pub(crate) fn impl_self_ty_query<'db>(
     db: &'db dyn HirDatabase,
     impl_id: ImplId,
 ) -> EarlyBinder<'db, Ty<'db>> {
-    impl_self_ty_with_diagnostics(db, impl_id).value.get()
+    EarlyBinder::bind(impl_self_ty_with_diagnostics(db, impl_id).value)
 }
 
 #[salsa::tracked(returns(ref), cycle_result = impl_self_ty_with_diagnostics_cycle_result)]
 pub(crate) fn impl_self_ty_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     impl_id: ImplId,
-) -> TyLoweringResult<'db, StoredEarlyBinder<StoredTy>> {
+) -> TyLoweringResult<'db, Ty<'db>> {
     let resolver = impl_id.resolver(db);
     let generics = OnceCell::new();
     let impl_data = ImplSignature::of(db, impl_id);
@@ -1849,17 +1849,15 @@ pub(crate) fn impl_self_ty_with_diagnostics<'db>(
     );
     let ty = ctx.lower_ty(impl_data.self_ty);
     assert!(!ty.has_escaping_bound_vars());
-    TyLoweringResult::from_ctx(StoredEarlyBinder::bind(ty.store()), ctx)
+    TyLoweringResult::from_ctx(ty, ctx)
 }
 
 pub(crate) fn impl_self_ty_with_diagnostics_cycle_result<'db>(
     db: &'db dyn HirDatabase,
     _: salsa::Id,
     _impl_id: ImplId,
-) -> TyLoweringResult<'db, StoredEarlyBinder<StoredTy>> {
-    TyLoweringResult::empty(StoredEarlyBinder::bind(
-        Ty::new_error(DbInterner::new_no_crate(db), ErrorGuaranteed).store(),
-    ))
+) -> TyLoweringResult<'db, Ty<'db>> {
+    TyLoweringResult::empty(Ty::new_error(DbInterner::new_no_crate(db), ErrorGuaranteed))
 }
 
 pub(crate) fn const_param_ty<'db>(db: &'db dyn HirDatabase, def: ConstParamId) -> Ty<'db> {

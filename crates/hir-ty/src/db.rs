@@ -203,7 +203,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn impl_self_ty_with_diagnostics<'db>(
         &'db self,
         def: ImplId,
-    ) -> &'db TyLoweringResult<'db, StoredEarlyBinder<StoredTy>> {
+    ) -> &'db TyLoweringResult<'db, Ty<'db>> {
         let db = self.as_dyn();
         crate::lower::impl_self_ty_with_diagnostics(db, def)
     }
