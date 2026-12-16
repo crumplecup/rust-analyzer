@@ -94,13 +94,8 @@ impl CastError {
         expr: ExprId,
         expr_ty: Ty<'db>,
         cast_ty: Ty<'db>,
-    ) -> InferenceDiagnostic {
-        InferenceDiagnostic::InvalidCast {
-            expr,
-            error: self,
-            expr_ty: expr_ty.store(),
-            cast_ty: cast_ty.store(),
-        }
+    ) -> InferenceDiagnostic<'db> {
+        InferenceDiagnostic::InvalidCast { expr, error: self, expr_ty, cast_ty }
     }
 }
 
@@ -125,7 +120,7 @@ impl<'db> CastCheck<'db> {
     pub(super) fn check(
         &mut self,
         ctx: &mut InferenceContext<'db>,
-    ) -> Result<(), InferenceDiagnostic> {
+    ) -> Result<(), InferenceDiagnostic<'db>> {
         self.expr_ty =
             ctx.table.try_structurally_resolve_type(self.source_expr.into(), self.expr_ty);
         self.cast_ty = ctx.table.try_structurally_resolve_type(self.expr.into(), self.cast_ty);
@@ -153,7 +148,7 @@ impl<'db> CastCheck<'db> {
         {
             return Err(InferenceDiagnostic::CastToUnsized {
                 expr: self.expr,
-                cast_ty: self.cast_ty.store(),
+                cast_ty: self.cast_ty,
             });
         }
 

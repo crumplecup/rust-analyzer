@@ -105,8 +105,8 @@ use crate::{
     },
     method_resolution::{CandidateId, TraitsInScope},
     next_solver::{
-        AliasTy, Const, ConstKind, DbInterner, GenericArgs, Region, StoredFnSig, StoredGenericArg,
-        StoredTy, Term, TermRefIdPacked, Ty, TyKind, Tys,
+        AliasTy, Const, ConstKind, DbInterner, GenericArg, GenericArgs, Region, StoredFnSig, Term,
+        TermRefIdPacked, Ty, TyKind, Tys,
         abi::Safety,
         default_types,
         infer::{InferCtxt, ObligationInspector, traits::ObligationCause},
@@ -283,9 +283,17 @@ pub enum ByRef {
 pub struct BindingMode(pub ByRef, #[serde(with = "saved::mutability")] pub Mutability);
 
 #[derive(
-    Debug, PartialEq, Eq, Clone, TypeVisitable, TypeFoldable, SerializeIndexed, serde::Deserialize,
+    Debug,
+    PartialEq,
+    Eq,
+    Clone,
+    TypeVisitable,
+    TypeFoldable,
+    salsa::SalsaValue,
+    SerializeIndexed,
+    serde::Deserialize,
 )]
-pub enum InferenceDiagnostic {
+pub enum InferenceDiagnostic<'db> {
     NoSuchField {
         #[type_visitable(ignore)]
         field: ExprOrPatIdPacked,
@@ -311,7 +319,7 @@ pub enum InferenceDiagnostic {
     ExpectedArrayOrSlicePat {
         #[type_visitable(ignore)]
         pat: PatId,
-        found: StoredTy,
+        found: Ty<'db>,
     },
     InvalidRangePatType {
         #[type_visitable(ignore)]
@@ -338,7 +346,7 @@ pub enum InferenceDiagnostic {
     UnresolvedField {
         #[type_visitable(ignore)]
         expr: ExprId,
-        receiver: StoredTy,
+        receiver: Ty<'db>,
         #[type_visitable(ignore)]
         name: Name,
         #[type_visitable(ignore)]
@@ -347,11 +355,11 @@ pub enum InferenceDiagnostic {
     UnresolvedMethodCall {
         #[type_visitable(ignore)]
         expr: ExprId,
-        receiver: StoredTy,
+        receiver: Ty<'db>,
         #[type_visitable(ignore)]
         name: Name,
         /// Contains the type the field resolves to
-        field_with_same_name: Option<StoredTy>,
+        field_with_same_name: Option<Ty<'db>>,
         #[type_visitable(ignore)]
         assoc_func_with_same_name: Option<FunctionId>,
     },
@@ -418,19 +426,19 @@ pub enum InferenceDiagnostic {
     ExpectedFunction {
         #[type_visitable(ignore)]
         call_expr: ExprId,
-        found: StoredTy,
+        found: Ty<'db>,
     },
     CannotBeDereferenced {
         #[type_visitable(ignore)]
         expr: ExprId,
-        found: StoredTy,
+        found: Ty<'db>,
     },
     UnaryOperatorCannotBeApplied {
         #[type_visitable(ignore)]
         expr: ExprId,
         #[type_visitable(ignore)]
         op: UnaryOp,
-        found: StoredTy,
+        found: Ty<'db>,
     },
     MutRefInImmRefPat {
         #[type_visitable(ignore)]
@@ -439,30 +447,30 @@ pub enum InferenceDiagnostic {
     CannotImplicitlyDerefTraitObject {
         #[type_visitable(ignore)]
         pat: PatId,
-        found: StoredTy,
+        found: Ty<'db>,
     },
     CannotIndexInto {
         #[type_visitable(ignore)]
         expr: ExprId,
-        found: StoredTy,
+        found: Ty<'db>,
     },
     TypedHole {
         #[type_visitable(ignore)]
         expr: ExprId,
-        expected: StoredTy,
+        expected: Ty<'db>,
     },
     CastToUnsized {
         #[type_visitable(ignore)]
         expr: ExprId,
-        cast_ty: StoredTy,
+        cast_ty: Ty<'db>,
     },
     InvalidCast {
         #[type_visitable(ignore)]
         expr: ExprId,
         #[type_visitable(ignore)]
         error: CastError,
-        expr_ty: StoredTy,
-        cast_ty: StoredTy,
+        expr_ty: Ty<'db>,
+        cast_ty: Ty<'db>,
     },
     TyDiagnostic {
         #[type_visitable(ignore)]
@@ -508,7 +516,7 @@ pub enum InferenceDiagnostic {
     TypeMustBeKnown {
         #[type_visitable(ignore)]
         at_point: Span,
-        top_term: Option<StoredGenericArg>,
+        top_term: Option<GenericArg<'db>>,
     },
     UnionExprMustHaveExactlyOneField {
         #[type_visitable(ignore)]
@@ -517,8 +525,8 @@ pub enum InferenceDiagnostic {
     TypeMismatch {
         #[type_visitable(ignore)]
         node: ExprOrPatIdPacked,
-        expected: StoredTy,
-        found: StoredTy,
+        expected: Ty<'db>,
+        found: Ty<'db>,
     },
     SolverDiagnostic(SolverDiagnostic),
     ExplicitDropMethodUse {
@@ -795,7 +803,7 @@ pub struct InferenceResult<'db> {
     // Which will then mark this field.
     pub has_errors: bool,
     /// During inference this field is empty and [`InferenceContext::diagnostics`] is filled instead.
-    diagnostics: ThinVec<InferenceDiagnostic>,
+    diagnostics: ThinVec<InferenceDiagnostic<'db>>,
     // FIXME: Remove this, change it to be in `InferenceContext`:
     nodes_with_type_mismatches: ThinFxHashSet<ExprOrPatIdPacked>,
 
@@ -1276,7 +1284,7 @@ impl<'db> InferenceResult<'db> {
         self.has_errors && self.type_of_expr.iter().count() == 0
     }
 
-    pub fn diagnostics(&self) -> &[InferenceDiagnostic] {
+    pub fn diagnostics(&self) -> &[InferenceDiagnostic<'db>] {
         &self.diagnostics
     }
 
@@ -1421,7 +1429,7 @@ pub(crate) struct InferenceContext<'db> {
     /// The key is an expression defining a closure or a coroutine closure.
     deferred_call_resolutions: FxHashMap<ExprId, Vec<DeferredCallResolution<'db>>>,
 
-    diagnostics: Diagnostics,
+    diagnostics: Diagnostics<'db>,
     vars_emitted_type_must_be_known_for: FxHashSet<Term<'db>>,
 
     defined_anon_consts: RefCell<ThinVec<AnonConstId<'db>>>,
@@ -1985,7 +1993,7 @@ impl<'db> InferenceContext<'db> {
         self.result.type_of_binding.insert(id, ty);
     }
 
-    pub(crate) fn push_diagnostic(&self, diagnostic: InferenceDiagnostic) {
+    pub(crate) fn push_diagnostic(&self, diagnostic: InferenceDiagnostic<'db>) {
         self.diagnostics.push(diagnostic);
     }
 
@@ -2199,11 +2207,7 @@ impl<'db> InferenceContext<'db> {
         found: Ty<'db>,
     ) {
         if self.result.nodes_with_type_mismatches.insert(node) {
-            self.diagnostics.push(InferenceDiagnostic::TypeMismatch {
-                node,
-                expected: expected.store(),
-                found: found.store(),
-            });
+            self.diagnostics.push(InferenceDiagnostic::TypeMismatch { node, expected, found });
         }
     }
 

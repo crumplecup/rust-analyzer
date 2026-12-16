@@ -507,7 +507,7 @@ impl<'db> InferenceTable<'db> {
         self.try_structurally_resolve_type(Span::Dummy, ty)
     }
 
-    fn emit_trait_errors(&mut self, diagnostics: &mut ThinVec<InferenceDiagnostic>) {
+    fn emit_trait_errors(&mut self, diagnostics: &mut ThinVec<InferenceDiagnostic<'db>>) {
         diagnostics.extend(std::mem::take(&mut self.trait_errors).into_iter().filter_map(
             |error| {
                 let error = error.into_fulfillment_error(&self.infer_ctxt);
@@ -549,7 +549,7 @@ pub(super) mod resolve_completely {
 
     pub(crate) struct WriteBackCtxt<'db> {
         table: InferenceTable<'db>,
-        diagnostics: ThinVec<InferenceDiagnostic>,
+        diagnostics: ThinVec<InferenceDiagnostic<'db>>,
         has_errors: bool,
         spans_emitted_type_must_be_known_for: FxHashSet<Span>,
         types: &'db DefaultAny<'db>,
@@ -558,7 +558,7 @@ pub(super) mod resolve_completely {
     impl<'db> WriteBackCtxt<'db> {
         pub(crate) fn new(
             table: InferenceTable<'db>,
-            diagnostics: ThinVec<InferenceDiagnostic>,
+            diagnostics: ThinVec<InferenceDiagnostic<'db>>,
             vars_emitted_type_must_be_known_for: FxHashSet<Term<'db>>,
         ) -> Self {
             let spans_emitted_type_must_be_known_for = vars_emitted_type_must_be_known_for
@@ -610,7 +610,7 @@ pub(super) mod resolve_completely {
             *value_ref = value.fold_with(&mut Resolver::new(self, true, &mut goals));
         }
 
-        pub(crate) fn resolve_diagnostics(mut self) -> (ThinVec<InferenceDiagnostic>, bool) {
+        pub(crate) fn resolve_diagnostics(mut self) -> (ThinVec<InferenceDiagnostic<'db>>, bool) {
             let has_errors = self.has_errors;
 
             self.table.emit_trait_errors(&mut self.diagnostics);
@@ -628,7 +628,7 @@ pub(super) mod resolve_completely {
                 | InferenceDiagnostic::UnaryOperatorCannotBeApplied { found: ty, .. }
                 | InferenceDiagnostic::UnresolvedField { receiver: ty, .. }
                 | InferenceDiagnostic::UnresolvedMethodCall { receiver: ty, .. } = diagnostic
-                    && ty.as_ref(self.table.interner()).references_non_lt_error()
+                    && ty.references_non_lt_error()
                 {
                     false
                 } else {
@@ -663,7 +663,7 @@ pub(super) mod resolve_completely {
             let top_term = self.top_term.fold_with(&mut ReplaceInferWithError::new(self.cx()));
             self.ctx.diagnostics.push(InferenceDiagnostic::TypeMustBeKnown {
                 at_point: span,
-                top_term: Some(GenericArg::from(top_term).store()),
+                top_term: Some(GenericArg::from(top_term)),
             });
         }
     }

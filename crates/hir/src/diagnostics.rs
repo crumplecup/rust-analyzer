@@ -1579,11 +1579,10 @@ impl<'db> AnyDiagnostic<'db> {
         db: &'db dyn HirDatabase,
         krate: base_db::Crate,
         edition: Edition,
-        d: &'db InferenceDiagnostic,
+        d: &'db InferenceDiagnostic<'db>,
         source_map: &ExpressionStoreSourceMap,
         type_owner: TypeOwnerId,
     ) -> Option<AnyDiagnostic<'db>> {
-        let interner = DbInterner::new_no_crate(db);
         let expr_syntax = |expr| Self::expr_syntax(expr, source_map);
         let pat_syntax = |pat| Self::pat_syntax(pat, source_map);
         let expr_or_pat_syntax = |id| match id {
@@ -1615,10 +1614,7 @@ impl<'db> AnyDiagnostic<'db> {
                 let pat = pat_syntax(*pat)?.map(Into::into);
                 ExpectedArrayOrSlicePat {
                     pat,
-                    found: Type {
-                        owner: type_owner,
-                        ty: EarlyBinder::bind(found.as_ref(interner)),
-                    },
+                    found: Type { owner: type_owner, ty: EarlyBinder::bind(*found) },
                 }
                 .into()
             }
@@ -1659,7 +1655,7 @@ impl<'db> AnyDiagnostic<'db> {
             }
             InferenceDiagnostic::ExpectedFunction { call_expr, found } => {
                 let call_expr = expr_syntax(*call_expr)?;
-                ExpectedFunction { call: call_expr, found: new_ty(found.as_ref(interner)) }.into()
+                ExpectedFunction { call: call_expr, found: new_ty(*found) }.into()
             }
             InferenceDiagnostic::UnresolvedField {
                 expr,
@@ -1671,7 +1667,7 @@ impl<'db> AnyDiagnostic<'db> {
                 UnresolvedField {
                     expr,
                     name: name.clone(),
-                    receiver: new_ty(receiver.as_ref(interner)),
+                    receiver: new_ty(*receiver),
                     method_with_same_name_exists: *method_with_same_name_exists,
                 }
                 .into()
@@ -1687,10 +1683,8 @@ impl<'db> AnyDiagnostic<'db> {
                 UnresolvedMethodCall {
                     expr,
                     name: name.clone(),
-                    receiver: new_ty(receiver.as_ref(interner)),
-                    field_with_same_name: field_with_same_name
-                        .as_ref()
-                        .map(|ty| new_ty(ty.as_ref(interner))),
+                    receiver: new_ty(*receiver),
+                    field_with_same_name: field_with_same_name.as_ref().map(|ty| new_ty(*ty)),
                     assoc_func_with_same_name: assoc_func_with_same_name.map(Into::into),
                 }
                 .into()
@@ -1735,7 +1729,7 @@ impl<'db> AnyDiagnostic<'db> {
             }
             InferenceDiagnostic::TypedHole { expr, expected } => {
                 let expr = expr_syntax(*expr)?;
-                TypedHole { expr, expected: new_ty(expected.as_ref(interner)) }.into()
+                TypedHole { expr, expected: new_ty(*expected) }.into()
             }
             &InferenceDiagnostic::MismatchedTupleStructPatArgCount { pat, expected, found } => {
                 let InFile { file_id, value } = pat_syntax(pat)?;
@@ -1746,26 +1740,21 @@ impl<'db> AnyDiagnostic<'db> {
             }
             InferenceDiagnostic::CastToUnsized { expr, cast_ty } => {
                 let expr = expr_syntax(*expr)?;
-                CastToUnsized { expr, cast_ty: new_ty(cast_ty.as_ref(interner)) }.into()
+                CastToUnsized { expr, cast_ty: new_ty(*cast_ty) }.into()
             }
             InferenceDiagnostic::InvalidCast { expr, error, expr_ty, cast_ty } => {
                 let expr = expr_syntax(*expr)?;
-                let expr_ty = new_ty(expr_ty.as_ref(interner));
-                let cast_ty = new_ty(cast_ty.as_ref(interner));
+                let expr_ty = new_ty(*expr_ty);
+                let cast_ty = new_ty(*cast_ty);
                 InvalidCast { expr, error: *error, expr_ty, cast_ty }.into()
             }
             InferenceDiagnostic::CannotBeDereferenced { expr, found } => {
                 let expr = expr_syntax(*expr)?;
-                CannotBeDereferenced { expr, found: new_ty(found.as_ref(interner)) }.into()
+                CannotBeDereferenced { expr, found: new_ty(*found) }.into()
             }
             InferenceDiagnostic::UnaryOperatorCannotBeApplied { expr, op, found } => {
                 let expr = expr_syntax(*expr)?;
-                UnaryOperatorCannotBeApplied {
-                    expr,
-                    op: *op,
-                    found: new_ty(found.as_ref(interner)),
-                }
-                .into()
+                UnaryOperatorCannotBeApplied { expr, op: *op, found: new_ty(*found) }.into()
             }
             InferenceDiagnostic::MutRefInImmRefPat { pat } => {
                 let pat = pat_syntax(*pat)?.map(Into::into);
@@ -1773,12 +1762,11 @@ impl<'db> AnyDiagnostic<'db> {
             }
             InferenceDiagnostic::CannotImplicitlyDerefTraitObject { pat, found } => {
                 let pat = pat_syntax(*pat)?.map(Into::into);
-                CannotImplicitlyDerefTraitObject { pat, found: new_ty(found.as_ref(interner)) }
-                    .into()
+                CannotImplicitlyDerefTraitObject { pat, found: new_ty(*found) }.into()
             }
             InferenceDiagnostic::CannotIndexInto { expr, found } => {
                 let expr = expr_syntax(*expr)?;
-                CannotIndexInto { expr, found: new_ty(found.as_ref(interner)) }.into()
+                CannotIndexInto { expr, found: new_ty(*found) }.into()
             }
             InferenceDiagnostic::TyDiagnostic { diag } => {
                 Self::ty_diagnostic(diag, source_map, db)?
@@ -1848,22 +1836,18 @@ impl<'db> AnyDiagnostic<'db> {
             }
             &InferenceDiagnostic::TypeMustBeKnown { at_point, ref top_term } => {
                 let at_point = span_syntax(at_point)?;
-                let top_term =
-                    top_term.as_ref().map(|top_term| match top_term.as_ref(interner).kind() {
-                        rustc_type_ir::GenericArgKind::Type(ty) => Either::Left(new_ty(ty)),
-                        // FIXME: Printing the const to string is definitely not the correct thing to do here.
-                        rustc_type_ir::GenericArgKind::Const(konst) => Either::Right(
-                            konst
-                                .display(
-                                    db,
-                                    DisplayTarget::from_crate_and_edition(db, krate, edition),
-                                )
-                                .to_string(),
-                        ),
-                        rustc_type_ir::GenericArgKind::Lifetime(_) => {
-                            unreachable!("we currently don't emit TypeMustBeKnown for lifetimes")
-                        }
-                    });
+                let top_term = top_term.as_ref().map(|top_term| match top_term.kind() {
+                    rustc_type_ir::GenericArgKind::Type(ty) => Either::Left(new_ty(ty)),
+                    // FIXME: Printing the const to string is definitely not the correct thing to do here.
+                    rustc_type_ir::GenericArgKind::Const(konst) => Either::Right(
+                        konst
+                            .display(db, DisplayTarget::from_crate_and_edition(db, krate, edition))
+                            .to_string(),
+                    ),
+                    rustc_type_ir::GenericArgKind::Lifetime(_) => {
+                        unreachable!("we currently don't emit TypeMustBeKnown for lifetimes")
+                    }
+                });
                 TypeMustBeKnown { at_point, top_term }.into()
             }
             &InferenceDiagnostic::UnionExprMustHaveExactlyOneField { expr } => {
@@ -1874,14 +1858,8 @@ impl<'db> AnyDiagnostic<'db> {
                 let expr_or_pat = expr_or_pat_syntax(node.unpack())?;
                 TypeMismatch {
                     expr_or_pat,
-                    expected: Type {
-                        owner: type_owner,
-                        ty: EarlyBinder::bind(expected.as_ref(interner)),
-                    },
-                    actual: Type {
-                        owner: type_owner,
-                        ty: EarlyBinder::bind(found.as_ref(interner)),
-                    },
+                    expected: Type { owner: type_owner, ty: EarlyBinder::bind(*expected) },
+                    actual: Type { owner: type_owner, ty: EarlyBinder::bind(*found) },
                 }
                 .into()
             }

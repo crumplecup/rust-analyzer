@@ -969,14 +969,13 @@ impl flags::AnalysisStats {
             // region:expressions
             let (previous_exprs, previous_unknown, previous_partially_unknown) =
                 (num_exprs, num_exprs_unknown, num_exprs_partially_unknown);
-            let interner = hir_ty::next_solver::DbInterner::new_no_crate(db);
             let type_mismatch_for_node = LazyCell::new(|| {
                 inference_result
                     .diagnostics()
                     .iter()
                     .filter_map(|diag| match diag {
                         hir_ty::InferenceDiagnostic::TypeMismatch { node, expected, found } => {
-                            Some((*node, (expected.as_ref(interner), found.as_ref(interner))))
+                            Some((*node, (*expected, *found)))
                         }
                         _ => None,
                     })

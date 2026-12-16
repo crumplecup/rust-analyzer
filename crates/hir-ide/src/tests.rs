@@ -325,11 +325,9 @@ fn check_impl(
 
             let type_mismatches =
                 inference_result.diagnostics().iter().filter_map(|diag| match diag {
-                    InferenceDiagnostic::TypeMismatch { node, expected, found } => Some((
-                        *node,
-                        expected.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
-                        found.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
-                    )),
+                    InferenceDiagnostic::TypeMismatch { node, expected, found } => {
+                        Some((*node, *expected, *found))
+                    }
                     _ => None,
                 });
             for (expr_or_pat, expected, actual) in type_mismatches {
@@ -474,13 +472,9 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
                 .diagnostics()
                 .iter()
                 .filter_map(|diag| match diag {
-                    InferenceDiagnostic::TypeMismatch { node, expected, found } => Some((
-                        *node,
-                        (
-                            expected.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
-                            found.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(&db)),
-                        ),
-                    )),
+                    InferenceDiagnostic::TypeMismatch { node, expected, found } => {
+                        Some((*node, (*expected, *found)))
+                    }
                     _ => None,
                 })
                 .collect::<FxHashMap<_, _>>();

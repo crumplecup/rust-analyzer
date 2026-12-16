@@ -36,14 +36,14 @@ use crate::{
 // to our resolver and so we cannot have mutable reference, but we really want to have
 // ability to dispatch diagnostics during this work otherwise the code becomes a complete mess.
 #[derive(Debug, Default, Clone)]
-pub(super) struct Diagnostics(RefCell<ThinVec<InferenceDiagnostic>>);
+pub(super) struct Diagnostics<'db>(RefCell<ThinVec<InferenceDiagnostic<'db>>>);
 
-impl Diagnostics {
-    pub(super) fn push(&self, diagnostic: InferenceDiagnostic) {
+impl<'db> Diagnostics<'db> {
+    pub(super) fn push(&self, diagnostic: InferenceDiagnostic<'db>) {
         self.0.borrow_mut().push(diagnostic);
     }
 
-    pub(super) fn extend(&self, diagnostic: &[InferenceDiagnostic]) {
+    pub(super) fn extend(&self, diagnostic: &[InferenceDiagnostic<'db>]) {
         self.0.borrow_mut().extend(diagnostic.iter().cloned());
     }
 
@@ -53,14 +53,14 @@ impl Diagnostics {
             .extend(diagnostics.into_iter().map(|diag| InferenceDiagnostic::TyDiagnostic { diag }));
     }
 
-    pub(super) fn finish(self) -> ThinVec<InferenceDiagnostic> {
+    pub(super) fn finish(self) -> ThinVec<InferenceDiagnostic<'db>> {
         self.0.into_inner()
     }
 }
 
-pub(crate) struct PathDiagnosticCallbackData<'a> {
+pub(crate) struct PathDiagnosticCallbackData<'a, 'db> {
     node: ExprOrPatIdPacked,
-    diagnostics: &'a Diagnostics,
+    diagnostics: &'a Diagnostics<'db>,
 }
 
 pub(super) struct InferenceTyLoweringVarsCtx<'a, 'db> {
@@ -103,7 +103,7 @@ impl<'db> TyLoweringInferVarsCtx<'db> for InferenceTyLoweringVarsCtx<'_, 'db> {
 
 pub(super) struct InferenceTyLoweringContext<'db, 'a> {
     ctx: TyLoweringContext<'db, 'a>,
-    diagnostics: &'a Diagnostics,
+    diagnostics: &'a Diagnostics<'db>,
     defined_anon_consts: &'a RefCell<ThinVec<AnonConstId<'db>>>,
 }
 
@@ -113,7 +113,7 @@ impl<'db, 'a> InferenceTyLoweringContext<'db, 'a> {
         db: &'db dyn HirDatabase,
         resolver: &'a Resolver<'db>,
         store: &'db ExpressionStore,
-        diagnostics: &'a Diagnostics,
+        diagnostics: &'a Diagnostics<'db>,
         def: ExpressionStoreOwnerId,
         generic_def: GenericDefId,
         generics: &'a OnceCell<Generics<'db>>,

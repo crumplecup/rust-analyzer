@@ -76,7 +76,7 @@ impl<'db> InferenceContext<'db> {
                 if !error_reported {
                     self.push_diagnostic(InferenceDiagnostic::ExpectedFunction {
                         call_expr,
-                        found: original_callee_ty.store(),
+                        found: original_callee_ty,
                     });
                 }
 

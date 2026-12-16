@@ -693,7 +693,7 @@ impl<'db> InferenceContext<'db> {
                     None => {
                         self.push_diagnostic(InferenceDiagnostic::CannotIndexInto {
                             expr: tgt_expr,
-                            found: base_t.store(),
+                            found: base_t,
                         });
                         self.types.types.error
                     }
@@ -764,10 +764,7 @@ impl<'db> InferenceContext<'db> {
                 // Underscore expression is an error, we render a specialized diagnostic
                 // to let the user know what type is expected though.
                 let expected = expected.to_option(&self.table).unwrap_or_else(|| self.err_ty());
-                self.push_diagnostic(InferenceDiagnostic::TypedHole {
-                    expr: tgt_expr,
-                    expected: expected.store(),
-                });
+                self.push_diagnostic(InferenceDiagnostic::TypedHole { expr: tgt_expr, expected });
                 expected
             }
             Expr::OffsetOf(_) => self.types.types.usize,
@@ -1278,7 +1275,7 @@ impl<'db> InferenceContext<'db> {
                 } else {
                     self.push_diagnostic(InferenceDiagnostic::CannotBeDereferenced {
                         expr,
-                        found: oprnd_t.store(),
+                        found: oprnd_t,
                     });
                     oprnd_t = self.types.types.error;
                 }
@@ -1706,7 +1703,7 @@ impl<'db> InferenceContext<'db> {
                 );
                 self.push_diagnostic(InferenceDiagnostic::UnresolvedField {
                     expr: tgt_expr,
-                    receiver: receiver_ty.store(),
+                    receiver: receiver_ty,
                     name: name.clone(),
                     method_with_same_name_exists: resolved.is_ok(),
                 });
@@ -1840,9 +1837,9 @@ impl<'db> InferenceContext<'db> {
 
                 self.push_diagnostic(InferenceDiagnostic::UnresolvedMethodCall {
                     expr: tgt_expr,
-                    receiver: receiver_ty.store(),
+                    receiver: receiver_ty,
                     name: method_name.clone(),
-                    field_with_same_name: field_with_same_name_exists.map(|it| it.store()),
+                    field_with_same_name: field_with_same_name_exists,
                     assoc_func_with_same_name: assoc_func_with_same_name.map(|it| it.def_id),
                 });
 

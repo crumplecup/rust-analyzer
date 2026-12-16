@@ -970,7 +970,7 @@ impl<'db> InferenceContext<'db> {
             // "let &x = &dyn SomeTrait" or "let box x = Box<dyn SomeTrait>", an error.
             self.push_diagnostic(InferenceDiagnostic::CannotImplicitlyDerefTraitObject {
                 pat,
-                found: expected.store(),
+                found: expected,
             });
             return Err(());
         }
@@ -1632,7 +1632,7 @@ impl<'db> InferenceContext<'db> {
             _ => {
                 self.push_diagnostic(InferenceDiagnostic::ExpectedArrayOrSlicePat {
                     pat,
-                    found: expected.store(),
+                    found: expected,
                 });
                 let err = self.types.types.error;
                 (err, Some(err), err)

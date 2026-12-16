@@ -274,7 +274,7 @@ impl<'db> InferenceContext<'db> {
                 self.push_diagnostic(InferenceDiagnostic::UnaryOperatorCannotBeApplied {
                     expr: ex,
                     op,
-                    found: operand_ty.store(),
+                    found: operand_ty,
                 });
                 self.types.types.error
             }
