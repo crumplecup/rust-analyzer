@@ -58,3 +58,14 @@ Read the relevant sections before making architectural, generated-code, protocol
 - Run `cargo xtask tidy` for repository-wide structural or generated-code changes.
 - When updating snapshots with `UPDATE_EXPECT=1`, inspect the expectation diff rather than accepting it blindly.
 - Use `RUN_SLOW_TESTS=1 cargo test` when the affected area has slow tests.
+
+## Benchmarks and checkpoints
+
+This repository and its sibling `../salsa` (the fork `Cargo.lock` pins) are measured the same way. Read `benches/CHECKPOINTS.md`
+before measuring anything or building a baseline; the sibling's is `../salsa/benches/CHECKPOINTS.md`.
+
+- Measure in instructions (callgrind), not time, and compare only binaries built the same way (profile and flags).
+- Keep a binary you will need again in `checkpoint-bins/<date>/` (git-ignored), named by the commit it was built from. Never leave
+  one in `target/`: `cargo clean` removes it. Counts go in `benches/checkpoints/<date>-<bench>.tsv`, which is in git.
+- Take a binary's path from cargo (`--message-format=json`, `executable`), not from `ls -t`, and check `--list` for the bench.
+- Count as few runs of valgrind as the number needs (the scripts do two for a bench), and run a bench natively first to see it works.
