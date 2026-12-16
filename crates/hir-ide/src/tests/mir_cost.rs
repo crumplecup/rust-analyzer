@@ -9,7 +9,9 @@ use base_db::all_crates;
 use hir_def::{
     DefWithBodyId, FunctionId, ModuleDefId, nameres::crate_def_map, signatures::FunctionSignature,
 };
-use hir_ty::{InferBodyId, InferenceResult, ParamEnvAndCrate, mir::MirBody, next_solver::GenericArgs};
+use hir_ty::{
+    InferBodyId, InferenceResult, ParamEnvAndCrate, mir::MirBody, next_solver::GenericArgs,
+};
 use test_fixture::WithFixture;
 use test_utils::skip_slow_tests;
 
@@ -26,7 +28,9 @@ fn functions(db: &TestDB) -> Vec<FunctionId> {
                 if let ModuleDefId::FunctionId(it) = def {
                     let name = FunctionSignature::of(db, it).name.as_str().to_owned();
                     // What the fixture says, and not what the minicore says.
-                    if name == "get" || name.strip_prefix('f').is_some_and(|n| n.parse::<u32>().is_ok()) {
+                    if name == "get"
+                        || name.strip_prefix('f').is_some_and(|n| n.parse::<u32>().is_ok())
+                    {
                         found.push(it);
                     }
                 }

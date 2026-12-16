@@ -15,6 +15,7 @@ mod lowering_cost;
 mod macros;
 mod method_resolution;
 mod mir;
+mod mir_cost;
 mod never_type;
 mod opaque_types;
 mod patterns;
