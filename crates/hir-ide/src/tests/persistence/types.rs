@@ -38,9 +38,9 @@ use crate::{
         FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper, GenericArg, GenericArgs,
         InherentAssocTyId, LateParamRegion, Mutability, OpaqueTyIdWrapper, PatList, Pattern,
         PatternKind, PlaceholderConst, PlaceholderRegion, PlaceholderType, Region, RegionKind,
-        ScalarInt, SolverDefId, TermId, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper, Ty,
-        TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst, abi::Safety,
-        restore_ty,
+        RestoreError, ScalarInt, SolverDefId, TermId, TraitAssocTermId, TraitAssocTyId,
+        TraitIdWrapper, Ty, TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind,
+        ValueConst, abi::Safety, restore_ty, saved_row_ty,
     },
     test_db::TestDB,
 };
@@ -569,4 +569,26 @@ fn what_the_solver_numbered_means_the_same_in_the_database_that_is_restored() {
         ),
         meant
     );
+}
+
+#[test]
+fn a_row_that_the_file_does_not_have_is_an_error_that_says_where_and_is_not_a_panic() {
+    let db = TestDB::default();
+    let bytes = saved_row_ty(7);
+    let error = restore_ty(&bytes, &db).expect_err("there is no table of rows");
+    let RestoreError::MissingRow(missing) = &error else {
+        panic!("{error:?} is not a missing row")
+    };
+    assert_eq!(missing.row(), 7);
+    // Where the row was found missing: a place in the restoring code, and not in this test.
+    assert!(missing.location().file().ends_with("saved.rs"), "{}", missing.location());
+    assert!(error.to_string().contains("row 7"), "{error}");
+    assert!(error.to_string().contains("saved.rs:"), "{error}");
+    // The cause is kept on the chain, and is not text.
+    let source = std::error::Error::source(&error).expect("the missing row is the source");
+    assert!(source.is::<hir_ty::next_solver::MissingRow>());
+
+    // What is not a saved type is another error.
+    let garbage = restore_ty(&[0xc1], &db).expect_err("0xc1 is never a value");
+    assert!(matches!(garbage, RestoreError::Decode(_)), "{garbage:?}");
 }

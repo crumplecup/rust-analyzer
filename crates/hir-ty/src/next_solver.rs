@@ -25,7 +25,7 @@ pub mod predicate;
 mod region;
 pub(crate) mod relife;
 pub(crate) mod saved;
-pub use saved::restore_ty;
+pub use saved::{MissingRow, RestoreError, restore_ty, saved_row_ty};
 mod solver;
 mod structural_normalize;
 mod ty;

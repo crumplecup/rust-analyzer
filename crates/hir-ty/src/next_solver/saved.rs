@@ -400,6 +400,75 @@ impl SavedMutability {
 /// It is only given to the closure of [`Self::scope`], which is for every `'db`: what is built with it
 /// is of a lifetime that the closure cannot name, so it can leave as a stored value (which has none)
 /// and in no other form.
+/// A saved type names a row that the table of the file it is read from does not have (or has, but not as a type): the file
+/// is not whole.
+///
+/// The location is the place where the row was found missing, as a `#[track_caller]` constructor records it (the
+/// accumulators of the database do the same: [`salsa::AccumulatorReadError`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MissingRow {
+    row: u32,
+    location: &'static std::panic::Location<'static>,
+}
+
+impl MissingRow {
+    #[track_caller]
+    fn new(row: u32) -> Self {
+        Self { row, location: std::panic::Location::caller() }
+    }
+
+    /// The number of the row in the table of the file.
+    pub fn row(&self) -> u32 {
+        self.row
+    }
+
+    /// Where the row was found to be missing.
+    pub fn location(&self) -> &'static std::panic::Location<'static> {
+        self.location
+    }
+}
+
+impl std::fmt::Display for MissingRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "row {} of a saved type is not a type in the table of the file, at {}",
+            self.row, self.location
+        )
+    }
+}
+
+impl std::error::Error for MissingRow {}
+
+/// Why a type could not be restored from bytes: they are not a saved type, or a row that they name is missing.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum RestoreError {
+    Decode(rmp_serde::decode::Error),
+    MissingRow(MissingRow),
+}
+
+impl std::fmt::Display for RestoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Decode(error) => write!(f, "the bytes are not a saved type: {error}"),
+            Self::MissingRow(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for RestoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Decode(error) => Some(error),
+            Self::MissingRow(error) => Some(error),
+        }
+    }
+}
+
+/// What restoring a saved value gives: the value, or the row that the file is missing.
+type Restore<T> = Result<T, MissingRow>;
+
 #[derive(Clone, Copy)]
 pub(crate) struct RestoringInterner<'db>(&'db dyn HirDatabase);
 
@@ -411,10 +480,11 @@ impl RestoringInterner<'_> {
 
     /// As [`Self::scope`], with the error that a deserializer gives when there is no database.
     pub(crate) fn scope_or_error<R, E: serde::de::Error>(
-        f: impl for<'db> FnOnce(RestoringInterner<'db>) -> R,
+        f: impl for<'db> FnOnce(RestoringInterner<'db>) -> Restore<R>,
     ) -> Result<R, E> {
         Self::scope(f)
-            .ok_or_else(|| E::custom("a type is restored with a database attached, and none is"))
+            .ok_or_else(|| E::custom("a type is restored with a database attached, and none is"))?
+            .map_err(E::custom)
     }
 }
 
@@ -530,19 +600,17 @@ impl SavedTy {
         })
     }
 
-    pub(crate) fn to<'db>(&self, i: RestoringInterner<'db>) -> Ty<'db> {
-        Ty::new_without_interner(match self {
+    pub(crate) fn to<'db>(&self, i: RestoringInterner<'db>) -> Restore<Ty<'db>> {
+        Ok(Ty::new_without_interner(match self {
             Self::Row(row) => {
                 // Made once for the database: a type that a thousand values name is built the first time and is the same type after.
                 // What the table of rows keeps is outside what the walk finds, so it is kept for good: it is bounded by the rows of the file.
                 let ty = salsa::rows::cached(salsa::rows::RowId::new(*row), |bytes| {
                     let saved: SavedTy = rmp_serde::from_slice(bytes).ok()?;
-                    RestoringInterner::scope(|i| saved.to(i).leak())
+                    RestoringInterner::scope(|i| saved.to(i).ok().map(Ty::leak)).flatten()
                 })
-                .unwrap_or_else(|| {
-                    panic!("row {row} of a saved type is not in the table of the file")
-                });
-                return ty.alive(&i.0);
+                .ok_or_else(|| MissingRow::new(*row))?;
+                return Ok(ty.alive(&i.0));
             }
             Self::Bool => TyKind::Bool,
             Self::Char => TyKind::Char,
@@ -551,19 +619,19 @@ impl SavedTy {
             Self::Int(it) => TyKind::Int(it.to()),
             Self::Uint(it) => TyKind::Uint(it.to()),
             Self::Float(it) => TyKind::Float(it.to()),
-            Self::Adt(def, args) => TyKind::Adt(AdtDef::from_saved(*def), SavedArg::args(args, i)),
-            Self::Array(ty, len) => TyKind::Array(ty.to(i), len.to(i)),
-            Self::Slice(ty) => TyKind::Slice(ty.to(i)),
-            Self::RawPtr(ty, m) => TyKind::RawPtr(ty.to(i), m.to()),
-            Self::Ref(region, ty, m) => TyKind::Ref(region.to(i), ty.to(i), m.to()),
+            Self::Adt(def, args) => TyKind::Adt(AdtDef::from_saved(*def), SavedArg::args(args, i)?),
+            Self::Array(ty, len) => TyKind::Array(ty.to(i)?, len.to(i)?),
+            Self::Slice(ty) => TyKind::Slice(ty.to(i)?),
+            Self::RawPtr(ty, m) => TyKind::RawPtr(ty.to(i)?, m.to()),
+            Self::Ref(region, ty, m) => TyKind::Ref(region.to(i), ty.to(i)?, m.to()),
             Self::Tuple(tys) => {
-                let tys: Vec<Ty<'db>> = tys.iter().map(|ty| ty.to(i)).collect();
+                let tys = tys.iter().map(|ty| ty.to(i)).collect::<Restore<Vec<Ty<'db>>>>()?;
                 TyKind::Tuple(Tys::new_from_slice(&tys))
             }
             Self::Param(id, index) => TyKind::Param(ParamTy { id: *id, index: *index }),
             Self::Foreign(id) => TyKind::Foreign(TypeAliasIdWrapper(*id)),
             Self::FnDef(def, args) => {
-                TyKind::FnDef(CallableIdWrapper(def.to()), SavedArg::args(args, i))
+                TyKind::FnDef(CallableIdWrapper(def.to()), SavedArg::args(args, i)?)
             }
             Self::Alias(saved_kind, args) => {
                 let kind = match *saved_kind {
@@ -579,7 +647,7 @@ impl SavedTy {
                     }
                 };
                 let interner = DbInterner::for_definition(i.0, saved_kind.definition(i.0));
-                TyKind::Alias(AliasTy::new_from_args(interner, kind, SavedArg::args(args, i)))
+                TyKind::Alias(AliasTy::new_from_args(interner, kind, SavedArg::args(args, i)?))
             }
             Self::Bound(index, bound) => TyKind::Bound(index.to(), bound.to()),
             Self::Placeholder(universe, bound) => TyKind::Placeholder(PlaceholderType::new(
@@ -587,20 +655,24 @@ impl SavedTy {
                 bound.to(),
             )),
             Self::Closure(id, args) => {
-                TyKind::Closure(ClosureIdWrapper(id.to()), SavedArg::args(args, i))
+                TyKind::Closure(ClosureIdWrapper(id.to()), SavedArg::args(args, i)?)
             }
             Self::CoroutineClosure(id, args) => TyKind::CoroutineClosure(
                 CoroutineClosureIdWrapper(id.to()),
-                SavedArg::args(args, i),
+                SavedArg::args(args, i)?,
             ),
             Self::Coroutine(id, args) => {
-                TyKind::Coroutine(CoroutineIdWrapper(id.to()), SavedArg::args(args, i))
+                TyKind::Coroutine(CoroutineIdWrapper(id.to()), SavedArg::args(args, i)?)
             }
             Self::CoroutineWitness(id, args) => {
-                TyKind::CoroutineWitness(CoroutineIdWrapper(id.to()), SavedArg::args(args, i))
+                TyKind::CoroutineWitness(CoroutineIdWrapper(id.to()), SavedArg::args(args, i)?)
             }
             Self::FnPtr(sig) => {
-                let tys: Vec<Ty<'db>> = sig.inputs_and_output.iter().map(|ty| ty.to(i)).collect();
+                let tys = sig
+                    .inputs_and_output
+                    .iter()
+                    .map(|ty| ty.to(i))
+                    .collect::<Restore<Vec<Ty<'db>>>>()?;
                 TyKind::FnPtr(
                     Binder::bind_with_vars(
                         FnSigTys { inputs_and_output: Tys::new_from_slice(&tys) },
@@ -610,18 +682,19 @@ impl SavedTy {
                 )
             }
             Self::Dynamic(predicates, region) => {
-                let predicates: Vec<_> = predicates.iter().map(|it| it.to(i)).collect();
+                let predicates =
+                    predicates.iter().map(|it| it.to(i)).collect::<Restore<Vec<_>>>()?;
                 TyKind::Dynamic(
                     BoundExistentialPredicates::new_from_slice(&predicates),
                     region.to(i),
                 )
             }
-            Self::Pat(ty, pattern) => TyKind::Pat(ty.to(i), pattern.to(i)),
+            Self::Pat(ty, pattern) => TyKind::Pat(ty.to(i)?, pattern.to(i)?),
             Self::UnsafeBinder(vars, ty) => TyKind::UnsafeBinder(
-                Binder::bind_with_vars(ty.to(i), SavedBoundVar::vars(vars)).into(),
+                Binder::bind_with_vars(ty.to(i)?, SavedBoundVar::vars(vars)).into(),
             ),
             Self::Error => TyKind::Error(ErrorGuaranteed),
-        })
+        }))
     }
 }
 
@@ -719,13 +792,16 @@ impl SavedExistential {
         Some(Self { vars, predicate })
     }
 
-    fn to<'db>(&self, i: RestoringInterner<'db>) -> Binder<'db, ExistentialPredicate<'db>> {
+    fn to<'db>(
+        &self,
+        i: RestoringInterner<'db>,
+    ) -> Restore<Binder<'db, ExistentialPredicate<'db>>> {
         let predicate = match &self.predicate {
             SavedExistentialPredicate::Trait(id, args) => {
                 ExistentialPredicate::Trait(ExistentialTraitRef::new_from_args(
                     DbInterner::for_definition(i.0, *id),
                     TraitIdWrapper(*id),
-                    SavedArg::args(args, i),
+                    SavedArg::args(args, i)?,
                 ))
             }
             SavedExistentialPredicate::Projection(id, args, term) => {
@@ -738,15 +814,15 @@ impl SavedExistential {
                         },
                     ),
                     TraitAssocTermId(*id),
-                    SavedArg::args(args, i),
-                    term.to(i),
+                    SavedArg::args(args, i)?,
+                    term.to(i)?,
                 ))
             }
             SavedExistentialPredicate::AutoTrait(id) => {
                 ExistentialPredicate::AutoTrait(TraitIdWrapper(*id))
             }
         };
-        Binder::bind_with_vars(predicate, SavedBoundVar::vars(&self.vars))
+        Ok(Binder::bind_with_vars(predicate, SavedBoundVar::vars(&self.vars)))
     }
 }
 
@@ -758,11 +834,11 @@ impl SavedTerm {
         })
     }
 
-    fn to<'db>(&self, i: RestoringInterner<'db>) -> Term<'db> {
-        match self {
-            Self::Ty(ty) => ty.to(i).into(),
-            Self::Const(konst) => konst.to(i).into(),
-        }
+    fn to<'db>(&self, i: RestoringInterner<'db>) -> Restore<Term<'db>> {
+        Ok(match self {
+            Self::Ty(ty) => ty.to(i)?.into(),
+            Self::Const(konst) => konst.to(i)?.into(),
+        })
     }
 }
 
@@ -779,15 +855,15 @@ impl SavedPattern {
         })
     }
 
-    fn to<'db>(&self, i: RestoringInterner<'db>) -> Pattern<'db> {
-        Pattern::new(match self {
-            Self::Range(start, end) => PatternKind::Range { start: start.to(i), end: end.to(i) },
+    fn to<'db>(&self, i: RestoringInterner<'db>) -> Restore<Pattern<'db>> {
+        Ok(Pattern::new(match self {
+            Self::Range(start, end) => PatternKind::Range { start: start.to(i)?, end: end.to(i)? },
             Self::Or(patterns) => {
-                let patterns: Vec<_> = patterns.iter().map(|it| it.to(i)).collect();
+                let patterns = patterns.iter().map(|it| it.to(i)).collect::<Restore<Vec<_>>>()?;
                 PatternKind::Or(PatList::new_from_slice(&patterns))
             }
             Self::NotNull => PatternKind::NotNull,
-        })
+        }))
     }
 }
 
@@ -860,9 +936,9 @@ impl SavedArg {
         args.iter().map(Self::of).collect()
     }
 
-    fn args<'db>(args: &[Self], i: RestoringInterner<'db>) -> GenericArgs<'db> {
-        let args: Vec<GenericArg<'db>> = args.iter().map(|arg| arg.to(i)).collect();
-        GenericArgs::new_from_slice(&args)
+    fn args<'db>(args: &[Self], i: RestoringInterner<'db>) -> Restore<GenericArgs<'db>> {
+        let args = args.iter().map(|arg| arg.to(i)).collect::<Restore<Vec<GenericArg<'db>>>>()?;
+        Ok(GenericArgs::new_from_slice(&args))
     }
 
     fn of(arg: GenericArg<'_>) -> Option<Self> {
@@ -873,12 +949,12 @@ impl SavedArg {
         })
     }
 
-    fn to<'db>(&self, i: RestoringInterner<'db>) -> GenericArg<'db> {
-        match self {
-            Self::Ty(ty) => ty.to(i).into(),
+    fn to<'db>(&self, i: RestoringInterner<'db>) -> Restore<GenericArg<'db>> {
+        Ok(match self {
+            Self::Ty(ty) => ty.to(i)?.into(),
             Self::Region(region) => region.to(i).into(),
-            Self::Const(konst) => konst.to(i).into(),
-        }
+            Self::Const(konst) => konst.to(i)?.into(),
+        })
     }
 }
 
@@ -972,8 +1048,8 @@ impl SavedConst {
         })
     }
 
-    fn to<'db>(&self, i: RestoringInterner<'db>) -> Const<'db> {
-        Const::new_without_interner(match self {
+    fn to<'db>(&self, i: RestoringInterner<'db>) -> Restore<Const<'db>> {
+        Ok(Const::new_without_interner(match self {
             Self::Param(id, index) => ConstKind::Param(ParamConst { id: *id, index: *index }),
             Self::Bound(index, var) => {
                 ConstKind::Bound(index.to(), BoundConst::new(BoundVar::from_u32(*var)))
@@ -984,11 +1060,14 @@ impl SavedConst {
             )),
             Self::Expr => ConstKind::Expr(ExprConst),
             Self::Value(ty, value) => ConstKind::Value(ValueConst::new(
-                ty.to(i),
+                ty.to(i)?,
                 match value {
                     SavedValTree::Leaf(scalar) => ValTreeKind::Leaf(scalar.to()),
                     SavedValTree::Branch(fields) => {
-                        let fields: Vec<Const<'db>> = fields.iter().map(|it| it.to(i)).collect();
+                        let fields = fields
+                            .iter()
+                            .map(|it| it.to(i))
+                            .collect::<Restore<Vec<Const<'db>>>>()?;
                         ValTreeKind::Branch(Consts::new_from_slice(&fields))
                     }
                 },
@@ -999,10 +1078,10 @@ impl SavedConst {
                     SavedGeneralConst::Static(id) => GeneralConstId::StaticId(id),
                     SavedGeneralConst::Anon(id) => GeneralConstId::AnonConstId(id.to()),
                 }),
-                SavedArg::args(args, i),
+                SavedArg::args(args, i)?,
             )),
             Self::Error => ConstKind::Error(ErrorGuaranteed),
-        })
+        }))
     }
 }
 
@@ -1021,7 +1100,7 @@ impl<'de, 'db> Deserialize<'de> for Ty<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let evidence = Restored::current()?;
         let saved = SavedTy::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| saved.to(i).alive(&evidence))
+        RestoringInterner::scope_or_error(|i| Ok(saved.to(i)?.alive(&evidence)))
     }
 }
 
@@ -1040,7 +1119,7 @@ impl<'de, 'db> Deserialize<'de> for GenericArgs<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let evidence = Restored::current()?;
         let saved = Vec::<SavedArg>::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| SavedArg::args(&saved, i).alive(&evidence))
+        RestoringInterner::scope_or_error(|i| Ok(SavedArg::args(&saved, i)?.alive(&evidence)))
     }
 }
 
@@ -1060,8 +1139,8 @@ impl<'de, 'db> Deserialize<'de> for Tys<'db> {
         let evidence = Restored::current()?;
         let saved = Vec::<SavedTy>::deserialize(deserializer)?;
         RestoringInterner::scope_or_error(|i| {
-            let tys: Vec<Ty<'_>> = saved.iter().map(|ty| ty.to(i)).collect();
-            Tys::new_from_slice(&tys).alive(&evidence)
+            let tys = saved.iter().map(|ty| ty.to(i)).collect::<Restore<Vec<Ty<'_>>>>()?;
+            Ok(Tys::new_from_slice(&tys).alive(&evidence))
         })
     }
 }
@@ -1081,9 +1160,11 @@ impl<'de, 'db> Deserialize<'de> for Term<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let evidence = Restored::current()?;
         let saved = SavedTerm::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| match saved.to(i).kind() {
-            TermKind::Ty(ty) => ty.alive(&evidence).into(),
-            TermKind::Const(ct) => ct.alive(&evidence).into(),
+        RestoringInterner::scope_or_error(|i| {
+            Ok(match saved.to(i)?.kind() {
+                TermKind::Ty(ty) => ty.alive(&evidence).into(),
+                TermKind::Const(ct) => ct.alive(&evidence).into(),
+            })
         })
     }
 }
@@ -1103,22 +1184,27 @@ impl<'de, 'db> Deserialize<'de> for GenericArg<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let evidence = Restored::current()?;
         let saved = SavedArg::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| match saved.to(i).kind() {
-            GenericArgKind::Type(ty) => ty.alive(&evidence).into(),
-            GenericArgKind::Lifetime(region) => region.alive(&evidence).into(),
-            GenericArgKind::Const(ct) => ct.alive(&evidence).into(),
+        RestoringInterner::scope_or_error(|i| {
+            Ok(match saved.to(i)?.kind() {
+                GenericArgKind::Type(ty) => ty.alive(&evidence).into(),
+                GenericArgKind::Lifetime(region) => region.alive(&evidence).into(),
+                GenericArgKind::Const(ct) => ct.alive(&evidence).into(),
+            })
         })
     }
 }
 
+/// The bytes of a saved type that is the row `row` of the table of the file, for a test of what is restored when the file
+/// has no such row.
+pub fn saved_row_ty(row: u32) -> Vec<u8> {
+    rmp_serde::to_vec(&SavedTy::Row(row)).expect("a row is saved")
+}
+
 /// A type as it is read from what was written by serializing it, for the borrow of the database `db`.
 /// A memo's value is read with [`Deserialize`], which says it is one; this is for what is read where none is (a test).
-pub fn restore_ty<'db>(
-    bytes: &[u8],
-    db: &'db dyn HirDatabase,
-) -> Result<Ty<'db>, rmp_serde::decode::Error> {
-    let saved: SavedTy = rmp_serde::from_slice(bytes)?;
-    Ok(saved.to(RestoringInterner(db)))
+pub fn restore_ty<'db>(bytes: &[u8], db: &'db dyn HirDatabase) -> Result<Ty<'db>, RestoreError> {
+    let saved: SavedTy = rmp_serde::from_slice(bytes).map_err(RestoreError::Decode)?;
+    saved.to(RestoringInterner(db)).map_err(RestoreError::MissingRow)
 }
 
 /// Evidence that what is decoded is the value of a memo.
