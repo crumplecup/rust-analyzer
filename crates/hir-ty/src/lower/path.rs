@@ -1163,7 +1163,7 @@ pub(crate) fn substs_from_args_and_bindings<'db>(
     explicit_self_ty: Option<Ty<'db>>,
     ctx: &mut impl GenericArgsLowerer<'db>,
 ) -> GenericArgs<'db> {
-    let interner = DbInterner::new_with(db, def.krate(db));
+    let interner = DbInterner::new_unread(db, def.krate(db));
 
     tracing::debug!(?args_and_bindings);
 

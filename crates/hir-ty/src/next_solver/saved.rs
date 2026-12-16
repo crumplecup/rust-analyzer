@@ -529,7 +529,7 @@ impl SavedTy {
                         AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(id.to()) }
                     }
                 };
-                let interner = DbInterner::new_with(i.0, saved_kind.krate(i.0));
+                let interner = DbInterner::new_unread(i.0, saved_kind.krate(i.0));
                 TyKind::Alias(AliasTy::new_from_args(interner, kind, SavedArg::args(args, i)))
             }
             Self::Bound(index, bound) => TyKind::Bound(index.to(), bound.to()),
@@ -675,14 +675,14 @@ impl SavedExistential {
         let predicate = match &self.predicate {
             SavedExistentialPredicate::Trait(id, args) => {
                 ExistentialPredicate::Trait(ExistentialTraitRef::new_from_args(
-                    DbInterner::new_with(i.0, id.krate(i.0)),
+                    DbInterner::new_unread(i.0, id.krate(i.0)),
                     TraitIdWrapper(*id),
                     SavedArg::args(args, i),
                 ))
             }
             SavedExistentialPredicate::Projection(id, args, term) => {
                 ExistentialPredicate::Projection(ExistentialProjection::new_from_args(
-                    DbInterner::new_with(
+                    DbInterner::new_unread(
                         i.0,
                         match id {
                             TermId::TypeAliasId(id) => id.krate(i.0),

@@ -326,19 +326,39 @@ unsafe impl<'db> intern::Alive<'db> for DbInterner<'db> {}
 pub struct DbInterner<'db> {
     pub db: &'db dyn HirDatabase,
     krate: Crate,
-    lang_items: &'db LangItems,
+    lang_items: LangItemsSource<'db>,
     /// The solver cache is the thread's own, and was made ready on the thread that made the interner.
     thread: std::marker::PhantomData<*const ()>,
 }
 
+/// Where the lang items of an interner come from. Either way a read of them is made after a fetch of the query in the
+/// frame that reads, which is what records that the frame depends on them: `Read` is the fetch made when the interner was
+/// made (the reference is what it returned), and `Unread` makes it when they are asked for.
+#[derive(Debug, Copy, Clone)]
+enum LangItemsSource<'db> {
+    Read(&'db LangItems),
+    Unread,
+}
+
 impl<'db> DbInterner<'db> {
     /// Creates an interner for `krate`: the crate that the items of it are interned and solved in, and the
-    /// lang items that it sees.
+    /// lang items that it sees, which are read now. This is for what reads them (solving, lowering).
     pub fn new_with(db: &'db dyn HirDatabase, krate: Crate) -> DbInterner<'db> {
         DbInterner {
             db,
             krate,
-            lang_items: hir_def::lang_item::lang_items(db, krate),
+            lang_items: LangItemsSource::Read(hir_def::lang_item::lang_items(db, krate)),
+            thread: std::marker::PhantomData,
+        }
+    }
+
+    /// Creates an interner for `krate` that reads the lang items when it is asked for them, and not before: so that what
+    /// only passes it on (to a constructor that takes one, and reads nothing of it) does not depend on them.
+    pub fn new_unread(db: &'db dyn HirDatabase, krate: Crate) -> DbInterner<'db> {
+        DbInterner {
+            db,
+            krate,
+            lang_items: LangItemsSource::Unread,
             thread: std::marker::PhantomData,
         }
     }
@@ -350,7 +370,10 @@ impl<'db> DbInterner<'db> {
 
     #[inline]
     pub fn lang_items(&self) -> &'db LangItems {
-        self.lang_items
+        match self.lang_items {
+            LangItemsSource::Read(lang_items) => lang_items,
+            LangItemsSource::Unread => hir_def::lang_item::lang_items(self.db, self.krate),
+        }
     }
 
     #[inline]

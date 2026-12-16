@@ -138,7 +138,7 @@ impl<'db> Operand<'db> {
         func_id: hir_def::FunctionId,
         generic_args: GenericArgs<'db>,
     ) -> Operand<'db> {
-        let interner = DbInterner::new_with(db, func_id.krate(db));
+        let interner = DbInterner::new_unread(db, func_id.krate(db));
         let ty = Ty::new_fn_def(interner, CallableDefId::FunctionId(func_id).into(), generic_args);
         Operand::from_bytes(Box::default(), ty)
     }
