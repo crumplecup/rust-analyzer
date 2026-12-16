@@ -64,3 +64,64 @@ fn a_collection_with_the_walk_leaves_every_body_as_it_was() {
 
     assert_eq!(inferred(&db), before);
 }
+
+/// The declared types of consts and statics, which a memo holds as a handle that is not counted: only the walk
+/// keeps them. Each is of a type of its own, so each is a value that only the walk can be keeping.
+fn declared(db: &TestDB) -> String {
+    use hir_def::ConstId;
+    use hir_ty::db::HirDatabase;
+    crate::attach_db(db, || {
+        let mut out = String::new();
+        for krate in all_crates(db).iter() {
+            let def_map = crate_def_map(db, *krate);
+            for (module_id, _) in def_map.modules() {
+                let mut defs = Vec::new();
+                super::visit_module(db, def_map, module_id, &mut |def| match def {
+                    ModuleDefId::ConstId(it) => defs.push(Ok::<ConstId, _>(it)),
+                    ModuleDefId::StaticId(it) => defs.push(Err(it)),
+                    _ => {}
+                });
+                for def in defs {
+                    match def {
+                        Ok(it) => out += &format!("{it:?}: {:?}\n", db.type_for_const(it)),
+                        Err(it) => out += &format!("{it:?}: {:?}\n", db.type_for_static(it)),
+                    }
+                }
+            }
+        }
+        out
+    })
+}
+
+/// A crate of consts and statics, each of an array type of its own length.
+fn declarations(count: usize) -> String {
+    let mut text = String::from("//- /main.rs crate:main\n");
+    for n in 1..=count {
+        text += &format!("pub const C{n}: [u8; {n}] = [0; {n}];\n");
+        text += &format!("pub static S{n}: [u16; {n}] = [0; {n}];\n");
+    }
+    text
+}
+
+#[test]
+fn a_type_that_only_a_memo_holds_is_kept_by_the_walk() {
+    let count = 40;
+    let mut db = TestDB::with_files(&declarations(count));
+    let before = declared(&db);
+    assert_eq!(before.lines().count(), 2 * count);
+
+    let report = collect(&mut db);
+    assert!(report.collected, "this is the only database of its process (run under nextest)");
+    // Each array type is its own value, and its length is a value too: the walk says at least the types.
+    assert!(
+        report.traced >= 2 * count,
+        "the walk found {} of at least {} types the memos hold",
+        report.traced,
+        2 * count
+    );
+
+    assert_eq!(declared(&db), before);
+    // And again: what was kept is still kept.
+    assert!(collect(&mut db).collected);
+    assert_eq!(declared(&db), before);
+}

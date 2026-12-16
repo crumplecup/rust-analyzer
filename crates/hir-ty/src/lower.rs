@@ -1397,7 +1397,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, SalsaValue)]
+#[derive(Clone, PartialEq, Eq, salsa::Retained)]
 pub struct TyLoweringResult<'db, T> {
     pub value: T,
     info: Option<Box<TyLoweringResultInfo<'db>>>,
@@ -1654,7 +1654,7 @@ pub(crate) fn type_for_const<'db>(
     db: &'db dyn HirDatabase,
     def: ConstId,
 ) -> EarlyBinder<'db, Ty<'db>> {
-    type_for_const_with_diagnostics(db, def).value.get()
+    EarlyBinder::bind(type_for_const_with_diagnostics(db, def).value)
 }
 
 /// Build the declared type of a const.
@@ -1662,7 +1662,7 @@ pub(crate) fn type_for_const<'db>(
 pub(crate) fn type_for_const_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     def: ConstId,
-) -> TyLoweringResult<'db, StoredEarlyBinder<StoredTy>> {
+) -> TyLoweringResult<'db, Ty<'db>> {
     let resolver = def.resolver(db);
     let data = ConstSignature::of(db, def);
     let parent = def.loc(db).container;
@@ -1678,7 +1678,7 @@ pub(crate) fn type_for_const_with_diagnostics<'db>(
         LifetimeLoweringMode::Bound,
     );
     ctx.set_lifetime_elision(LifetimeElisionKind::for_const(ctx.interner, parent));
-    let result = StoredEarlyBinder::bind(ctx.lower_ty(data.type_ref).store());
+    let result = ctx.lower_ty(data.type_ref);
     TyLoweringResult::from_ctx(result, ctx)
 }
 
@@ -1686,7 +1686,7 @@ pub(crate) fn type_for_static<'db>(
     db: &'db dyn HirDatabase,
     def: StaticId,
 ) -> EarlyBinder<'db, Ty<'db>> {
-    type_for_static_with_diagnostics(db, def).value.get()
+    EarlyBinder::bind(type_for_static_with_diagnostics(db, def).value)
 }
 
 /// Build the declared type of a static.
@@ -1694,7 +1694,7 @@ pub(crate) fn type_for_static<'db>(
 pub(crate) fn type_for_static_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     def: StaticId,
-) -> TyLoweringResult<'db, StoredEarlyBinder<StoredTy>> {
+) -> TyLoweringResult<'db, Ty<'db>> {
     let resolver = def.resolver(db);
     let data = StaticSignature::of(db, def);
     let generics = OnceCell::new();
@@ -1709,7 +1709,7 @@ pub(crate) fn type_for_static_with_diagnostics<'db>(
         LifetimeLoweringMode::Bound,
     );
     ctx.set_lifetime_elision(LifetimeElisionKind::Elided(Region::new_static(ctx.interner)));
-    let result = StoredEarlyBinder::bind(ctx.lower_ty(data.type_ref).store());
+    let result = ctx.lower_ty(data.type_ref);
     TyLoweringResult::from_ctx(result, ctx)
 }
 

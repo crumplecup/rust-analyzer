@@ -182,7 +182,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn type_for_const_with_diagnostics<'db>(
         &'db self,
         def: ConstId,
-    ) -> &'db TyLoweringResult<'db, StoredEarlyBinder<StoredTy>> {
+    ) -> &'db TyLoweringResult<'db, Ty<'db>> {
         let db = self.as_dyn();
         crate::lower::type_for_const_with_diagnostics(db, def)
     }
@@ -195,7 +195,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn type_for_static_with_diagnostics<'db>(
         &'db self,
         def: StaticId,
-    ) -> &'db TyLoweringResult<'db, StoredEarlyBinder<StoredTy>> {
+    ) -> &'db TyLoweringResult<'db, Ty<'db>> {
         let db = self.as_dyn();
         crate::lower::type_for_static_with_diagnostics(db, def)
     }
