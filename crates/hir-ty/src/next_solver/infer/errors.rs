@@ -135,7 +135,9 @@ fn fulfillment_error_for_no_solution<'db>(
                     let ct_ty = match uv.def.0 {
                         GeneralConstId::ConstId(konst) => db.value_ty(konst.into()).unwrap(),
                         GeneralConstId::StaticId(statik) => db.value_ty(statik.into()).unwrap(),
-                        GeneralConstId::AnonConstId(konst) => konst.loc(db).ty.get(),
+                        GeneralConstId::AnonConstId(konst) => {
+                            crate::next_solver::EarlyBinder::bind(konst.loc(db).ty)
+                        }
                     };
                     ct_ty.instantiate(interner, uv.args).skip_norm_wip()
                 }

@@ -23,7 +23,7 @@ use crate::{
     mir::{IsSigned, MirEvalError, MirLowerError, pad16},
     next_solver::{
         Allocation, Const, ConstKind, Consts, DbInterner, DefaultAny, GenericArgs, ParamConst,
-        ScalarInt, StoredEarlyBinder, Ty, TyKind, UnevaluatedConst, ValTreeKind, default_types,
+        ScalarInt, Ty, TyKind, UnevaluatedConst, ValTreeKind, default_types,
     },
 };
 
@@ -387,7 +387,7 @@ pub(crate) fn create_anon_const<'a, 'db>(
                 AnonConstLoc {
                     owner,
                     expr: expr_id,
-                    ty: StoredEarlyBinder::bind(expected_ty.store()),
+                    ty: expected_ty,
                     allow_using_generic_params: allow_anon_const_using_generic_params,
                 },
                 token,

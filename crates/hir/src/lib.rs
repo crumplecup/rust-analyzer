@@ -1317,14 +1317,14 @@ impl<'db> AnonConst<'db> {
 
     pub fn ty(self, db: &'db dyn HirDatabase) -> Type<'db> {
         let loc = self.id.loc(db);
-        Type { owner: TypeOwnerId::from_anon_const(self.id, db), ty: loc.ty.get() }
+        Type { owner: TypeOwnerId::from_anon_const(self.id, db), ty: EarlyBinder::bind(loc.ty) }
     }
 
     pub fn eval(
         self,
         db: &'db dyn HirDatabase,
     ) -> Result<EvaluatedConst<'db>, ConstEvalError<'db>> {
-        let ty = self.id.loc(db).ty.get().instantiate_identity().skip_norm_wip();
+        let ty = self.id.loc(db).ty;
         db.anon_const_eval(self.id, GenericArgs::empty(), None).map(|it| EvaluatedConst {
             allocation: it,
             def: self.id.into(),

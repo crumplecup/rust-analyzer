@@ -220,11 +220,7 @@ fn infer_anon_const_query<'db>(
         LoweringMode::Analysis,
     );
 
-    ctx.infer_expr(
-        loc.expr,
-        &Expectation::has_type(loc.ty.get().instantiate_identity().skip_norm_wip()),
-        ExprIsRead::Yes,
-    );
+    ctx.infer_expr(loc.expr, &Expectation::has_type(loc.ty), ExprIsRead::Yes);
 
     infer_finalize(ctx)
 }

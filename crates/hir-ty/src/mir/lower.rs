@@ -1386,7 +1386,9 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         let ty = match const_id {
             GeneralConstId::ConstId(id) => self.db.value_ty(id.into()).unwrap(),
             GeneralConstId::StaticId(id) => self.db.value_ty(id.into()).unwrap(),
-            GeneralConstId::AnonConstId(id) => id.loc(self.db).ty.get(),
+            GeneralConstId::AnonConstId(id) => {
+                crate::next_solver::EarlyBinder::bind(id.loc(self.db).ty)
+            }
         };
         let ty = ty.instantiate(self.interner(), subst).skip_norm_wip();
         Ok(Operand { kind: OperandKind::Constant { konst, ty }, span: None })

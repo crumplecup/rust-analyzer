@@ -32,7 +32,7 @@ use crate::{
     mir::{MirBody, MirLowerError},
     next_solver::{
         Allocation, Clause, EarlyBinder, GenericArgs, HeldPolyFnSig, HeldTraitRef, ParamEnv,
-        PolyFnSig, StoredEarlyBinder, StoredTy, TraitRef, Ty, TypingEnv, VariancesOf,
+        PolyFnSig, TraitRef, Ty, TypingEnv, VariancesOf,
     },
     traits::ParamEnvAndCrate,
 };
@@ -463,14 +463,16 @@ impl<'db> InternedCoroutineClosureId<'db> {
 /// An anonymous const expression that appears in a type position (e.g., array lengths,
 /// const generic arguments like `{ N + 1 }`, or const param defaults). Unlike named constants,
 /// these don't have their own `Body` — their expressions live in the parent's signature `ExpressionStore`.
-#[derive(Debug, Hash, PartialEq, Eq, Clone, serde::Serialize, serde::Deserialize)]
-pub struct AnonConstLoc {
+#[derive(
+    Debug, Hash, PartialEq, Eq, Clone, salsa::SalsaValue, serde::Serialize, serde::Deserialize,
+)]
+pub struct AnonConstLoc<'db> {
     /// The owner store containing this expression.
     pub owner: ExpressionStoreOwnerId,
     /// The ExprId within the owner's ExpressionStore that is the root
     /// of this anonymous const expression.
     pub expr: ExprId,
-    pub ty: StoredEarlyBinder<StoredTy>,
+    pub ty: Ty<'db>,
     /// Whether to allow using generic params from the owner.
     /// true for array repeats, false for everything else.
     pub(crate) allow_using_generic_params: bool,
@@ -480,13 +482,13 @@ pub struct AnonConstLoc {
 #[derive(PartialOrd, Ord)]
 pub struct AnonConstId {
     #[returns(ref)]
-    pub loc: AnonConstLoc,
+    pub loc: AnonConstLoc<'db>,
 }
 
 impl<'db> AnonConstId<'db> {
     pub(crate) fn new(
         db: &'db dyn SourceDatabase,
-        loc: AnonConstLoc,
+        loc: AnonConstLoc<'db>,
         token: TrackedStructToken,
     ) -> Self {
         _ = token;
