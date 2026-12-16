@@ -165,3 +165,47 @@ fn benchmark_collection_cost() {
         );
     }
 }
+
+/// The aliased types and impl self types, which a memo holds as a handle that is not counted.
+fn aliased(db: &TestDB) -> String {
+    use hir_ty::db::HirDatabase;
+    crate::attach_db(db, || {
+        let mut out = String::new();
+        for krate in all_crates(db).iter() {
+            let def_map = crate_def_map(db, *krate);
+            for (module_id, scope) in def_map.modules() {
+                let _ = scope;
+                super::visit_module(db, def_map, module_id, &mut |def| {
+                    if let ModuleDefId::TypeAliasId(it) = def {
+                        out += &format!(
+                            "{it:?}: {:?}\n",
+                            db.type_for_type_alias_with_diagnostics(it).value
+                        );
+                    }
+                });
+                for imp in def_map[module_id].scope.impls() {
+                    out += &format!("{imp:?}: {:?}\n", db.impl_self_ty_with_diagnostics(imp).value);
+                }
+            }
+        }
+        out
+    })
+}
+
+#[test]
+fn aliased_and_impl_types_that_only_a_memo_holds_are_kept_by_the_walk() {
+    let count = 30;
+    let mut text = String::from("//- /main.rs crate:main\npub struct S<const N: usize>;\n");
+    for n in 1..=count {
+        text += &format!("pub type A{n} = [u32; {n}];\n");
+        text += &format!("impl S<{n}> {{}}\n");
+    }
+    let mut db = TestDB::with_files(&text);
+    let before = aliased(&db);
+    assert_eq!(before.lines().count(), 2 * count);
+
+    let report = collect(&mut db);
+    assert!(report.collected, "this is the only database of its process (run under nextest)");
+    assert!(report.traced >= 2 * count, "the walk found {}", report.traced);
+    assert_eq!(aliased(&db), before);
+}

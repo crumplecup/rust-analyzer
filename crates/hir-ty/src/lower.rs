@@ -81,7 +81,7 @@ use crate::{
 
 pub(crate) struct PathDiagnosticCallbackData(pub(crate) TypeRefId);
 
-#[derive(PartialEq, Eq, Debug, Hash, SalsaValue)]
+#[derive(PartialEq, Eq, Debug, Hash, salsa::Retained)]
 pub struct WithDefinedOpaques<T> {
     value: T,
     impl_traits: ThinVec<SelfAndAssocBounds>,
@@ -1635,7 +1635,9 @@ pub(crate) fn ty_query<'db>(db: &'db dyn HirDatabase, def: TyDefId) -> EarlyBind
             it,
             GenericArgs::identity_for_item(interner, it.into()),
         )),
-        TyDefId::TypeAliasId(it) => db.type_for_type_alias_with_diagnostics(it).value.value.get(),
+        TyDefId::TypeAliasId(it) => {
+            EarlyBinder::bind(db.type_for_type_alias_with_diagnostics(it).value.value)
+        }
     }
 }
 
@@ -1773,12 +1775,12 @@ pub(crate) fn value_ty<'db>(
 pub(crate) fn type_for_type_alias_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     t: TypeAliasId,
-) -> TyLoweringResult<'db, WithDefinedOpaques<StoredEarlyBinder<StoredTy>>> {
+) -> TyLoweringResult<'db, WithDefinedOpaques<Ty<'db>>> {
     let type_alias_data = TypeAliasSignature::of(db, t);
     let interner = DbInterner::new_no_crate(db);
     if type_alias_data.flags.contains(TypeAliasFlags::IS_EXTERN) {
         TyLoweringResult::empty(WithDefinedOpaques {
-            value: StoredEarlyBinder::bind(Ty::new_foreign(interner, t.into()).store()),
+            value: Ty::new_foreign(interner, t.into()),
             impl_traits: ThinVec::new(),
         })
     } else {
@@ -1795,13 +1797,10 @@ pub(crate) fn type_for_type_alias_with_diagnostics<'db>(
             LifetimeLoweringMode::Bound,
         )
         .with_impl_trait_mode(ImplTraitLoweringMode::Opaque);
-        let res = StoredEarlyBinder::bind(
-            type_alias_data
-                .ty
-                .map(|type_ref| ctx.lower_ty(type_ref))
-                .unwrap_or_else(|| Ty::new_error(interner, ErrorGuaranteed))
-                .store(),
-        );
+        let res = type_alias_data
+            .ty
+            .map(|type_ref| ctx.lower_ty(type_ref))
+            .unwrap_or_else(|| Ty::new_error(interner, ErrorGuaranteed));
         TyLoweringResult::from_ctx(
             WithDefinedOpaques { value: res, impl_traits: ctx.take_defined_opaques() },
             ctx,
@@ -1813,11 +1812,9 @@ pub(crate) fn type_for_type_alias_with_diagnostics_cycle_result<'db>(
     db: &'db dyn HirDatabase,
     _: salsa::Id,
     _adt: TypeAliasId,
-) -> TyLoweringResult<'db, WithDefinedOpaques<StoredEarlyBinder<StoredTy>>> {
+) -> TyLoweringResult<'db, WithDefinedOpaques<Ty<'db>>> {
     TyLoweringResult::empty(WithDefinedOpaques {
-        value: StoredEarlyBinder::bind(
-            Ty::new_error(DbInterner::new_no_crate(db), ErrorGuaranteed).store(),
-        ),
+        value: Ty::new_error(DbInterner::new_no_crate(db), ErrorGuaranteed),
         impl_traits: ThinVec::new(),
     })
 }

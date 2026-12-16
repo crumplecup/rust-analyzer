@@ -162,7 +162,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn type_for_type_alias_with_diagnostics<'db>(
         &'db self,
         def: TypeAliasId,
-    ) -> &'db TyLoweringResult<'db, WithDefinedOpaques<StoredEarlyBinder<StoredTy>>> {
+    ) -> &'db TyLoweringResult<'db, WithDefinedOpaques<Ty<'db>>> {
         let db = self.as_dyn();
         crate::lower::type_for_type_alias_with_diagnostics(db, def)
     }
