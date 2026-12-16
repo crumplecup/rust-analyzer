@@ -30,7 +30,7 @@ use crate::{
         UpvarCapture, closure::analysis::BorrowKind,
     },
     method_resolution::CandidateId,
-    next_solver::{DbInterner, ErrorGuaranteed, StoredTy, Ty, TyKind},
+    next_solver::{ErrorGuaranteed, Ty, TyKind},
     utils::EnumerateAndAdjustIterator,
 };
 
@@ -79,12 +79,13 @@ pub enum PlaceBase {
     Hash,
     TypeVisitable,
     TypeFoldable,
+    salsa::SalsaValue,
     serde::Serialize,
     serde::Deserialize,
 )]
-pub struct Projection {
+pub struct Projection<'db> {
     /// Type after the projection is applied.
-    pub ty: StoredTy,
+    pub ty: Ty<'db>,
 
     /// Defines the kind of access made by the projection.
     #[type_visitable(ignore)]
@@ -103,30 +104,31 @@ pub struct Projection {
     Hash,
     TypeVisitable,
     TypeFoldable,
+    salsa::SalsaValue,
     serde::Serialize,
     serde::Deserialize,
 )]
-pub struct Place {
+pub struct Place<'db> {
     /// The type of the `PlaceBase`
-    pub base_ty: StoredTy,
+    pub base_ty: Ty<'db>,
     /// The "outermost" place that holds this value.
     #[type_visitable(ignore)]
     pub base: PlaceBase,
     /// How this place is derived from the base place.
-    pub projections: Vec<Projection>,
+    pub projections: Vec<Projection<'db>>,
 }
 
-impl Place {
+impl<'db> Place<'db> {
     /// Returns an iterator of the types that have to be dereferenced to access
     /// the `Place`.
     ///
     /// The types are in the reverse order that they are applied. So if
     /// `x: &*const u32` and the `Place` is `**x`, then the types returned are
     ///`*const u32` then `&*const u32`.
-    pub fn deref_tys<'db>(&self, interner: DbInterner<'db>) -> impl Iterator<Item = Ty<'db>> {
+    pub fn deref_tys(&self) -> impl Iterator<Item = Ty<'db>> {
         self.projections.iter().enumerate().rev().filter_map(move |(index, proj)| {
             if ProjectionKind::Deref == proj.kind {
-                Some(self.ty_before_projection(index, interner))
+                Some(self.ty_before_projection(index))
             } else {
                 None
             }
@@ -134,36 +136,15 @@ impl Place {
     }
 
     /// Returns the type of this `Place` after all projections have been applied.
-    pub fn ty<'db>(&self, interner: DbInterner<'db>) -> Ty<'db> {
-        self.projections
-            .last()
-            .map_or(self.base_ty.as_ref(interner), |proj| proj.ty.as_ref(interner))
-    }
-
-    /// [`Self::ty_before_projection`] for as long as the place is borrowed, which is as long as a type is
-    /// looked at for, where it is not given to anything else.
-    pub fn ty_before_projection_borrowed(&self, projection_index: usize) -> Ty<'_> {
-        assert!(projection_index < self.projections.len());
-        if projection_index == 0 {
-            self.base_ty.borrow()
-        } else {
-            self.projections[projection_index - 1].ty.borrow()
-        }
+    pub fn ty(&self) -> Ty<'db> {
+        self.projections.last().map_or(self.base_ty, |proj| proj.ty)
     }
 
     /// Returns the type of this `Place` immediately before `projection_index`th projection
     /// is applied.
-    pub fn ty_before_projection<'db>(
-        &self,
-        projection_index: usize,
-        interner: DbInterner<'db>,
-    ) -> Ty<'db> {
+    pub fn ty_before_projection(&self, projection_index: usize) -> Ty<'db> {
         assert!(projection_index < self.projections.len());
-        if projection_index == 0 {
-            self.base_ty.as_ref(interner)
-        } else {
-            self.projections[projection_index - 1].ty.as_ref(interner)
-        }
+        if projection_index == 0 { self.base_ty } else { self.projections[projection_index - 1].ty }
     }
 }
 
@@ -172,20 +153,20 @@ impl Place {
 /// processing a pattern, a `Place` can be used to refer to the sub-value
 /// currently being inspected.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct PlaceWithOrigin {
+pub(crate) struct PlaceWithOrigin<'db> {
     /// `ExprId`s or `PatId`s of the expressions or patterns producing this value.
     pub origins: SmallVec<[CaptureSourceStack; 2]>,
 
     /// Information about the `Place`.
-    pub place: Place,
+    pub place: Place<'db>,
 }
 
-impl PlaceWithOrigin {
-    fn new_no_projections<'db>(
+impl<'db> PlaceWithOrigin<'db> {
+    fn new_no_projections(
         origin: impl Into<ExprOrPatIdPacked>,
         base_ty: Ty<'db>,
         base: PlaceBase,
-    ) -> PlaceWithOrigin {
+    ) -> PlaceWithOrigin<'db> {
         Self::new(
             smallvec![CaptureSourceStack::from_single(origin.into())],
             base_ty,
@@ -194,17 +175,17 @@ impl PlaceWithOrigin {
         )
     }
 
-    fn new<'db>(
+    fn new(
         origins: SmallVec<[CaptureSourceStack; 2]>,
         base_ty: Ty<'db>,
         base: PlaceBase,
-        projections: Vec<Projection>,
-    ) -> PlaceWithOrigin {
+        projections: Vec<Projection<'db>>,
+    ) -> PlaceWithOrigin<'db> {
         debug_assert!(origins.iter().all(|origin| origin.len() == projections.len() + 1));
-        PlaceWithOrigin { origins, place: Place { base_ty: base_ty.store(), base, projections } }
+        PlaceWithOrigin { origins, place: Place { base_ty, base, projections } }
     }
 
-    fn push_projection(&mut self, projection: Projection, origin: ExprOrPatIdPacked) {
+    fn push_projection(&mut self, projection: Projection<'db>, origin: ExprOrPatIdPacked) {
         self.place.projections.push(projection);
         for origin_stack in &mut self.origins {
             origin_stack.push(origin);
@@ -220,7 +201,9 @@ impl PlaceWithOrigin {
 }
 
 /// The `FakeReadCause` describes the type of pattern why a FakeRead statement exists.
-#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq, SerializeIndexed, serde::Deserialize)]
+#[derive(
+    Copy, Clone, Debug, Hash, PartialEq, Eq, salsa::SalsaValue, SerializeIndexed, serde::Deserialize,
+)]
 pub enum FakeReadCause {
     /// A fake read injected into a match guard to ensure that the discriminants
     /// that are being matched on aren't modified while the match guard is being
@@ -339,7 +322,7 @@ pub(crate) trait Delegate<'db> {
     /// diagnostics. Around pattern matching such as `let pat = expr`, the diagnostic
     /// id will be the id of the expression `expr` but the place itself will have
     /// the id of the binding in the pattern `pat`.
-    fn consume(&mut self, place_with_id: PlaceWithOrigin, ctx: &mut InferenceContext<'db>);
+    fn consume(&mut self, place_with_id: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>);
 
     /// The value found at `place` is used, depending
     /// on `mode`. Where `diag_expr_id` is the id used for diagnostics for `place`.
@@ -354,13 +337,13 @@ pub(crate) trait Delegate<'db> {
     /// diagnostics. Around pattern matching such as `let pat = expr`, the diagnostic
     /// id will be the id of the expression `expr` but the place itself will have
     /// the id of the binding in the pattern `pat`.
-    fn use_cloned(&mut self, place_with_id: PlaceWithOrigin, ctx: &mut InferenceContext<'db>);
+    fn use_cloned(&mut self, place_with_id: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>);
 
     /// The value found at `place` is being borrowed with kind `bk`.
     /// `diag_expr_id` is the id used for diagnostics (see `consume` for more details).
     fn borrow(
         &mut self,
-        place_with_id: PlaceWithOrigin,
+        place_with_id: PlaceWithOrigin<'db>,
         bk: BorrowKind,
         ctx: &mut InferenceContext<'db>,
     );
@@ -371,7 +354,7 @@ pub(crate) trait Delegate<'db> {
     /// If an implementation is not provided, use of a `Copy` type in a ByValue context is instead
     /// considered a use by `ImmBorrow` and `borrow` is called instead. This is because a shared
     /// borrow is the "minimum access" that would be needed to perform a copy.
-    fn copy(&mut self, place_with_id: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn copy(&mut self, place_with_id: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         // In most cases, copying data from `x` is equivalent to doing `*&x`, so by default
         // we treat a copy of `x` as a borrow of `x`.
         self.borrow(place_with_id, BorrowKind::Immutable, ctx)
@@ -379,12 +362,12 @@ pub(crate) trait Delegate<'db> {
 
     /// The path at `assignee_place` is being assigned to.
     /// `diag_expr_id` is the id used for diagnostics (see `consume` for more details).
-    fn mutate(&mut self, assignee_place: PlaceWithOrigin, ctx: &mut InferenceContext<'db>);
+    fn mutate(&mut self, assignee_place: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>);
 
     /// The path at `binding_place` is a binding that is being initialized.
     ///
     /// This covers cases such as `let x = 42;`
-    fn bind(&mut self, binding_place: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn bind(&mut self, binding_place: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         // Bindings can normally be treated as a regular assignment, so by default we
         // forward this to the mutate callback.
         self.mutate(binding_place, ctx)
@@ -393,45 +376,45 @@ pub(crate) trait Delegate<'db> {
     /// The `place` should be a fake read because of specified `cause`.
     fn fake_read(
         &mut self,
-        place_with_id: PlaceWithOrigin,
+        place_with_id: PlaceWithOrigin<'db>,
         cause: FakeReadCause,
         ctx: &mut InferenceContext<'db>,
     );
 }
 
 impl<'db, D: Delegate<'db>> Delegate<'db> for &mut D {
-    fn consume(&mut self, place_with_id: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn consume(&mut self, place_with_id: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         (**self).consume(place_with_id, ctx)
     }
 
-    fn use_cloned(&mut self, place_with_id: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn use_cloned(&mut self, place_with_id: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         (**self).use_cloned(place_with_id, ctx)
     }
 
     fn borrow(
         &mut self,
-        place_with_id: PlaceWithOrigin,
+        place_with_id: PlaceWithOrigin<'db>,
         bk: BorrowKind,
         ctx: &mut InferenceContext<'db>,
     ) {
         (**self).borrow(place_with_id, bk, ctx)
     }
 
-    fn copy(&mut self, place_with_id: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn copy(&mut self, place_with_id: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         (**self).copy(place_with_id, ctx)
     }
 
-    fn mutate(&mut self, assignee_place: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn mutate(&mut self, assignee_place: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         (**self).mutate(assignee_place, ctx)
     }
 
-    fn bind(&mut self, binding_place: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn bind(&mut self, binding_place: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         (**self).bind(binding_place, ctx)
     }
 
     fn fake_read(
         &mut self,
-        place_with_id: PlaceWithOrigin,
+        place_with_id: PlaceWithOrigin<'db>,
         cause: FakeReadCause,
         ctx: &mut InferenceContext<'db>,
     ) {
@@ -481,12 +464,8 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
     }
 
     #[instrument(skip(self), level = "debug")]
-    fn consume_or_copy(&mut self, place_with_id: PlaceWithOrigin) {
-        if self
-            .cx
-            .table
-            .type_is_copy_modulo_regions(place_with_id.place.ty(self.cx.infcx().interner))
-        {
+    fn consume_or_copy(&mut self, place_with_id: PlaceWithOrigin<'db>) {
+        if self.cx.table.type_is_copy_modulo_regions(place_with_id.place.ty()) {
             self.delegate.copy(place_with_id, self.cx);
         } else {
             self.delegate.consume(place_with_id, self.cx);
@@ -494,24 +473,16 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
     }
 
     #[instrument(skip(self), level = "debug")]
-    pub(crate) fn consume_clone_or_copy(&mut self, place_with_id: PlaceWithOrigin) {
+    pub(crate) fn consume_clone_or_copy(&mut self, place_with_id: PlaceWithOrigin<'db>) {
         // `x.use` will do one of the following
         // * if it implements `Copy`, it will be a copy
         // * if it implements `UseCloned`, it will be a call to `clone`
         // * otherwise, it is a move
         //
         // we do a conservative approximation of this, treating it as a move unless we know that it implements copy or `UseCloned`
-        if self
-            .cx
-            .table
-            .type_is_copy_modulo_regions(place_with_id.place.ty(self.cx.infcx().interner))
-        {
+        if self.cx.table.type_is_copy_modulo_regions(place_with_id.place.ty()) {
             self.delegate.copy(place_with_id, self.cx);
-        } else if self
-            .cx
-            .table
-            .type_is_use_cloned_modulo_regions(place_with_id.place.ty(self.cx.infcx().interner))
-        {
+        } else if self.cx.table.type_is_use_cloned_modulo_regions(place_with_id.place.ty()) {
             self.delegate.use_cloned(place_with_id, self.cx);
         } else {
             self.delegate.consume(place_with_id, self.cx);
@@ -759,7 +730,7 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
     }
 
     #[instrument(skip(self), level = "debug")]
-    fn fake_read_scrutinee(&mut self, discr_place: PlaceWithOrigin, refutable: bool) {
+    fn fake_read_scrutinee(&mut self, discr_place: PlaceWithOrigin<'db>, refutable: bool) {
         let closure_def_id = match discr_place.place.base {
             PlaceBase::Upvar { closure, var_id: _ } => Some(closure),
             _ => None,
@@ -801,14 +772,7 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
 
         // Select just those fields of the `with`
         // expression that will actually be used
-        match self
-            .cx
-            .structurally_resolve_type(
-                with_expr.into(),
-                with_place.place.ty(self.cx.infcx().interner),
-            )
-            .kind()
-        {
+        match self.cx.structurally_resolve_type(with_expr.into(), with_place.place.ty()).kind() {
             TyKind::Adt(adt, args) if adt.is_struct() => {
                 let AdtId::StructId(adt) = adt.def_id() else { unreachable!() };
                 let adt_fields = VariantId::from(adt).fields(self.cx.db).fields();
@@ -892,7 +856,12 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
     /// Walks the autoref `autoref` applied to the autoderef'd
     /// `expr`. `base_place` is `expr` represented as a place,
     /// after all relevant autoderefs have occurred.
-    fn walk_autoref(&mut self, expr: ExprId, base_place: PlaceWithOrigin, autoref: &AutoBorrow) {
+    fn walk_autoref(
+        &mut self,
+        expr: ExprId,
+        base_place: PlaceWithOrigin<'db>,
+        autoref: &AutoBorrow,
+    ) {
         debug!("walk_autoref(expr={:?} base_place={:?} autoref={:?})", expr, base_place, autoref);
 
         match *autoref {
@@ -908,7 +877,7 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
         }
     }
 
-    fn walk_arm(&mut self, discr_place: PlaceWithOrigin, arm: &MatchArm) -> Result {
+    fn walk_arm(&mut self, discr_place: PlaceWithOrigin<'db>, arm: &MatchArm) -> Result {
         self.walk_pat(discr_place, arm.pat, arm.guard.is_some())?;
 
         if let Some(e) = arm.guard {
@@ -933,24 +902,29 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
     /// Do note that discrepancies like these do still create obscure corners
     /// in the semantics of the language, and should be avoided if possible.
     #[instrument(skip(self), level = "debug")]
-    fn walk_pat(&mut self, discr_place: PlaceWithOrigin, pat: PatId, has_guard: bool) -> Result {
+    fn walk_pat(
+        &mut self,
+        discr_place: PlaceWithOrigin<'db>,
+        pat: PatId,
+        has_guard: bool,
+    ) -> Result {
         self.cat_pattern(discr_place.clone(), pat, &mut |this, place, pat| {
-            let walk_deref_pat = |this: &mut Self, subpattern: PatId, place: PlaceWithOrigin| {
-                // A deref pattern is a bit special: the binding mode of its inner bindings
-                // determines whether to borrow *at the level of the deref pattern* rather than
-                // borrowing the bound place (since that inner place is inside the temporary that
-                // stores the result of calling `deref()`/`deref_mut()` so can't be captured).
-                // Deref patterns on boxes don't borrow, so we ignore them here.
-                // HACK: this could be a fake pattern corresponding to a deref inserted by match
-                // ergonomics, in which case `pat.hir_id` will be the id of the subpattern.
-                if let DerefPatBorrowMode::Borrow(mutability) = this
-                    .cx
-                    .deref_pat_borrow_mode(place.place.ty(this.cx.infcx().interner), subpattern)
-                {
-                    let bk = BorrowKind::from_mutbl(mutability);
-                    this.delegate.borrow(place, bk, this.cx);
-                }
-            };
+            let walk_deref_pat =
+                |this: &mut Self, subpattern: PatId, place: PlaceWithOrigin<'db>| {
+                    // A deref pattern is a bit special: the binding mode of its inner bindings
+                    // determines whether to borrow *at the level of the deref pattern* rather than
+                    // borrowing the bound place (since that inner place is inside the temporary that
+                    // stores the result of calling `deref()`/`deref_mut()` so can't be captured).
+                    // Deref patterns on boxes don't borrow, so we ignore them here.
+                    // HACK: this could be a fake pattern corresponding to a deref inserted by match
+                    // ergonomics, in which case `pat.hir_id` will be the id of the subpattern.
+                    if let DerefPatBorrowMode::Borrow(mutability) =
+                        this.cx.deref_pat_borrow_mode(place.place.ty(), subpattern)
+                    {
+                        let bk = BorrowKind::from_mutbl(mutability);
+                        this.delegate.borrow(place, bk, this.cx);
+                    }
+                };
 
             let pat = match pat {
                 CatPatternPat::PatId(pat) => pat,
@@ -1028,9 +1002,7 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
                         // FIXME: Does the MIR code skip this read when matching on a ZST?
                         // If so, we can also skip it here.
                         read_discriminant(this);
-                    } else if this
-                        .is_multivariant_adt(pat.into(), place.place.ty(this.cx.infcx().interner))
-                    {
+                    } else if this.is_multivariant_adt(pat.into(), place.place.ty()) {
                         // Otherwise, this is a struct/enum variant, and so it's
                         // only a read if we need to read the discriminant.
                         read_discriminant(this);
@@ -1049,9 +1021,7 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
                     read_discriminant(this);
                 }
                 Pat::Record { .. } | Pat::TupleStruct { .. } => {
-                    if this
-                        .is_multivariant_adt(pat.into(), place.place.ty(this.cx.infcx().interner))
-                    {
+                    if this.is_multivariant_adt(pat.into(), place.place.ty()) {
                         read_discriminant(this);
                     }
                 }
@@ -1060,7 +1030,7 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
                     if matches!((&**lhs, wild, &**rhs), (&[], Some(_), &[]))
                         // Arrays have a statically known size, so
                         // there is no need to read their length
-                        || place.place.ty(this.cx.infcx().interner).strip_references().is_array()
+                        || place.place.ty().strip_references().is_array()
                     {
                         // No read necessary
                     } else {
@@ -1173,7 +1143,7 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
                         PlaceBase::Upvar { var_id: *var_id, closure: self.closure_expr };
                     let place_with_id = PlaceWithOrigin::new(
                         capture_info.sources.clone(),
-                        place.base_ty.borrow(),
+                        place.base_ty,
                         place_base,
                         place.projections.clone(),
                     );
@@ -1304,7 +1274,7 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         }
     }
 
-    fn cat_expr(&mut self, expr: ExprId) -> Result<PlaceWithOrigin> {
+    fn cat_expr(&mut self, expr: ExprId) -> Result<PlaceWithOrigin<'db>> {
         self.cat_expr_(expr, &self.expr_adjustments(expr))
     }
 
@@ -1314,7 +1284,7 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         &mut self,
         expr: ExprId,
         adjustments: &[Adjustment<'db>],
-    ) -> Result<PlaceWithOrigin> {
+    ) -> Result<PlaceWithOrigin<'db>> {
         match adjustments.split_last() {
             None => self.cat_expr_unadjusted(expr),
             Some((adjustment, previous)) => {
@@ -1326,9 +1296,9 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
     fn cat_expr_adjusted(
         &mut self,
         expr: ExprId,
-        previous: PlaceWithOrigin,
+        previous: PlaceWithOrigin<'db>,
         adjustment: &Adjustment<'db>,
-    ) -> Result<PlaceWithOrigin> {
+    ) -> Result<PlaceWithOrigin<'db>> {
         self.cat_expr_adjusted_with(expr, |_this| Ok(previous), adjustment)
     }
 
@@ -1337,9 +1307,9 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         expr: ExprId,
         previous: F,
         adjustment: &Adjustment<'db>,
-    ) -> Result<PlaceWithOrigin>
+    ) -> Result<PlaceWithOrigin<'db>>
     where
-        F: FnOnce(&mut Self) -> Result<PlaceWithOrigin>,
+        F: FnOnce(&mut Self) -> Result<PlaceWithOrigin<'db>>,
     {
         let target = self.cx.infcx().resolve_vars_if_possible(adjustment.target);
         match adjustment.kind {
@@ -1366,7 +1336,7 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         }
     }
 
-    fn cat_expr_unadjusted(&mut self, expr: ExprId) -> Result<PlaceWithOrigin> {
+    fn cat_expr_unadjusted(&mut self, expr: ExprId) -> Result<PlaceWithOrigin<'db>> {
         let expr_ty = self.expr_ty(expr)?;
         match self.cx.store[expr] {
             Expr::UnaryOp { expr: e_base, op: UnaryOp::Deref } => {
@@ -1451,7 +1421,7 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         id: ExprOrPatIdPacked,
         expr_ty: Ty<'db>,
         var_id: BindingId,
-    ) -> Result<PlaceWithOrigin> {
+    ) -> Result<PlaceWithOrigin<'db>> {
         if self.upvars.contains(var_id) {
             self.cat_upvar(id, var_id)
         } else {
@@ -1468,7 +1438,7 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         &mut self,
         hir_id: ExprOrPatIdPacked,
         var_id: BindingId,
-    ) -> Result<PlaceWithOrigin> {
+    ) -> Result<PlaceWithOrigin<'db>> {
         let var_ty =
             self.expect_and_resolve_type(self.cx.result.type_of_binding.get(var_id).copied())?;
 
@@ -1479,22 +1449,22 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         ))
     }
 
-    fn cat_rvalue(&self, hir_id: ExprOrPatIdPacked, expr_ty: Ty<'db>) -> PlaceWithOrigin {
+    fn cat_rvalue(&self, hir_id: ExprOrPatIdPacked, expr_ty: Ty<'db>) -> PlaceWithOrigin<'db> {
         PlaceWithOrigin::new_no_projections(hir_id, expr_ty, PlaceBase::Rvalue)
     }
 
     fn cat_projection(
         &self,
         node: ExprOrPatIdPacked,
-        mut base_place: PlaceWithOrigin,
+        mut base_place: PlaceWithOrigin<'db>,
         ty: Ty<'db>,
         kind: ProjectionKind,
-    ) -> PlaceWithOrigin {
-        base_place.push_projection(Projection { kind, ty: ty.store() }, node);
+    ) -> PlaceWithOrigin<'db> {
+        base_place.push_projection(Projection { kind, ty }, node);
         base_place
     }
 
-    fn cat_overloaded_place(&mut self, expr: ExprId, base: ExprId) -> Result<PlaceWithOrigin> {
+    fn cat_overloaded_place(&mut self, expr: ExprId, base: ExprId) -> Result<PlaceWithOrigin<'db>> {
         // Reconstruct the output assuming it's a reference with the
         // same region and mutability as the receiver. This holds for
         // `Deref(Mut)::Deref(_mut)` and `Index(Mut)::index(_mut)`.
@@ -1515,19 +1485,16 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
     fn cat_deref(
         &mut self,
         node: ExprOrPatIdPacked,
-        mut base_place: PlaceWithOrigin,
-    ) -> Result<PlaceWithOrigin> {
-        let base_curr_ty = base_place.place.ty(self.cx.infcx().interner);
+        mut base_place: PlaceWithOrigin<'db>,
+    ) -> Result<PlaceWithOrigin<'db>> {
+        let base_curr_ty = base_place.place.ty();
         let Some(deref_ty) =
             self.cx.structurally_resolve_type(node, base_curr_ty).builtin_deref(true)
         else {
             debug!("explicit deref of non-derefable type: {:?}", base_curr_ty);
             return Err(ErrorGuaranteed);
         };
-        base_place.push_projection(
-            Projection { kind: ProjectionKind::Deref, ty: deref_ty.store() },
-            node,
-        );
+        base_place.push_projection(Projection { kind: ProjectionKind::Deref, ty: deref_ty }, node);
         Ok(base_place)
     }
 
@@ -1560,12 +1527,12 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
     /// to reach the value being matched.
     fn cat_pattern<F>(
         &mut self,
-        mut place_with_id: PlaceWithOrigin,
+        mut place_with_id: PlaceWithOrigin<'db>,
         pat: PatId,
         op: &mut F,
     ) -> Result
     where
-        F: FnMut(&mut Self, PlaceWithOrigin, CatPatternPat) -> Result,
+        F: FnMut(&mut Self, PlaceWithOrigin<'db>, CatPatternPat) -> Result,
     {
         // If (pattern) adjustments are active for this pattern, adjust the `PlaceWithId` correspondingly.
         // `PlaceWithId`s are constructed differently from patterns. For example, in
@@ -1721,10 +1688,7 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
             Pat::Slice { prefix: ref before, slice, suffix: ref after } => {
                 let Some(element_ty) = self
                     .cx
-                    .structurally_resolve_type(
-                        pat.into(),
-                        place_with_id.place.ty(self.cx.infcx().interner),
-                    )
+                    .structurally_resolve_type(pat.into(), place_with_id.place.ty())
                     .builtin_index()
                 else {
                     debug!("explicit index of non-indexable type {:?}", place_with_id);
@@ -1774,11 +1738,11 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
     fn pat_deref_place(
         &mut self,
         node: ExprOrPatIdPacked,
-        base_place: PlaceWithOrigin,
+        base_place: PlaceWithOrigin<'db>,
         inner: PatId,
         target_ty: Ty<'db>,
-    ) -> Result<PlaceWithOrigin> {
-        match self.cx.deref_pat_borrow_mode(base_place.place.ty(self.cx.infcx().interner), inner) {
+    ) -> Result<PlaceWithOrigin<'db>> {
+        match self.cx.deref_pat_borrow_mode(base_place.place.ty(), inner) {
             // Deref patterns on boxes are lowered using a built-in deref.
             DerefPatBorrowMode::Box => self.cat_deref(node, base_place),
             // For other types, we create a temporary to match on.

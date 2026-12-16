@@ -195,7 +195,7 @@ enum PlaceAncestryRelation {
 /// Intermediate format to store a captured `Place` and associated `CaptureInfo`
 /// during capture analysis. Information in this map feeds into the minimum capture
 /// analysis pass.
-type InferredCaptureInformation = Vec<(Place, CaptureInfo)>;
+type InferredCaptureInformation<'db> = Vec<(Place<'db>, CaptureInfo)>;
 
 impl<'db> InferenceContext<'db> {
     pub(crate) fn closure_analyze(&mut self) {
@@ -377,11 +377,11 @@ impl<'db> InferenceContext<'db> {
         // We now fake capture information for all variables that are mentioned within the closure
         // We do this after handling migrations so that min_captures computes before
         if !enable_precise_capture(self.edition) {
-            let mut capture_information: InferredCaptureInformation = Default::default();
+            let mut capture_information: InferredCaptureInformation<'db> = Default::default();
 
             for var_hir_id in upvars.iter() {
                 let place = Place {
-                    base_ty: self.result.binding_ty(var_hir_id).store(),
+                    base_ty: self.result.binding_ty(var_hir_id),
                     base: PlaceBase::Upvar { closure: closure_expr_id, var_id: var_hir_id },
                     projections: Vec::new(),
                 };
@@ -449,7 +449,7 @@ impl<'db> InferenceContext<'db> {
                             child_capture,
                         );
 
-                        let upvar_ty = child_capture.place.ty(self.interner());
+                        let upvar_ty = child_capture.place.ty();
                         let capture = child_capture.info.capture_kind;
                         // Not all upvars are captured by ref, so use
                         // `apply_capture_kind_on_capture_ty` to ensure that we
@@ -570,7 +570,7 @@ impl<'db> InferenceContext<'db> {
     fn final_upvar_tys(&self, closure_id: ExprId) -> Vec<Ty<'db>> {
         self.closure_min_captures_flattened(closure_id)
             .map(|captured_place| {
-                let upvar_ty = captured_place.place.ty(self.interner());
+                let upvar_ty = captured_place.place.ty();
                 let capture = captured_place.info.capture_kind;
 
                 debug!(?captured_place.place, ?upvar_ty, ?capture, ?captured_place.mutability);
@@ -603,10 +603,10 @@ impl<'db> InferenceContext<'db> {
     fn process_collected_capture_information(
         &mut self,
         capture_clause: CaptureBy,
-        capture_information: &InferredCaptureInformation,
-    ) -> (InferredCaptureInformation, ClosureKind, Option<Place>) {
+        capture_information: &InferredCaptureInformation<'db>,
+    ) -> (InferredCaptureInformation<'db>, ClosureKind, Option<Place<'db>>) {
         let mut closure_kind = ClosureKind::LATTICE_BOTTOM;
-        let mut origin: Option<Place> = None;
+        let mut origin: Option<Place<'db>> = None;
 
         let processed = capture_information
             .iter()
@@ -735,7 +735,7 @@ impl<'db> InferenceContext<'db> {
     fn compute_min_captures(
         &mut self,
         closure_def_id: ExprId,
-        capture_information: InferredCaptureInformation,
+        capture_information: InferredCaptureInformation<'db>,
     ) {
         if capture_information.is_empty() {
             return;
@@ -882,7 +882,7 @@ impl<'db> InferenceContext<'db> {
         // `tests/ui/closures/2229_closure_analysis/preserve_field_drop_order.rs`.
         for (_, captures) in &mut *root_var_min_capture_list {
             captures.sort_by(|capture1, capture2| {
-                fn is_field(p: &&Projection) -> bool {
+                fn is_field(p: &&Projection<'_>) -> bool {
                     match p.kind {
                         ProjectionKind::Field { .. } => true,
                         ProjectionKind::Deref | ProjectionKind::UnwrapUnsafeBinder => false,
@@ -930,7 +930,7 @@ impl<'db> InferenceContext<'db> {
         self.result.closures_data.insert(closure_def_id, closure_data);
     }
 
-    fn normalize_capture_place(&mut self, span: Span, place: Place) -> Place {
+    fn normalize_capture_place(&mut self, span: Span, place: Place<'db>) -> Place<'db> {
         let place = self.infcx().resolve_vars_if_possible(place);
 
         // In the new solver, types in HIR `Place`s can contain unnormalized aliases,
@@ -965,7 +965,7 @@ impl<'db> InferenceContext<'db> {
     fn closure_min_captures_flattened(
         &self,
         closure_expr_id: ExprId,
-    ) -> impl Iterator<Item = &CapturedPlace> {
+    ) -> impl Iterator<Item = &CapturedPlace<'db>> {
         self.result
             .closures_data
             .get(&closure_expr_id)
@@ -976,7 +976,7 @@ impl<'db> InferenceContext<'db> {
 
     fn init_capture_kind_for_place(
         &self,
-        place: &Place,
+        place: &Place<'db>,
         capture_clause: CaptureBy,
     ) -> UpvarCapture {
         match capture_clause {
@@ -1004,16 +1004,18 @@ impl<'db> InferenceContext<'db> {
             // Otherwise you'd get an error in 2021 immediately because you'd be trying to take
             // ownership of the (borrowed) String or else you'd take ownership of b, as in 2018 and
             // before, which is also an error.
-            CaptureBy::Value if !place.deref_tys(self.interner()).any(Ty::is_ref) => {
-                UpvarCapture::ByValue
-            }
+            CaptureBy::Value if !place.deref_tys().any(Ty::is_ref) => UpvarCapture::ByValue,
             CaptureBy::Value | CaptureBy::Ref => UpvarCapture::ByRef(BorrowKind::Immutable),
         }
     }
 
-    fn place_for_root_variable(&mut self, closure_def_id: ExprId, var_hir_id: BindingId) -> Place {
+    fn place_for_root_variable(
+        &mut self,
+        closure_def_id: ExprId,
+        var_hir_id: BindingId,
+    ) -> Place<'db> {
         let place = Place {
-            base_ty: self.result.binding_ty(var_hir_id).store(),
+            base_ty: self.result.binding_ty(var_hir_id),
             base: PlaceBase::Upvar { closure: closure_def_id, var_id: var_hir_id },
             projections: Default::default(),
         };
@@ -1026,7 +1028,11 @@ impl<'db> InferenceContext<'db> {
     /// A captured place is mutable if
     /// 1. Projections don't include a Deref of an immut-borrow, **and**
     /// 2. PlaceBase is mut or projections include a Deref of a mut-borrow.
-    fn determine_capture_mutability(&mut self, closure_expr: ExprId, place: &Place) -> Mutability {
+    fn determine_capture_mutability(
+        &mut self,
+        closure_expr: ExprId,
+        place: &Place<'db>,
+    ) -> Mutability {
         let var_hir_id = match place.base {
             PlaceBase::Upvar { var_id, .. } => var_id,
             _ => unreachable!(),
@@ -1038,7 +1044,7 @@ impl<'db> InferenceContext<'db> {
             Mutability::Not
         };
 
-        for pointer_ty in place.deref_tys(self.interner()) {
+        for pointer_ty in place.deref_tys() {
             match self.structurally_resolve_type(closure_expr.into(), pointer_ty).kind() {
                 // We don't capture derefs of raw ptrs
                 TyKind::RawPtr(_, _) => unreachable!(),
@@ -1103,9 +1109,9 @@ impl<'db> InferenceContext<'db> {
 /// not correct, then the program is not unsound, since we still borrowck and validate
 /// the choices made from this function -- the only side-effect is that the user
 /// may receive unnecessary borrowck errors.
-fn should_reborrow_from_env_of_parent_coroutine_closure(
-    parent_capture: &CapturedPlace,
-    child_capture: &CapturedPlace,
+fn should_reborrow_from_env_of_parent_coroutine_closure<'db>(
+    parent_capture: &CapturedPlace<'db>,
+    child_capture: &CapturedPlace<'db>,
 ) -> bool {
     // (1.)
     (!parent_capture.is_by_ref()
@@ -1121,7 +1127,7 @@ fn should_reborrow_from_env_of_parent_coroutine_closure(
             .any(|(idx, proj)| {
                 matches!(proj.kind, ProjectionKind::Deref)
                     && matches!(
-                        child_capture.place.ty_before_projection_borrowed(idx).kind(),
+                        child_capture.place.ty_before_projection(idx).kind(),
                         TyKind::Ref(.., Mutability::Not)
                     )
             }))
@@ -1132,12 +1138,12 @@ fn should_reborrow_from_env_of_parent_coroutine_closure(
 /// Truncate the capture so that the place being borrowed is in accordance with RFC 1240,
 /// which states that it's unsafe to take a reference into a struct marked `repr(packed)`.
 #[must_use]
-fn restrict_repr_packed_field_ref_capture(
-    mut place: Place,
+fn restrict_repr_packed_field_ref_capture<'db>(
+    mut place: Place<'db>,
     capture_info: &mut CaptureInfo,
-) -> Place {
+) -> Place<'db> {
     let pos = place.projections.iter().enumerate().position(|(i, p)| {
-        let ty = place.ty_before_projection_borrowed(i);
+        let ty = place.ty_before_projection(i);
 
         // Return true for fields of packed structs.
         match p.kind {
@@ -1175,7 +1181,7 @@ fn apply_capture_kind_on_capture_ty<'db>(
     }
 }
 
-struct InferBorrowKind {
+struct InferBorrowKind<'db> {
     // The def-id of the closure whose kind and upvar accesses are being inferred.
     closure_def_id: ExprId,
 
@@ -1205,15 +1211,15 @@ struct InferBorrowKind {
     /// Place { V1, [ProjectionKind::Field(Index=0, Variant=0)] } : CaptureKind { E1, ImmutableBorrow }
     /// Place { V1, [ProjectionKind::Field(Index=1, Variant=0)] } : CaptureKind { E2, MutableBorrow }
     /// ```
-    capture_information: InferredCaptureInformation,
-    fake_reads: Vec<(Place, FakeReadCause, SmallVec<[CaptureSourceStack; 2]>)>,
+    capture_information: InferredCaptureInformation<'db>,
+    fake_reads: Vec<(Place<'db>, FakeReadCause, SmallVec<[CaptureSourceStack; 2]>)>,
 }
 
-impl<'db> euv::Delegate<'db> for InferBorrowKind {
+impl<'db> euv::Delegate<'db> for InferBorrowKind<'db> {
     #[instrument(skip(self), level = "debug")]
     fn fake_read(
         &mut self,
-        place_with_id: PlaceWithOrigin,
+        place_with_id: PlaceWithOrigin<'db>,
         cause: FakeReadCause,
         ctx: &mut InferenceContext<'db>,
     ) {
@@ -1235,7 +1241,7 @@ impl<'db> euv::Delegate<'db> for InferBorrowKind {
     }
 
     #[instrument(skip(self), level = "debug")]
-    fn consume(&mut self, place_with_id: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn consume(&mut self, place_with_id: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         let PlaceBase::Upvar { closure: upvar_closure, .. } = place_with_id.place.base else {
             return;
         };
@@ -1250,7 +1256,7 @@ impl<'db> euv::Delegate<'db> for InferBorrowKind {
     }
 
     #[instrument(skip(self), level = "debug")]
-    fn use_cloned(&mut self, place_with_id: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn use_cloned(&mut self, place_with_id: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         let PlaceBase::Upvar { closure: upvar_closure, .. } = place_with_id.place.base else {
             return;
         };
@@ -1267,7 +1273,7 @@ impl<'db> euv::Delegate<'db> for InferBorrowKind {
     #[instrument(skip(self), level = "debug")]
     fn borrow(
         &mut self,
-        place_with_id: PlaceWithOrigin,
+        place_with_id: PlaceWithOrigin<'db>,
         bk: BorrowKind,
         ctx: &mut InferenceContext<'db>,
     ) {
@@ -1289,7 +1295,7 @@ impl<'db> euv::Delegate<'db> for InferBorrowKind {
         let place = restrict_repr_packed_field_ref_capture(place, &mut capture_info);
 
         // Raw pointers don't inherit mutability
-        if place.deref_tys(ctx.interner()).any(Ty::is_raw_ptr) {
+        if place.deref_tys().any(Ty::is_raw_ptr) {
             capture_info.capture_kind = UpvarCapture::ByRef(BorrowKind::Immutable);
         }
 
@@ -1297,7 +1303,7 @@ impl<'db> euv::Delegate<'db> for InferBorrowKind {
     }
 
     #[instrument(skip(self), level = "debug")]
-    fn mutate(&mut self, assignee_place: PlaceWithOrigin, ctx: &mut InferenceContext<'db>) {
+    fn mutate(&mut self, assignee_place: PlaceWithOrigin<'db>, ctx: &mut InferenceContext<'db>) {
         self.borrow(assignee_place, BorrowKind::Mutable, ctx);
     }
 }
@@ -1307,14 +1313,14 @@ impl<'db> euv::Delegate<'db> for InferBorrowKind {
 #[must_use]
 fn restrict_precision_for_drop_types<'db>(
     fcx: &mut InferenceContext<'db>,
-    mut place: Place,
+    mut place: Place<'db>,
     capture_info: &mut CaptureInfo,
-) -> Place {
+) -> Place<'db> {
     if capture_info.capture_kind == UpvarCapture::ByValue
-        && !fcx.infcx().type_is_copy_modulo_regions(fcx.table.param_env, place.ty(fcx.interner()))
+        && !fcx.infcx().type_is_copy_modulo_regions(fcx.table.param_env, place.ty())
     {
         for i in 0..place.projections.len() {
-            match place.ty_before_projection_borrowed(i).kind() {
+            match place.ty_before_projection(i).kind() {
                 TyKind::Adt(def, _) if def.destructor(fcx.interner()).is_some() => {
                     truncate_place_to_len_and_update_capture_kind(&mut place, capture_info, i);
                     break;
@@ -1332,9 +1338,12 @@ fn restrict_precision_for_drop_types<'db>(
 ///   them completely.
 /// - No projections are applied on top of Union ADTs, since these require unsafe blocks.
 #[must_use]
-fn restrict_precision_for_unsafe(mut place: Place, capture_info: &mut CaptureInfo) -> Place {
+fn restrict_precision_for_unsafe<'db>(
+    mut place: Place<'db>,
+    capture_info: &mut CaptureInfo,
+) -> Place<'db> {
     for i in 0..place.projections.len() {
-        let ty_before_projection = place.ty_before_projection_borrowed(i);
+        let ty_before_projection = place.ty_before_projection(i);
 
         // Don't apply deref projections on top of a raw ptr,
         // and don't capture precise fields of a union.
@@ -1354,7 +1363,10 @@ fn restrict_precision_for_unsafe(mut place: Place, capture_info: &mut CaptureInf
 /// Returns the truncated place and updated capture mode.
 #[instrument(ret, level = "debug")]
 #[must_use]
-fn restrict_capture_precision(place: Place, capture_info: &mut CaptureInfo) -> Place {
+fn restrict_capture_precision<'db>(
+    place: Place<'db>,
+    capture_info: &mut CaptureInfo,
+) -> Place<'db> {
     let mut place = restrict_precision_for_unsafe(place, capture_info);
 
     if place.projections.is_empty() {
@@ -1378,7 +1390,10 @@ fn restrict_capture_precision(place: Place, capture_info: &mut CaptureInfo) -> P
 /// Truncate deref of any reference.
 #[instrument(ret, level = "debug")]
 #[must_use]
-fn adjust_for_move_closure(mut place: Place, capture_info: &mut CaptureInfo) -> Place {
+fn adjust_for_move_closure<'db>(
+    mut place: Place<'db>,
+    capture_info: &mut CaptureInfo,
+) -> Place<'db> {
     let first_deref = place.projections.iter().position(|proj| proj.kind == ProjectionKind::Deref);
 
     if let Some(idx) = first_deref {
@@ -1393,7 +1408,10 @@ fn adjust_for_move_closure(mut place: Place, capture_info: &mut CaptureInfo) -> 
 /// from enclosing stack frame.
 #[instrument(ret, level = "debug")]
 #[must_use]
-fn adjust_for_non_move_closure(mut place: Place, capture_info: &mut CaptureInfo) -> Place {
+fn adjust_for_non_move_closure<'db>(
+    mut place: Place<'db>,
+    capture_info: &mut CaptureInfo,
+) -> Place<'db> {
     let contains_deref =
         place.projections.iter().position(|proj| proj.kind == ProjectionKind::Deref);
 
@@ -1446,8 +1464,8 @@ fn determine_capture_sources(
 ///
 /// Note: Capture kind changes from `MutBorrow` to `UniqueImmBorrow` if the truncated part of the `place`
 /// contained `Deref` of `&mut`.
-fn truncate_place_to_len_and_update_capture_kind(
-    place: &mut Place,
+fn truncate_place_to_len_and_update_capture_kind<'db>(
+    place: &mut Place<'db>,
     info: &mut CaptureInfo,
     len: usize,
 ) {
@@ -1461,7 +1479,7 @@ fn truncate_place_to_len_and_update_capture_kind(
         UpvarCapture::ByRef(BorrowKind::Mutable)
             if (len..place.projections.len()).any(|i| {
                 place.projections[i].kind == ProjectionKind::Deref
-                    && is_mut_ref(place.ty_before_projection_borrowed(i))
+                    && is_mut_ref(place.ty_before_projection(i))
             }) =>
         {
             info.capture_kind = UpvarCapture::ByRef(BorrowKind::UniqueImmutable);
@@ -1484,7 +1502,10 @@ fn truncate_place_to_len_and_update_capture_kind(
 /// `PlaceAncestryRelation::Ancestor` implies Place A is ancestor of Place B
 /// `PlaceAncestryRelation::Descendant` implies Place A is descendant of Place B
 /// `PlaceAncestryRelation::Divergent` implies neither of them is the ancestor of the other.
-fn determine_place_ancestry_relation(place_a: &Place, place_b: &Place) -> PlaceAncestryRelation {
+fn determine_place_ancestry_relation<'db>(
+    place_a: &Place<'db>,
+    place_b: &Place<'db>,
+) -> PlaceAncestryRelation {
     // If Place A and Place B don't start off from the same root variable, they are divergent.
     if place_a.base != place_b.base {
         return PlaceAncestryRelation::Divergent;
@@ -1544,7 +1565,10 @@ fn determine_place_ancestry_relation(place_a: &Place, place_b: &Place) -> PlaceA
 /// ```
 #[instrument(ret, level = "debug")]
 #[must_use]
-fn truncate_capture_for_optimization(mut place: Place, info: &mut CaptureInfo) -> Place {
+fn truncate_capture_for_optimization<'db>(
+    mut place: Place<'db>,
+    info: &mut CaptureInfo,
+) -> Place<'db> {
     let is_shared_ref = |ty: Ty<'_>| matches!(ty.kind(), TyKind::Ref(.., Mutability::Not));
 
     // Find the rightmost deref (if any). All the projections that come after this
@@ -1554,7 +1578,7 @@ fn truncate_capture_for_optimization(mut place: Place, info: &mut CaptureInfo) -
 
     match idx {
         // If that pointer is a shared reference, then we don't need those fields.
-        Some(idx) if is_shared_ref(place.ty_before_projection_borrowed(idx)) => {
+        Some(idx) if is_shared_ref(place.ty_before_projection(idx)) => {
             truncate_place_to_len_and_update_capture_kind(&mut place, info, idx + 1)
         }
         None | Some(_) => {}
@@ -1570,10 +1594,10 @@ fn enable_precise_capture(edition: Edition) -> bool {
     edition.at_least_2021()
 }
 
-fn analyze_coroutine_closure_captures<'a, T>(
-    parent_captures: impl IntoIterator<Item = &'a CapturedPlace>,
-    child_captures: impl IntoIterator<Item = &'a CapturedPlace>,
-    mut for_each: impl FnMut((usize, &'a CapturedPlace), (usize, &'a CapturedPlace)) -> T,
+fn analyze_coroutine_closure_captures<'a, 'db: 'a, T>(
+    parent_captures: impl IntoIterator<Item = &'a CapturedPlace<'db>>,
+    child_captures: impl IntoIterator<Item = &'a CapturedPlace<'db>>,
+    mut for_each: impl FnMut((usize, &'a CapturedPlace<'db>), (usize, &'a CapturedPlace<'db>)) -> T,
 ) -> impl Iterator<Item = T> {
     let mut result = SmallVec::<[_; 10]>::new();
 
@@ -1622,9 +1646,9 @@ fn analyze_coroutine_closure_captures<'a, T>(
     result.into_iter()
 }
 
-fn child_prefix_matches_parent_projections(
-    parent_capture: &CapturedPlace,
-    child_capture: &CapturedPlace,
+fn child_prefix_matches_parent_projections<'db>(
+    parent_capture: &CapturedPlace<'db>,
+    child_capture: &CapturedPlace<'db>,
 ) -> bool {
     let PlaceBase::Upvar { var_id: parent_base, .. } = parent_capture.place.base else {
         panic!("expected capture to be an upvar");

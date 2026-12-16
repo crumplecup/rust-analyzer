@@ -24,8 +24,8 @@ use crate::{
     db::{InternedClosure, InternedClosureId, InternedCoroutineClosureId, InternedCoroutineId},
     infer::{BreakableKind, ClosureData, Diverges, coerce::CoerceMany, pat::PatOrigin},
     next_solver::{
-        AliasTy, Binder, ClauseKind, DbInterner, ErrorGuaranteed, FnSig, GenericArg, PolyFnSig,
-        PolyProjectionPredicate, Predicate, PredicateKind, SolverDefId, StoredFnSig, TermId, Ty,
+        AliasTy, Binder, ClauseKind, DbInterner, ErrorGuaranteed, FnSig, GenericArg, HeldFnSig,
+        PolyFnSig, PolyProjectionPredicate, Predicate, PredicateKind, SolverDefId, TermId, Ty,
         TyKind, Unnormalized,
         abi::Safety,
         infer::{
@@ -307,7 +307,7 @@ impl<'db> InferenceContext<'db> {
         self.result.closures_data.insert(
             closure_expr,
             ClosureData {
-                liberated_sig: StoredFnSig::new(liberated_sig),
+                liberated_sig: HeldFnSig::new(liberated_sig),
                 fake_reads: Box::default(),
                 min_captures: IndexMap::default(),
             },

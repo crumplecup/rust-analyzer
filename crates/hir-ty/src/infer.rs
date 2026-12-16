@@ -105,7 +105,7 @@ use crate::{
     },
     method_resolution::{CandidateId, TraitsInScope},
     next_solver::{
-        AliasTy, Const, ConstKind, DbInterner, GenericArg, GenericArgs, Region, StoredFnSig, Term,
+        AliasTy, Const, ConstKind, DbInterner, GenericArg, GenericArgs, HeldFnSig, Region, Term,
         TermRefIdPacked, Ty, TyKind, Tys,
         abi::Safety,
         default_types,
@@ -831,16 +831,16 @@ pub struct InferenceResult<'db> {
 
     pub coercion_casts: ThinFxHashSet<ExprId>,
 
-    pub closures_data: ThinFxHashMap<ExprId, ClosureData>,
+    pub closures_data: ThinFxHashMap<ExprId, ClosureData<'db>>,
 
     defined_anon_consts: ThinVec<AnonConstId<'db>>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
-pub struct ClosureData {
+#[derive(Clone, PartialEq, Eq, Debug, salsa::SalsaValue, serde::Serialize, serde::Deserialize)]
+pub struct ClosureData<'db> {
     /// Tracks the minimum captures required for a closure;
     /// see `MinCaptureInformationMap` for more details.
-    pub min_captures: RootVariableMinCaptureList,
+    pub min_captures: RootVariableMinCaptureList<'db>,
 
     /// Tracks the fake reads required for a closure and the reason for the fake read.
     /// When performing pattern matching for closures, there are times we don't end up
@@ -864,7 +864,7 @@ pub struct ClosureData {
     /// we never capture `t`. This becomes an issue when we build MIR as we require
     /// information on `t` in order to create place `t.0` and `t.1`. We can solve this
     /// issue by fake reading `t`.
-    pub fake_reads: Box<[(Place, FakeReadCause, SmallVec<[CaptureSourceStack; 2]>)]>,
+    pub fake_reads: Box<[(Place<'db>, FakeReadCause, SmallVec<[CaptureSourceStack; 2]>)]>,
 
     /// For each fn, records the "liberated" types of its arguments
     /// and return type. Liberated means that all bound regions
@@ -900,7 +900,7 @@ pub struct ClosureData {
     ///
     /// Note that `'a` is not bound (it would be an `ReLateParam`) and
     /// that the `Foo` opaque type is replaced by its hidden type.
-    pub liberated_sig: StoredFnSig,
+    pub liberated_sig: HeldFnSig<'db>,
 }
 
 /// Part of `MinCaptureInformationMap`; Maps a root variable to the list of `CapturedPlace`.
@@ -909,16 +909,18 @@ pub struct ClosureData {
 ///
 /// This provides a convenient and quick way of checking if a variable being used within
 /// a closure is a capture of a local variable.
-pub(crate) type RootVariableMinCaptureList = FxIndexMap<BindingId, MinCaptureList>;
+pub(crate) type RootVariableMinCaptureList<'db> = FxIndexMap<BindingId, MinCaptureList<'db>>;
 
 /// Part of `MinCaptureInformationMap`; List of `CapturePlace`s.
-pub(crate) type MinCaptureList = Vec<CapturedPlace>;
+pub(crate) type MinCaptureList<'db> = Vec<CapturedPlace<'db>>;
 
 /// A composite describing a `Place` that is captured by a closure.
-#[derive(Eq, PartialEq, Clone, Debug, Hash, serde::Serialize, serde::Deserialize)]
-pub struct CapturedPlace {
+#[derive(
+    Eq, PartialEq, Clone, Debug, Hash, salsa::SalsaValue, serde::Serialize, serde::Deserialize,
+)]
+pub struct CapturedPlace<'db> {
     /// The `Place` that is captured.
-    pub place: Place,
+    pub place: Place<'db>,
 
     /// `CaptureKind` and expression(s) that resulted in such capture of `place`.
     pub info: CaptureInfo,
@@ -928,7 +930,7 @@ pub struct CapturedPlace {
     pub mutability: Mutability,
 }
 
-impl CapturedPlace {
+impl<'db> CapturedPlace<'db> {
     pub fn is_by_ref(&self) -> bool {
         match self.info.capture_kind {
             UpvarCapture::ByValue | UpvarCapture::ByUse => false,
@@ -947,8 +949,8 @@ impl CapturedPlace {
 
     /// The type of the capture stored in the closure, which is different from the type of the captured place
     /// if we capture by reference.
-    pub fn captured_ty<'db>(&self, db: &'db dyn HirDatabase) -> Ty<'db> {
-        let place_ty = self.place.ty(DbInterner::new_no_crate(db));
+    pub fn captured_ty(&self, db: &'db dyn HirDatabase) -> Ty<'db> {
+        let place_ty = self.place.ty();
         let make_ref = |mutbl| {
             let interner = DbInterner::new_no_crate(db);
             let region = Region::new_erased(interner);
@@ -961,7 +963,7 @@ impl CapturedPlace {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, salsa::SalsaValue)]
 pub struct CaptureSourceStack(CaptureSourceStackRepr);
 
 impl serde::Serialize for CaptureSourceStack {
@@ -984,7 +986,7 @@ impl<'de> serde::Deserialize<'de> for CaptureSourceStack {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, salsa::SalsaValue)]
 enum CaptureSourceStackRepr {
     One(ExprOrPatIdPacked),
     Two([ExprOrPatIdPacked; 2]),
@@ -1349,14 +1351,11 @@ impl<'db> InferenceResult<'db> {
     }
 
     /// This does not deduplicate, which means you'll get the types once per capture.
-    pub fn closure_captures_tys(
-        &self,
-        db: &'db dyn HirDatabase,
-        closure: ExprId,
-    ) -> impl Iterator<Item = Ty<'db>> {
-        self.closures_data[&closure].min_captures.values().flat_map(|captures| {
-            captures.iter().map(|capture| capture.place.ty(DbInterner::new_no_crate(db)))
-        })
+    pub fn closure_captures_tys(&self, closure: ExprId) -> impl Iterator<Item = Ty<'db>> {
+        self.closures_data[&closure]
+            .min_captures
+            .values()
+            .flat_map(|captures| captures.iter().map(|capture| capture.place.ty()))
     }
 
     /// Like [`Self::closure_captures_tys()`], but using [`CapturedPlace::captured_ty()`].
@@ -1788,7 +1787,7 @@ impl<'db> InferenceContext<'db> {
         for closure_data in closures_data.values_mut() {
             let ClosureData { min_captures, fake_reads, liberated_sig } = closure_data;
             let dummy_place = || Place {
-                base_ty: types.types.error.store(),
+                base_ty: types.types.error,
                 base: closure::analysis::expr_use_visitor::PlaceBase::Rvalue,
                 projections: Vec::new(),
             };

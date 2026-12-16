@@ -4232,7 +4232,7 @@ pub struct ClosureCapture<'db> {
     owner: ExpressionStoreOwnerId,
     infer_owner: InferBodyId<'db>,
     closure: ExprId,
-    capture: &'db hir_ide::closure_analysis::CapturedPlace,
+    capture: &'db hir_ide::closure_analysis::CapturedPlace<'db>,
 }
 
 impl<'db> ClosureCapture<'db> {
@@ -4278,7 +4278,7 @@ impl<'db> ClosureCapture<'db> {
             match proj.kind {
                 hir_ide::closure_analysis::ProjectionKind::Deref => {}
                 hir_ide::closure_analysis::ProjectionKind::Field { field_idx, variant_idx } => {
-                    let ty = self.capture.place.ty_before_projection_borrowed(i);
+                    let ty = self.capture.place.ty_before_projection(i);
                     match ty.kind() {
                         TyKind::Tuple(_) => format_to!(result, "_{field_idx}"),
                         TyKind::Adt(adt_def, _) => {
@@ -4312,7 +4312,7 @@ impl<'db> ClosureCapture<'db> {
                 hir_ide::closure_analysis::ProjectionKind::Field { field_idx, variant_idx } => {
                     last_derefs = 0;
 
-                    let ty = self.capture.place.ty_before_projection_borrowed(i);
+                    let ty = self.capture.place.ty_before_projection(i);
                     match ty.kind() {
                         TyKind::Tuple(_) => format_to!(result, ".{field_idx}"),
                         TyKind::Adt(adt_def, _) => {
@@ -4339,7 +4339,7 @@ impl<'db> ClosureCapture<'db> {
     }
 
     pub fn ty(&self, db: &'db dyn HirDatabase) -> Type<'db> {
-        Type::new_body(db, self.owner, self.capture.place.ty(DbInterner::new_no_crate(db)))
+        Type::new_body(db, self.owner, self.capture.place.ty())
     }
 
     /// The type that is stored in the closure, which is different from [`Self::ty()`], representing

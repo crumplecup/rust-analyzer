@@ -4,8 +4,8 @@ use salsa::SalsaValue;
 
 use crate::next_solver::{
     Binder, BoundVarKinds, Clauses, DbInterner, EarlyBinder, FnSig, FnSigKind, GenericArg,
-    GenericArgs, PolyFnSig, StoredClauses, StoredGenericArg, StoredGenericArgs, StoredTy,
-    StoredTys, TraitRef, Ty, Tys,
+    GenericArgs, PolyFnSig, StoredClauses, StoredGenericArg, StoredGenericArgs, StoredTy, TraitRef,
+    Ty, Tys,
 };
 
 #[derive(
@@ -113,26 +113,28 @@ impl<'db> HeldPolyFnSig<'db> {
 #[derive(
     Debug,
     Clone,
+    Copy,
     PartialEq,
     Eq,
     Hash,
     TypeVisitable,
     TypeFoldable,
+    SalsaValue,
     serde::Serialize,
     serde::Deserialize,
 )]
-pub struct StoredFnSig {
-    inputs_and_output: StoredTys,
+pub struct HeldFnSig<'db> {
+    inputs_and_output: Tys<'db>,
     #[type_visitable(ignore)]
     #[serde(with = "super::saved::fn_sig_kind")]
     fn_sig_kind: FnSigKind<'static>,
 }
 
-impl StoredFnSig {
+impl<'db> HeldFnSig<'db> {
     #[inline]
-    pub fn new(sig: FnSig<'_>) -> Self {
+    pub fn new(sig: FnSig<'db>) -> Self {
         Self {
-            inputs_and_output: sig.inputs_and_output.store(),
+            inputs_and_output: sig.inputs_and_output,
             fn_sig_kind: FnSigKind::new(
                 sig.fn_sig_kind.abi(),
                 sig.fn_sig_kind.safety(),
@@ -142,8 +144,8 @@ impl StoredFnSig {
     }
 
     #[inline]
-    pub fn get(&self) -> FnSig<'_> {
-        FnSig { inputs_and_output: self.inputs_and_output.borrow(), fn_sig_kind: self.fn_sig_kind }
+    pub fn get(&self) -> FnSig<'db> {
+        FnSig { inputs_and_output: self.inputs_and_output, fn_sig_kind: self.fn_sig_kind }
     }
 }
 

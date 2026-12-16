@@ -22,7 +22,12 @@ use crate::{
 
 use super::{setup_tracing, visit_module};
 
-fn display_place(db: &TestDB, store: &ExpressionStore, place: &Place, local: BindingId) -> String {
+fn display_place(
+    db: &TestDB,
+    store: &ExpressionStore,
+    place: &Place<'_>,
+    local: BindingId,
+) -> String {
     let mut result = store[local].name.display(db, Edition::LATEST).to_string();
     let mut last_was_deref = false;
     for (i, proj) in place.projections.iter().enumerate() {
@@ -38,7 +43,7 @@ fn display_place(db: &TestDB, store: &ExpressionStore, place: &Place, local: Bin
                     last_was_deref = false;
                 }
 
-                let ty = place.ty_before_projection_borrowed(i);
+                let ty = place.ty_before_projection(i);
                 match ty.kind() {
                     TyKind::Tuple(_) => format_to!(result, ".{field_idx}"),
                     TyKind::Adt(adt_def, _) => {

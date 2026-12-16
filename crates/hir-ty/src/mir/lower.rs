@@ -1125,7 +1125,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     Some(ExprOrPatId::PatId(it)) => it.into(),
                     None => MirSpan::Unknown,
                 };
-                let convert_place = |this: &mut Self, place: &HirPlace| {
+                let convert_place = |this: &mut Self, place: &HirPlace<'db>| {
                     let (HirPlaceBase::Local(local) | HirPlaceBase::Upvar { var_id: local, .. }) =
                         place.base
                     else {
@@ -1947,14 +1947,14 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
 
 fn convert_closure_capture_projections(
     _db: &dyn HirDatabase,
-    place: &HirPlace,
+    place: &HirPlace<'_>,
 ) -> impl Iterator<Item = PlaceElem> {
     place.projections.iter().enumerate().flat_map(|(i, proj)| {
         let mut projections = ArrayVec::<PlaceElem, 2>::new();
         match proj.kind {
             HirProjectionKind::Deref => projections.push(ProjectionElem::Deref),
             HirProjectionKind::Field { field_idx, variant_idx } => {
-                let ty = place.ty_before_projection_borrowed(i);
+                let ty = place.ty_before_projection(i);
                 match ty.kind() {
                     TyKind::Tuple(_) => {
                         projections.push(ProjectionElem::Field(FieldIndex(field_idx)))
@@ -2052,7 +2052,8 @@ pub fn mir_body_for_closure_query<'db>(
         rustc_type_ir::ClosureKind::Fn | rustc_type_ir::ClosureKind::FnMut => true,
         rustc_type_ir::ClosureKind::FnOnce => false,
     };
-    let mut upvar_map: FxHashMap<LocalId, Vec<(&CapturedPlace, LocalId)>> = FxHashMap::default();
+    let mut upvar_map: FxHashMap<LocalId, Vec<(&CapturedPlace<'db>, LocalId)>> =
+        FxHashMap::default();
     for (capture_idx, capture) in captures.enumerate() {
         let capture_local = ctx.result.locals.alloc(Local { ty: capture.captured_ty(db).store() });
         ctx.push_storage_live_for_local(capture_local, current, MirSpan::Unknown)?;
