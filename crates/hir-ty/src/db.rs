@@ -6,8 +6,8 @@ use base_db::{Crate, SourceDatabase, target::TargetLoadError};
 use either::Either;
 use hir_def::{
     AdtId, BuiltinDeriveImplId, CallableDefId, ConstId, ConstParamId, EnumVariantId,
-    ExpressionStoreOwnerId, FunctionId, GenericDefId, HasModule, ImplId, LocalFieldId, ModuleId,
-    StaticId, TraitId, TypeAliasId, VariantId,
+    ExpressionStoreOwnerId, FunctionId, GenericDefId, HasModule, ImplId, ModuleId, StaticId,
+    TraitId, TypeAliasId, VariantId,
     builtin_derive::BuiltinDeriveImplMethod,
     expr_store::ExpressionStore,
     hir::{ClosureKind, ExprId},
@@ -15,15 +15,14 @@ use hir_def::{
     resolver::{HasResolver, Resolver},
     signatures::{ConstSignature, StaticSignature},
 };
-use la_arena::ArenaMap;
 use salsa::SalsaValue;
 use span::Edition;
 use stdx::impl_from;
 use triomphe::Arc;
 
 use crate::{
-    FieldType, GenericDefaultsRef, GenericPredicates, ImplTraitId, InferBodyId, TyDefId,
-    TyLoweringDiagnostic, TyLoweringResult, ValueTyDefId,
+    GenericDefaultsRef, GenericPredicates, ImplTraitId, InferBodyId, TyDefId, TyLoweringDiagnostic,
+    TyLoweringResult, ValueTyDefId,
     consteval::ConstEvalError,
     layout::{Layout, LayoutError},
     lower::{
@@ -162,7 +161,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn type_for_type_alias_with_diagnostics<'db>(
         &'db self,
         def: TypeAliasId,
-    ) -> &'db TyLoweringResult<'db, WithDefinedOpaques<Ty<'db>>> {
+    ) -> &'db TyLoweringResult<'db, WithDefinedOpaques<'db, Ty<'db>>> {
         let db = self.as_dyn();
         crate::lower::type_for_type_alias_with_diagnostics(db, def)
     }
@@ -216,12 +215,12 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn const_param_types_with_diagnostics<'db>(
         &'db self,
         def: GenericDefId,
-    ) -> &'db TyLoweringResult<'db, ConstParamTypes> {
+    ) -> &'db TyLoweringResult<'db, ConstParamTypes<'db>> {
         let db = self.as_dyn();
         crate::lower::const_param_types_with_diagnostics(db, def)
     }
 
-    fn const_param_types(&self, def: GenericDefId) -> &ConstParamTypes {
+    fn const_param_types<'db>(&'db self, def: GenericDefId) -> &'db ConstParamTypes<'db> {
         let db = self.as_dyn();
         crate::lower::const_param_types(db, def)
     }
@@ -247,12 +246,12 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn field_types_with_diagnostics<'db>(
         &'db self,
         var: VariantId,
-    ) -> &'db TyLoweringResult<'db, FieldTypes> {
+    ) -> &'db TyLoweringResult<'db, FieldTypes<'db>> {
         let db = self.as_dyn();
         crate::lower::field_types_with_diagnostics(db, var)
     }
 
-    fn field_types(&self, var: VariantId) -> &ArenaMap<LocalFieldId, FieldType> {
+    fn field_types<'db>(&'db self, var: VariantId) -> &'db FieldTypes<'db> {
         let db = self.as_dyn();
         crate::lower::field_types_query(db, var)
     }
@@ -268,7 +267,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn fn_sig_for_fn_with_diagnostics<'db>(
         &'db self,
         def: FunctionId,
-    ) -> &'db TyLoweringResult<'db, WithDefinedOpaques<HeldPolyFnSig<'db>>> {
+    ) -> &'db TyLoweringResult<'db, WithDefinedOpaques<'db, HeldPolyFnSig<'db>>> {
         let db = self.as_dyn();
         crate::lower::fn_sig_for_fn(db, def)
     }
@@ -281,7 +280,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn generic_defaults_with_diagnostics<'db>(
         &'db self,
         def: GenericDefId,
-    ) -> &'db TyLoweringResult<'db, GenericDefaults> {
+    ) -> &'db TyLoweringResult<'db, GenericDefaults<'db>> {
         let db = self.as_dyn();
         crate::lower::generic_defaults_with_diagnostics(db, def)
     }
@@ -289,7 +288,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     /// This returns an empty list if no parameter has default.
     ///
     /// The binders of the returned defaults are only up to (not including) this parameter.
-    fn generic_defaults(&self, def: GenericDefId) -> GenericDefaultsRef<'_> {
+    fn generic_defaults<'db>(&'db self, def: GenericDefId) -> GenericDefaultsRef<'db, 'db> {
         let db = self.as_dyn();
         crate::lower::generic_defaults(db, def)
     }
@@ -297,7 +296,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn type_alias_bounds_with_diagnostics<'db>(
         &'db self,
         type_alias: TypeAliasId,
-    ) -> &'db TyLoweringResult<'db, SelfAndAssocBounds> {
+    ) -> &'db TyLoweringResult<'db, SelfAndAssocBounds<'db>> {
         let db = self.as_dyn();
         crate::lower::type_alias_bounds_with_diagnostics(db, type_alias)
     }

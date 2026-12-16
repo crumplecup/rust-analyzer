@@ -222,6 +222,22 @@ pub struct GenericArg<'db> {
     ptr: GenericArgImpl<'db>,
 }
 
+impl salsa::Handle for GenericArg<'_> {
+    /// Where the interned type, region or const that this is lives.
+    #[inline]
+    fn address(&self) -> usize {
+        match self.kind() {
+            GenericArgKind::Type(it) => it.address(),
+            GenericArgKind::Lifetime(it) => it.address(),
+            GenericArgKind::Const(it) => it.address(),
+        }
+    }
+}
+
+salsa::handle! {
+    impl<'db> GenericArg<'db>;
+}
+
 impl<'db> std::fmt::Debug for GenericArg<'db> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.kind() {

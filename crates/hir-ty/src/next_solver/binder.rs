@@ -4,8 +4,8 @@ use salsa::SalsaValue;
 
 use crate::next_solver::{
     Binder, BoundVarKinds, Clauses, DbInterner, EarlyBinder, FnSig, FnSigKind, GenericArg,
-    GenericArgs, PolyFnSig, StoredBoundVarKinds, StoredClauses, StoredGenericArg,
-    StoredGenericArgs, StoredTy, StoredTys, TraitRef, Ty, Tys,
+    GenericArgs, PolyFnSig, StoredClauses, StoredGenericArg, StoredGenericArgs, StoredTy,
+    StoredTys, TraitRef, Ty, Tys,
 };
 
 #[derive(
@@ -75,36 +75,10 @@ impl StoredEarlyBinder<StoredClauses> {
     }
 }
 
-impl StoredEarlyBinder<StoredPolyFnSig> {
-    #[inline]
-    pub fn get<'db>(&'db self) -> EarlyBinder<'db, PolyFnSig<'db>> {
-        self.get_with(|it| it.get())
-    }
-}
-
 impl StoredEarlyBinder<StoredTraitRef> {
     #[inline]
     pub fn get<'db>(&'db self, interner: DbInterner<'db>) -> EarlyBinder<'db, TraitRef<'db>> {
         self.get_with(|it| it.get(interner))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue)]
-pub struct StoredPolyFnSig {
-    bound_vars: StoredBoundVarKinds,
-    sig: StoredFnSig,
-}
-
-impl StoredPolyFnSig {
-    #[inline]
-    pub fn new(sig: PolyFnSig<'_>) -> Self {
-        let bound_vars = sig.bound_vars().store();
-        Self { bound_vars, sig: StoredFnSig::new(sig.skip_binder()) }
-    }
-
-    #[inline]
-    pub fn get(&self) -> PolyFnSig<'_> {
-        Binder::bind_with_vars(self.sig.get(), self.bound_vars.borrow())
     }
 }
 

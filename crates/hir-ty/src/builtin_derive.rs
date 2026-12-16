@@ -3,14 +3,13 @@
 use std::ops::ControlFlow;
 
 use hir_def::{
-    AdtId, BuiltinDeriveImplId, BuiltinDeriveImplLoc, HasModule, LocalFieldId, TraitId,
-    TypeOrConstParamId, TypeParamId,
+    AdtId, BuiltinDeriveImplId, BuiltinDeriveImplLoc, HasModule, TraitId, TypeOrConstParamId,
+    TypeParamId,
     attrs::AttrFlags,
     builtin_derive::BuiltinDeriveImplTrait,
     hir::generics::{GenericParams, TypeOrConstParamData},
 };
 use itertools::Itertools;
-use la_arena::ArenaMap;
 use rustc_type_ir::{
     AliasTyKind, BoundVar, BoundVarIndexKind, DebruijnIndex, INNERMOST, TypeFlags, TypeFoldable,
     TypeFolder, TypeSuperFoldable, TypeSuperVisitable, TypeVisitable, TypeVisitableExt,
@@ -19,12 +18,13 @@ use rustc_type_ir::{
 };
 
 use crate::{
-    FieldType, GenericPredicates,
+    GenericPredicates,
     db::HirDatabase,
+    lower::FieldTypes,
     next_solver::{
         AliasTy, Binder, BoundConst, BoundRegion, BoundTy, BoundVarKinds, Clause, Clauses, Const,
-        ConstKind, DbInterner, EarlyBinder, GenericArgs, ParamEnv, Region, RegionKind,
-        StoredEarlyBinder, TraitRef, Ty, TyKind, Unnormalized, fold::fold_tys, generics::Generics,
+        ConstKind, DbInterner, EarlyBinder, GenericArgs, ParamEnv, Region, RegionKind, TraitRef,
+        Ty, TyKind, Unnormalized, fold::fold_tys, generics::Generics,
     },
 };
 
@@ -170,7 +170,10 @@ pub fn impl_super_outlives<'db>(
 }
 
 #[salsa::tracked(returns(ref))]
-pub fn predicates(db: &dyn HirDatabase, impl_: BuiltinDeriveImplId) -> GenericPredicates {
+pub fn predicates<'db>(
+    db: &'db dyn HirDatabase,
+    impl_: BuiltinDeriveImplId,
+) -> GenericPredicates<'db> {
     let loc = impl_.loc(db);
     let generic_params = GenericParams::of(db, loc.adt.into());
     let interner = DbInterner::new_with(db, loc.module(db).krate(db));
@@ -206,9 +209,7 @@ pub fn predicates(db: &dyn HirDatabase, impl_: BuiltinDeriveImplId) -> GenericPr
                 coerce_pointee_params(interner, loc, generic_params, trait_id)
             else {
                 // Malformed derive.
-                return GenericPredicates::from_explicit_own_predicates(StoredEarlyBinder::bind(
-                    Clauses::empty().store(),
-                ));
+                return GenericPredicates::from_explicit_own_predicates(Clauses::empty());
             };
             let duplicated_bounds =
                 adt_predicates.explicit_predicates().iter_identity().filter_map(|pred| {
@@ -228,16 +229,13 @@ pub fn predicates(db: &dyn HirDatabase, impl_: BuiltinDeriveImplId) -> GenericPr
                 TraitRef::new(interner, unsize_trait.into(), [pointee_param_ty, new_param_ty])
                     .upcast(interner)
             });
-            GenericPredicates::from_explicit_own_predicates(StoredEarlyBinder::bind(
-                Clauses::new_from_iter(
-                    adt_predicates
-                        .explicit_predicates()
-                        .iter_identity()
-                        .map(Unnormalized::skip_norm_wip)
-                        .chain(duplicated_bounds)
-                        .chain(unsize_bound),
-                )
-                .store(),
+            GenericPredicates::from_explicit_own_predicates(Clauses::new_from_iter(
+                adt_predicates
+                    .explicit_predicates()
+                    .iter_identity()
+                    .map(Unnormalized::skip_norm_wip)
+                    .chain(duplicated_bounds)
+                    .chain(unsize_bound),
             ))
         }
     }
@@ -245,9 +243,9 @@ pub fn predicates(db: &dyn HirDatabase, impl_: BuiltinDeriveImplId) -> GenericPr
 
 fn explicit_own_predicates<'db>(
     predicates: EarlyBinder<'db, impl Iterator<Item = Clause<'db>>>,
-) -> GenericPredicates {
-    GenericPredicates::from_explicit_own_predicates(StoredEarlyBinder::bind(
-        Clauses::new_from_iter(predicates.skip_binder()).store(),
+) -> GenericPredicates<'db> {
+    GenericPredicates::from_explicit_own_predicates(Clauses::new_from_iter(
+        predicates.skip_binder(),
     ))
 }
 
@@ -291,9 +289,9 @@ fn simple_trait_predicates<'db>(
     interner: DbInterner<'db>,
     loc: &BuiltinDeriveImplLoc,
     generic_params: &GenericParams,
-    adt_predicates: &GenericPredicates,
+    adt_predicates: &GenericPredicates<'db>,
     trait_id: TraitId,
-) -> GenericPredicates {
+) -> GenericPredicates<'db> {
     let extra_predicates = generic_params
         .iter_type_or_consts()
         .filter(|(_, data)| matches!(data, TypeOrConstParamData::TypeParamData(_)))
@@ -337,23 +335,20 @@ fn simple_trait_predicates<'db>(
             }
         }
     }
-    GenericPredicates::from_explicit_own_predicates(StoredEarlyBinder::bind(
-        Clauses::new_from_iter(
-            adt_predicates
-                .explicit_predicates()
-                .iter_identity()
-                .map(Unnormalized::skip_norm_wip)
-                .chain(extra_predicates)
-                .chain(assoc_type_bounds),
-        )
-        .store(),
+    GenericPredicates::from_explicit_own_predicates(Clauses::new_from_iter(
+        adt_predicates
+            .explicit_predicates()
+            .iter_identity()
+            .map(Unnormalized::skip_norm_wip)
+            .chain(extra_predicates)
+            .chain(assoc_type_bounds),
     ))
 }
 
 fn extend_assoc_type_bounds<'db>(
     interner: DbInterner<'db>,
     assoc_type_bounds: &mut Vec<Clause<'db>>,
-    fields: &ArenaMap<LocalFieldId, FieldType>,
+    fields: &FieldTypes<'db>,
     trait_id: TraitId,
     trait_: BuiltinDeriveImplTrait,
 ) {

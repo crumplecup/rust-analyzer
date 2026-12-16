@@ -2097,7 +2097,7 @@ impl<'db> Interner for DbInterner<'db> {
             }
         };
         match hidden_type {
-            Some(hidden_type) => hidden_type.get(),
+            Some(hidden_type) => hidden_type,
             None => EarlyBinder::bind(Ty::new_error(self, ErrorGuaranteed)),
         }
     }
@@ -2314,7 +2314,7 @@ impl<'db> DbInterner<'db> {
 fn predicates_of<'db>(
     db: &'db dyn HirDatabase,
     def_id: SolverDefId<'db>,
-) -> &'db GenericPredicates {
+) -> &'db GenericPredicates<'db> {
     match def_id {
         SolverDefId::BuiltinDeriveImplId(impl_) => crate::builtin_derive::predicates(db, impl_),
         SolverDefId::AnonConstId(anon_const) => {

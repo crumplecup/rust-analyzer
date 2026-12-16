@@ -8,7 +8,7 @@
 pub(crate) mod diagnostics;
 pub(crate) mod path;
 
-use std::{cell::OnceCell, iter, mem, ops::Deref, sync::OnceLock};
+use std::{cell::OnceCell, iter, mem, sync::OnceLock};
 
 use either::Either;
 use hir_def::{
@@ -38,7 +38,6 @@ use hir_def::{
     },
 };
 use hir_expand::name::Name;
-use la_arena::ArenaMap;
 use path::{PathDiagnosticCallback, PathLoweringContext};
 use rustc_abi::ExternAbi;
 use rustc_ast_ir::Mutability;
@@ -73,8 +72,7 @@ use crate::{
         BoundVariableKind, Clause, ClauseKind, Clauses, Const, ConstKind, DbInterner, DefaultAny,
         EarlyBinder, EarlyParamRegion, ErrorGuaranteed, FnSigKind, FxIndexMap, GenericArg,
         GenericArgKind, GenericArgs, HeldPolyFnSig, HeldTraitRef, ParamConst, ParamEnv, PatList,
-        Pattern, PolyFnSig, Predicate, Region, RegionKind, StoredClauses, StoredConst,
-        StoredEarlyBinder, StoredGenericArg, StoredGenericArgs, StoredPolyFnSig, StoredTy,
+        Pattern, PolyFnSig, Predicate, Region, RegionKind, StoredEarlyBinder, StoredGenericArgs,
         TraitPredicate, TraitRef, Ty, Tys, Unnormalized, abi::Safety, default_types, mk_param,
         util::BottomUpFolder,
     },
@@ -83,45 +81,45 @@ use crate::{
 pub(crate) struct PathDiagnosticCallbackData(pub(crate) TypeRefId);
 
 #[derive(PartialEq, Eq, Debug, Hash, salsa::Retained)]
-pub struct WithDefinedOpaques<T> {
+pub struct WithDefinedOpaques<'db, T> {
     value: T,
-    impl_traits: ThinVec<SelfAndAssocBounds>,
+    impl_traits: ThinVec<SelfAndAssocBounds<'db>>,
 }
 
 pub enum ImplTrait {}
 
 pub type ImplTraitIdx = la_arena::Idx<ImplTrait>;
 
-#[derive(PartialEq, Eq, Debug, Hash, SalsaValue)]
-pub struct SelfAndAssocBounds {
-    bounds: StoredEarlyBinder<StoredClauses>,
+#[derive(PartialEq, Eq, Debug, Hash, salsa::Retained)]
+pub struct SelfAndAssocBounds<'db> {
+    bounds: Clauses<'db>,
     assoc_ty_bounds_start: u32,
 }
 
-impl SelfAndAssocBounds {
+impl<'db> SelfAndAssocBounds<'db> {
     #[inline]
-    pub fn all_bounds(&self) -> EarlyBinder<'_, &[Clause<'_>]> {
-        self.bounds.get().map_bound(|it| it.as_slice())
+    pub fn all_bounds(&self) -> EarlyBinder<'db, &[Clause<'db>]> {
+        EarlyBinder::bind(self.bounds.as_slice())
     }
 
     #[inline]
-    pub fn self_bounds(&self) -> EarlyBinder<'_, &[Clause<'_>]> {
-        self.bounds.get().map_bound(|it| &it.as_slice()[..self.assoc_ty_bounds_start as usize])
+    pub fn self_bounds(&self) -> EarlyBinder<'db, &[Clause<'db>]> {
+        EarlyBinder::bind(&self.bounds.as_slice()[..self.assoc_ty_bounds_start as usize])
     }
 }
 
 #[derive(Debug, Default)]
-struct ImplTraitLoweringState {
+struct ImplTraitLoweringState<'db> {
     /// When turning `impl Trait` into opaque types, we have to collect the
     /// bounds at the same time to get the IDs correct (without becoming too
     /// complicated).
     mode: ImplTraitLoweringMode,
     // This is structured as a struct with fields and not as an enum because it helps with the borrow checker.
-    opaque_type_data: ThinVec<SelfAndAssocBounds>,
+    opaque_type_data: ThinVec<SelfAndAssocBounds<'db>>,
 }
 
-impl ImplTraitLoweringState {
-    fn new(mode: ImplTraitLoweringMode) -> ImplTraitLoweringState {
+impl ImplTraitLoweringState<'_> {
+    fn new(mode: ImplTraitLoweringMode) -> Self {
         Self { mode, opaque_type_data: ThinVec::new() }
     }
 }
@@ -235,7 +233,7 @@ pub struct TyLoweringContext<'db, 'a> {
     generic_def: GenericDefId,
     generics: &'a OnceCell<Generics<'db>>,
     in_binders: DebruijnIndex,
-    impl_trait_mode: ImplTraitLoweringState,
+    impl_trait_mode: ImplTraitLoweringState<'db>,
     interning_mode: LoweringMode,
     /// Tracks types with explicit `?Sized` bounds.
     pub(crate) unsized_types: FxHashSet<Ty<'db>>,
@@ -428,7 +426,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
         BoundVarKinds::new_from_iter(args)
     }
 
-    fn take_defined_opaques(&mut self) -> ThinVec<SelfAndAssocBounds> {
+    fn take_defined_opaques(&mut self) -> ThinVec<SelfAndAssocBounds<'db>> {
         self.impl_trait_mode.opaque_type_data.shrink_to_fit();
         mem::take(&mut self.impl_trait_mode.opaque_type_data)
     }
@@ -656,7 +654,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
                             self.impl_trait_mode.opaque_type_data.len() as u32,
                         ));
                         self.impl_trait_mode.opaque_type_data.push(SelfAndAssocBounds {
-                            bounds: StoredEarlyBinder::bind(Clauses::empty().store()),
+                            bounds: Clauses::empty(),
                             assoc_ty_bounds_start: 0,
                         });
 
@@ -1308,7 +1306,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
         &mut self,
         def_id: InternedOpaqueTyId<'db>,
         bounds: &[TypeBound],
-    ) -> SelfAndAssocBounds {
+    ) -> SelfAndAssocBounds<'db> {
         let interner = self.interner;
         cov_mark::hit!(lower_rpit);
         let args = GenericArgs::identity_for_item(interner, def_id.into());
@@ -1355,10 +1353,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
         predicates.extend(assoc_ty_bounds);
 
         self.is_lowering_impl_trait_bounds = prev_is_lowering_impl_trait_bounds;
-        SelfAndAssocBounds {
-            bounds: StoredEarlyBinder::bind(Clauses::new_from_slice(&predicates).store()),
-            assoc_ty_bounds_start,
-        }
+        SelfAndAssocBounds { bounds: Clauses::new_from_slice(&predicates), assoc_ty_bounds_start }
     }
 
     pub(crate) fn lower_lifetime(&mut self, lifetime: LifetimeRefId) -> Region<'db> {
@@ -1532,7 +1527,7 @@ pub(crate) fn impl_trait_with_diagnostics_cycle_result<'db>(
 
 impl ImplTraitId {
     #[inline]
-    pub fn bounds(self, db: &dyn HirDatabase) -> &SelfAndAssocBounds {
+    pub fn bounds<'db>(self, db: &'db dyn HirDatabase) -> &'db SelfAndAssocBounds<'db> {
         let (impl_traits, idx) = match self {
             ImplTraitId::ReturnTypeImplTrait(owner, idx) => {
                 (SelfAndAssocBounds::return_type_impl_traits(db, owner), idx)
@@ -1573,20 +1568,20 @@ impl InternedOpaqueTyId<'_> {
     }
 }
 
-impl SelfAndAssocBounds {
+impl<'db> SelfAndAssocBounds<'db> {
     #[inline]
     pub(crate) fn return_type_impl_traits(
-        db: &dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         def: FunctionId,
-    ) -> &[SelfAndAssocBounds] {
+    ) -> &'db [SelfAndAssocBounds<'db>] {
         &fn_sig_for_fn(db, def).value.impl_traits
     }
 
     #[inline]
     pub(crate) fn type_alias_impl_traits(
-        db: &dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         def: TypeAliasId,
-    ) -> &[SelfAndAssocBounds] {
+    ) -> &'db [SelfAndAssocBounds<'db>] {
         &type_for_type_alias_with_diagnostics(db, def).value.impl_traits
     }
 }
@@ -1776,7 +1771,7 @@ pub(crate) fn value_ty<'db>(
 pub(crate) fn type_for_type_alias_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     t: TypeAliasId,
-) -> TyLoweringResult<'db, WithDefinedOpaques<Ty<'db>>> {
+) -> TyLoweringResult<'db, WithDefinedOpaques<'db, Ty<'db>>> {
     let type_alias_data = TypeAliasSignature::of(db, t);
     let interner = DbInterner::new_no_crate(db);
     if type_alias_data.flags.contains(TypeAliasFlags::IS_EXTERN) {
@@ -1813,7 +1808,7 @@ pub(crate) fn type_for_type_alias_with_diagnostics_cycle_result<'db>(
     db: &'db dyn HirDatabase,
     _: salsa::Id,
     _adt: TypeAliasId,
-) -> TyLoweringResult<'db, WithDefinedOpaques<Ty<'db>>> {
+) -> TyLoweringResult<'db, WithDefinedOpaques<'db, Ty<'db>>> {
     TyLoweringResult::empty(WithDefinedOpaques {
         value: Ty::new_error(DbInterner::new_no_crate(db), ErrorGuaranteed),
         impl_traits: ThinVec::new(),
@@ -1862,25 +1857,27 @@ pub(crate) fn const_param_ty<'db>(db: &'db dyn HirDatabase, def: ConstParamId) -
     const_param_types(db, def.parent()).get(def.local_id())
 }
 
-/// Wrapper struct around `ArenaMap` which implements [`SalsaValue`].
-///
-/// Required to make the `SalsaValue` derive for [`TyLoweringResult`] work.
-#[derive(Debug, Default, PartialEq, Eq, SalsaValue)]
-pub struct ConstParamTypes {
-    map: ArenaMap<LocalTypeOrConstParamId, StoredTy>,
+/// The types of the const params of a generic def, by the index of the param, as handles that the walk of the
+/// database keeps.
+#[derive(Debug, Default, PartialEq, Eq, salsa::Retained)]
+pub struct ConstParamTypes<'db> {
+    types: Vec<Option<Ty<'db>>>,
 }
 
-impl ConstParamTypes {
+impl<'db> ConstParamTypes<'db> {
     #[inline]
-    pub fn get(&self, local_id: LocalTypeOrConstParamId) -> Ty<'_> {
-        match self.map.get(local_id) {
-            Some(ty) => ty.borrow(),
-            None => default_types().types.error,
+    pub fn get(&self, local_id: LocalTypeOrConstParamId) -> Ty<'db> {
+        match self.types.get(local_id.into_raw().into_u32() as usize) {
+            Some(Some(ty)) => *ty,
+            _ => default_types().types.error,
         }
     }
 }
 
-pub(crate) fn const_param_types(db: &dyn HirDatabase, def: GenericDefId) -> &ConstParamTypes {
+pub(crate) fn const_param_types<'db>(
+    db: &'db dyn HirDatabase,
+    def: GenericDefId,
+) -> &'db ConstParamTypes<'db> {
     &const_param_types_with_diagnostics(db, def).value
 }
 
@@ -1888,8 +1885,8 @@ pub(crate) fn const_param_types(db: &dyn HirDatabase, def: GenericDefId) -> &Con
 pub(crate) fn const_param_types_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     def: GenericDefId,
-) -> TyLoweringResult<'db, ConstParamTypes> {
-    let mut result = ArenaMap::new();
+) -> TyLoweringResult<'db, ConstParamTypes<'db>> {
+    let mut result = Vec::new();
     let (data, store) = GenericParams::with_store(db, def);
     let resolver = def.resolver(db);
     let generics = OnceCell::new();
@@ -1906,62 +1903,91 @@ pub(crate) fn const_param_types_with_diagnostics<'db>(
     ctx.forbid_params_after(0, ForbidParamsAfterReason::ConstParamTy);
     for (local_id, param_data) in data.iter_type_or_consts() {
         if let TypeOrConstParamData::ConstParamData(param_data) = param_data {
-            result.insert(local_id, ctx.lower_ty(param_data.ty).store());
+            let index = local_id.into_raw().into_u32() as usize;
+            if result.len() <= index {
+                result.resize(index + 1, None);
+            }
+            result[index] = Some(ctx.lower_ty(param_data.ty));
         }
     }
     result.shrink_to_fit();
-    TyLoweringResult::from_ctx(ConstParamTypes { map: result }, ctx)
+    TyLoweringResult::from_ctx(ConstParamTypes { types: result }, ctx)
 }
 
 fn const_param_types_with_diagnostics_cycle_result<'db>(
     _db: &'db dyn HirDatabase,
     _: salsa::Id,
     _def: GenericDefId,
-) -> TyLoweringResult<'db, ConstParamTypes> {
+) -> TyLoweringResult<'db, ConstParamTypes<'db>> {
     TyLoweringResult::empty(ConstParamTypes::default())
 }
 
-/// Wrapper struct around `ArenaMap` which implements [`SalsaValue`].
-///
-/// Required to make the `SalsaValue` derive for [`TyLoweringResult`] work.
-#[derive(Default, PartialEq, Eq, SalsaValue)]
-pub struct FieldTypes {
-    map: ArenaMap<LocalFieldId, FieldType>,
+/// The types of the fields of a variant, by the index of the field, as handles that the walk of the database
+/// keeps.
+#[derive(Debug, Default, PartialEq, Eq, salsa::Retained)]
+pub struct FieldTypes<'db> {
+    fields: Vec<Option<FieldType<'db>>>,
 }
 
-impl Deref for FieldTypes {
-    type Target = ArenaMap<LocalFieldId, FieldType>;
+impl<'db> FieldTypes<'db> {
+    #[inline]
+    pub fn get(&self, field: LocalFieldId) -> Option<&FieldType<'db>> {
+        self.fields.get(field.into_raw().into_u32() as usize)?.as_ref()
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.map
+    #[inline]
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (LocalFieldId, &FieldType<'db>)> {
+        self.fields.iter().enumerate().filter_map(|(index, field)| {
+            Some((
+                LocalFieldId::from_raw(la_arena::RawIdx::from_u32(index as u32)),
+                field.as_ref()?,
+            ))
+        })
+    }
+
+    #[inline]
+    pub fn values(&self) -> impl DoubleEndedIterator<Item = &FieldType<'db>> {
+        self.fields.iter().filter_map(Option::as_ref)
     }
 }
 
-pub(crate) fn field_types_query(db: &dyn HirDatabase, variant_id: VariantId) -> &FieldTypes {
+impl<'db> std::ops::Index<LocalFieldId> for FieldTypes<'db> {
+    type Output = FieldType<'db>;
+
+    #[inline]
+    fn index(&self, field: LocalFieldId) -> &Self::Output {
+        self.get(field).expect("the field has a type")
+    }
+}
+
+pub(crate) fn field_types_query<'db>(
+    db: &'db dyn HirDatabase,
+    variant_id: VariantId,
+) -> &'db FieldTypes<'db> {
     &field_types_with_diagnostics(db, variant_id).value
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct FieldType {
-    ty: StoredEarlyBinder<StoredTy>,
-    default: Option<StoredEarlyBinder<StoredConst>>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::Retained)]
+pub struct FieldType<'db> {
+    ty: Ty<'db>,
+    default: Option<Const<'db>>,
 }
 
-impl FieldType {
+impl<'db> FieldType<'db> {
     #[inline]
-    pub fn ty(&self) -> EarlyBinder<'_, Ty<'_>> {
-        self.ty.get()
+    pub fn ty(&self) -> EarlyBinder<'db, Ty<'db>> {
+        EarlyBinder::bind(self.ty)
     }
 
     /// As [`Self::ty`], for the borrow of a database that `interner` is of.
     #[inline]
-    pub fn ty_in<'db>(&self, interner: DbInterner<'db>) -> EarlyBinder<'db, Ty<'db>> {
-        self.ty.get_in(interner)
+    pub fn ty_in(&self, _interner: DbInterner<'db>) -> EarlyBinder<'db, Ty<'db>> {
+        self.ty()
     }
 
     #[inline]
-    pub fn default(&self) -> Option<EarlyBinder<'_, Const<'_>>> {
-        self.default.as_ref().map(|default| default.get_with(|it| it.borrow()))
+    pub fn default(&self) -> Option<EarlyBinder<'db, Const<'db>>> {
+        self.default.map(EarlyBinder::bind)
     }
 }
 
@@ -1970,7 +1996,7 @@ impl FieldType {
 pub(crate) fn field_types_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     variant_id: VariantId,
-) -> TyLoweringResult<'db, FieldTypes> {
+) -> TyLoweringResult<'db, FieldTypes<'db>> {
     let var_data = variant_id.fields(db);
     let fields = var_data.fields();
     if fields.is_empty() {
@@ -1983,7 +2009,7 @@ pub(crate) fn field_types_with_diagnostics<'db>(
         VariantId::EnumVariantId(it) => (it.resolver(db), it.lookup(db).parent.into()),
     };
     let generics = OnceCell::new();
-    let mut res = ArenaMap::default();
+    let mut res = Vec::new();
     let mut ctx = TyLoweringContext::new(
         db,
         &resolver,
@@ -1997,15 +2023,14 @@ pub(crate) fn field_types_with_diagnostics<'db>(
     for (field_id, field_data) in var_data.fields().iter() {
         let ty = ctx.lower_ty(field_data.type_ref);
         let default = field_data.default_value.map(|default| ctx.lower_const(default, ty, true));
-        res.insert(
-            field_id,
-            FieldType {
-                ty: StoredEarlyBinder::bind(ty.store()),
-                default: default.map(|default| StoredEarlyBinder::bind(default.store())),
-            },
-        );
+        let index = field_id.into_raw().into_u32() as usize;
+        if res.len() <= index {
+            res.resize(index + 1, None);
+        }
+        res[index] = Some(FieldType { ty, default });
     }
-    TyLoweringResult::from_ctx(FieldTypes { map: res }, ctx)
+    res.shrink_to_fit();
+    TyLoweringResult::from_ctx(FieldTypes { fields: res }, ctx)
 }
 
 #[derive(Debug, PartialEq, Eq, Default)]
@@ -2282,7 +2307,7 @@ pub(crate) fn type_alias_self_bounds<'db>(
 pub(crate) fn type_alias_bounds_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     type_alias: TypeAliasId,
-) -> TyLoweringResult<'db, SelfAndAssocBounds> {
+) -> TyLoweringResult<'db, SelfAndAssocBounds<'db>> {
     let type_alias_data = TypeAliasSignature::of(db, type_alias);
     let resolver = type_alias.resolver(db);
     let generics = OnceCell::new();
@@ -2351,10 +2376,7 @@ pub(crate) fn type_alias_bounds_with_diagnostics<'db>(
     bounds.extend(assoc_ty_bounds);
 
     TyLoweringResult::from_ctx(
-        SelfAndAssocBounds {
-            bounds: StoredEarlyBinder::bind(Clauses::new_from_slice(&bounds).store()),
-            assoc_ty_bounds_start,
-        },
+        SelfAndAssocBounds { bounds: Clauses::new_from_slice(&bounds), assoc_ty_bounds_start },
         ctx,
     )
 }
@@ -2592,8 +2614,8 @@ impl<'db> TypeFolder<DbInterner<'db>> for MapAndCompressBoundVars<'db> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue)]
-pub struct GenericPredicates {
+#[derive(Debug, Clone, PartialEq, Eq, Hash, salsa::Retained)]
+pub struct GenericPredicates<'db> {
     // The order is the following:
     //
     // 1. If `parent_has_trait_implied_predicate == true`, the implicit trait predicate of the parent.
@@ -2604,7 +2626,7 @@ pub struct GenericPredicates {
     // 4. If `self_has_trait_implied_predicate == true`, the implicit trait predicate of the child.
     // 5. The explicit, self-only trait predicate for the child.
     // 6. The bounds of the associated types of the child.
-    predicates: StoredEarlyBinder<StoredClauses>,
+    predicates: Clauses<'db>,
     // Keep this ordered according to the above.
     parent_has_trait_implied_predicate: bool,
     /// Points at (3).
@@ -2617,7 +2639,7 @@ pub struct GenericPredicates {
 }
 
 #[salsa::tracked]
-impl<'db> GenericPredicates {
+impl<'db> GenericPredicates<'db> {
     /// Resolve the where clause(s) of an item with generics.
     ///
     /// Diagnostics are computed only for this item's predicates, not for parents.
@@ -2625,7 +2647,7 @@ impl<'db> GenericPredicates {
     pub fn query_with_diagnostics(
         db: &'db dyn HirDatabase,
         def: GenericDefId,
-    ) -> TyLoweringResult<'db, GenericPredicates> {
+    ) -> TyLoweringResult<'db, GenericPredicates<'db>> {
         generic_predicates(db, def)
     }
 }
@@ -2635,18 +2657,18 @@ fn generic_predicates_cycle_result<'db>(
     _db: &'db dyn HirDatabase,
     _: salsa::Id,
     _def: GenericDefId,
-) -> TyLoweringResult<'db, GenericPredicates> {
-    TyLoweringResult::empty(GenericPredicates::from_explicit_own_predicates(
-        StoredEarlyBinder::bind(Clauses::empty().store()),
-    ))
+) -> TyLoweringResult<'db, GenericPredicates<'db>> {
+    TyLoweringResult::empty(GenericPredicates::from_explicit_own_predicates(Clauses::empty()))
 }
 
-impl GenericPredicates {
+impl GenericPredicates<'static> {
+    /// The predicates of what has none. The empty clauses are among the default types, which are kept for as
+    /// long as the process lives.
     #[inline]
-    pub fn empty() -> &'static GenericPredicates {
-        static EMPTY: OnceLock<GenericPredicates> = OnceLock::new();
+    pub fn empty() -> &'static GenericPredicates<'static> {
+        static EMPTY: OnceLock<GenericPredicates<'static>> = OnceLock::new();
         EMPTY.get_or_init(|| GenericPredicates {
-            predicates: StoredEarlyBinder::bind(Clauses::default().store()),
+            predicates: Clauses::default(),
             parent_has_trait_implied_predicate: false,
             parent_assoc_ty_bounds_start: 0,
             self_has_trait_implied_predicate: false,
@@ -2654,12 +2676,12 @@ impl GenericPredicates {
             own_assoc_ty_bounds_start: 0,
         })
     }
+}
 
+impl<'db> GenericPredicates<'db> {
     #[inline]
-    pub(crate) fn from_explicit_own_predicates(
-        predicates: StoredEarlyBinder<StoredClauses>,
-    ) -> Self {
-        let len = predicates.get().skip_binder().len() as u32;
+    pub(crate) fn from_explicit_own_predicates(predicates: Clauses<'db>) -> Self {
+        let len = predicates.len() as u32;
         Self {
             predicates,
             parent_has_trait_implied_predicate: false,
@@ -2671,12 +2693,12 @@ impl GenericPredicates {
     }
 
     #[inline]
-    pub fn query(db: &dyn HirDatabase, def: GenericDefId) -> &GenericPredicates {
+    pub fn query(db: &'db dyn HirDatabase, def: GenericDefId) -> &'db GenericPredicates<'db> {
         &Self::query_with_diagnostics(db, def).value
     }
 
     #[inline]
-    pub fn query_all<'db>(
+    pub fn query_all(
         db: &'db dyn HirDatabase,
         def: GenericDefId,
     ) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
@@ -2684,7 +2706,7 @@ impl GenericPredicates {
     }
 
     #[inline]
-    pub fn query_own_explicit<'db>(
+    pub fn query_own_explicit(
         db: &'db dyn HirDatabase,
         def: GenericDefId,
     ) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
@@ -2692,7 +2714,7 @@ impl GenericPredicates {
     }
 
     #[inline]
-    pub fn query_own<'db>(
+    pub fn query_own(
         db: &'db dyn HirDatabase,
         def: GenericDefId,
     ) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
@@ -2700,11 +2722,16 @@ impl GenericPredicates {
     }
 
     #[inline]
-    pub fn query_explicit<'db>(
+    pub fn query_explicit(
         db: &'db dyn HirDatabase,
         def: GenericDefId,
     ) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
         Self::query(db, def).explicit_predicates()
+    }
+
+    #[inline]
+    fn clauses(&self) -> EarlyBinder<'db, Clauses<'db>> {
+        EarlyBinder::bind(self.predicates)
     }
 
     #[inline]
@@ -2733,25 +2760,23 @@ impl GenericPredicates {
     }
 
     #[inline]
-    pub fn all_predicates(&self) -> EarlyBinder<'_, impl Iterator<Item = Clause<'_>>> {
-        self.predicates.get().map_bound(|it| it.as_slice().iter().copied())
+    pub fn all_predicates(&self) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
+        self.clauses().map_bound(|it| it.as_slice().iter().copied())
     }
 
     #[inline]
-    pub fn own_explicit_predicates(&self) -> EarlyBinder<'_, impl Iterator<Item = Clause<'_>>> {
-        self.predicates
-            .get()
-            .map_bound(|it| it.as_slice()[self.order_5_own_self()..].iter().copied())
+    pub fn own_explicit_predicates(&self) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
+        self.clauses().map_bound(|it| it.as_slice()[self.order_5_own_self()..].iter().copied())
     }
 
     #[inline]
-    pub fn own_predicates(&self) -> EarlyBinder<'_, impl Iterator<Item = Clause<'_>>> {
-        self.predicates.get().map_bound(|it| it.as_slice()[self.order_4_own()..].iter().copied())
+    pub fn own_predicates(&self) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
+        self.clauses().map_bound(|it| it.as_slice()[self.order_4_own()..].iter().copied())
     }
 
     #[inline]
-    pub fn explicit_predicates(&self) -> EarlyBinder<'_, impl Iterator<Item = Clause<'_>>> {
-        self.predicates.get().map_bound(|it| {
+    pub fn explicit_predicates(&self) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
+        self.clauses().map_bound(|it| {
             std::iter::chain(
                 it.as_slice()[self.order_2_parent_self()..self.order_4_own()].iter().copied(),
                 it.as_slice()[self.order_5_own_self()..].iter().copied(),
@@ -2762,8 +2787,8 @@ impl GenericPredicates {
     #[inline]
     pub fn explicit_non_assoc_types_predicates(
         &self,
-    ) -> EarlyBinder<'_, impl Iterator<Item = Clause<'_>>> {
-        self.predicates.get().map_bound(|it| {
+    ) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
+        self.clauses().map_bound(|it| {
             std::iter::chain(
                 it.as_slice()[self.order_2_parent_self()..self.order_3_parent_assoc_ty()]
                     .iter()
@@ -2776,8 +2801,8 @@ impl GenericPredicates {
     #[inline]
     pub fn explicit_assoc_types_predicates(
         &self,
-    ) -> EarlyBinder<'_, impl Iterator<Item = Clause<'_>>> {
-        self.predicates.get().map_bound(|it| {
+    ) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
+        self.clauses().map_bound(|it| {
             std::iter::chain(
                 it.as_slice()[self.order_3_parent_assoc_ty()..self.order_4_own()].iter().copied(),
                 it.as_slice()[self.order_6_own_assoc_ty()..].iter().copied(),
@@ -2788,7 +2813,7 @@ impl GenericPredicates {
 
 pub(crate) fn param_env_from_predicates<'db>(
     interner: DbInterner<'db>,
-    predicates: &'db GenericPredicates,
+    predicates: &'db GenericPredicates<'db>,
 ) -> ParamEnv<'db> {
     let clauses = rustc_type_ir::elaborate::elaborate(
         interner,
@@ -2801,17 +2826,17 @@ pub(crate) fn param_env_from_predicates<'db>(
 }
 
 pub(crate) fn trait_environment<'db>(db: &'db dyn HirDatabase, def: GenericDefId) -> ParamEnv<'db> {
-    return ParamEnv { clauses: trait_environment_query(db, def).as_ref(db) };
+    return ParamEnv { clauses: *trait_environment_query(db, def) };
 
-    #[salsa::tracked(returns(ref))]
-    pub(crate) fn trait_environment_query(
-        db: &dyn HirDatabase,
+    #[salsa::tracked]
+    pub(crate) fn trait_environment_query<'db>(
+        db: &'db dyn HirDatabase,
         def: GenericDefId,
-    ) -> StoredClauses {
+    ) -> Clauses<'db> {
         let module = def.module(db);
         let interner = DbInterner::new_with(db, module.krate(db));
         let predicates = GenericPredicates::query(db, def);
-        param_env_from_predicates(interner, predicates).clauses.store()
+        param_env_from_predicates(interner, predicates).clauses
     }
 }
 
@@ -2821,7 +2846,7 @@ pub(crate) fn trait_environment<'db>(db: &'db dyn HirDatabase, def: GenericDefId
 fn generic_predicates<'db>(
     db: &'db dyn HirDatabase,
     def: GenericDefId,
-) -> TyLoweringResult<'db, GenericPredicates> {
+) -> TyLoweringResult<'db, GenericPredicates<'db>> {
     let generics = generics(db, def);
     let store = generics.store();
     let generics = &OnceCell::from(generics);
@@ -2906,7 +2931,7 @@ fn generic_predicates<'db>(
     let diagnostics = mem::take(&mut ctx.diagnostics);
     let defined_anon_consts = mem::take(&mut ctx.defined_anon_consts);
 
-    let parent_predicates = parent.predicates.get().skip_binder().as_slice();
+    let parent_predicates = parent.predicates.as_slice();
     let predicates = parent_predicates
         .iter()
         .chain(own_implicit_trait_predicate.iter())
@@ -2925,7 +2950,7 @@ fn generic_predicates<'db>(
         self_has_trait_implied_predicate,
         own_predicates_start,
         own_assoc_ty_bounds_start,
-        predicates: StoredEarlyBinder::bind(Clauses::new_from_iter(predicates).store()),
+        predicates: Clauses::new_from_iter(predicates),
     };
     return TyLoweringResult::new(predicates, diagnostics, defined_anon_consts);
 
@@ -2975,32 +3000,35 @@ fn push_const_arg_has_type_predicates<'db>(
     });
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue)]
-pub struct GenericDefaults(ThinVec<Option<StoredEarlyBinder<StoredGenericArg>>>);
+#[derive(Debug, Clone, PartialEq, Eq, Hash, salsa::Retained)]
+pub struct GenericDefaults<'db>(ThinVec<Option<GenericArg<'db>>>);
 
-impl GenericDefaults {
+impl<'db> GenericDefaults<'db> {
     #[inline]
-    pub fn as_ref(&self) -> GenericDefaultsRef<'_> {
+    pub fn as_ref(&self) -> GenericDefaultsRef<'_, 'db> {
         GenericDefaultsRef(&self.0)
     }
 
-    fn push(&mut self, index: usize, default: StoredEarlyBinder<StoredGenericArg>) {
+    fn push(&mut self, index: usize, default: GenericArg<'db>) {
         self.0.extend((0..index - self.0.len()).map(|_| None));
         self.0.push(Some(default));
     }
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct GenericDefaultsRef<'db>(&'db [Option<StoredEarlyBinder<StoredGenericArg>>]);
+pub struct GenericDefaultsRef<'a, 'db>(&'a [Option<GenericArg<'db>>]);
 
-impl<'db> GenericDefaultsRef<'db> {
+impl<'db> GenericDefaultsRef<'_, 'db> {
     #[inline]
     pub fn get(self, idx: usize) -> Option<EarlyBinder<'db, GenericArg<'db>>> {
-        Some(self.0.get(idx)?.as_ref()?.get())
+        Some(EarlyBinder::bind((*self.0.get(idx)?)?))
     }
 }
 
-pub(crate) fn generic_defaults(db: &dyn HirDatabase, def: GenericDefId) -> GenericDefaultsRef<'_> {
+pub(crate) fn generic_defaults<'db>(
+    db: &'db dyn HirDatabase,
+    def: GenericDefId,
+) -> GenericDefaultsRef<'db, 'db> {
     generic_defaults_with_diagnostics(db, def).value.as_ref()
 }
 
@@ -3011,7 +3039,7 @@ pub(crate) fn generic_defaults(db: &dyn HirDatabase, def: GenericDefId) -> Gener
 pub(crate) fn generic_defaults_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     def: GenericDefId,
-) -> TyLoweringResult<'db, GenericDefaults> {
+) -> TyLoweringResult<'db, GenericDefaults<'db>> {
     let generics = generics(db, def);
     if generics.has_no_params() {
         return TyLoweringResult::empty(GenericDefaults(ThinVec::new()));
@@ -3050,21 +3078,18 @@ pub(crate) fn generic_defaults_with_diagnostics<'db>(
         ctx: &mut TyLoweringContext<'db, '_>,
         idx: u32,
         p: GenericParamDataRef<'_>,
-    ) -> Option<StoredEarlyBinder<StoredGenericArg>> {
+    ) -> Option<GenericArg<'db>> {
         ctx.forbid_params_after(idx, ForbidParamsAfterReason::LoweringParamDefault);
         match p {
             GenericParamDataRef::TypeParamData(p) => {
                 let ty = p.default.map(|ty| ctx.lower_ty(ty));
-                ty.map(|ty| StoredEarlyBinder::bind(GenericArg::from(ty).store()))
+                ty.map(GenericArg::from)
             }
-            GenericParamDataRef::ConstParamData(p) => {
-                let val = p.default.map(|c| {
-                    let param_ty = ctx.lower_ty(p.ty);
-                    let c = ctx.lower_const(c, param_ty, false);
-                    GenericArg::from(c).store()
-                });
-                val.map(StoredEarlyBinder::bind)
-            }
+            GenericParamDataRef::ConstParamData(p) => p.default.map(|c| {
+                let param_ty = ctx.lower_ty(p.ty);
+                let c = ctx.lower_const(c, param_ty, false);
+                GenericArg::from(c)
+            }),
             GenericParamDataRef::LifetimeParamData(_) => None,
         }
     }
@@ -3074,7 +3099,7 @@ fn generic_defaults_with_diagnostics_cycle_result<'db>(
     _db: &'db dyn HirDatabase,
     _: salsa::Id,
     _def: GenericDefId,
-) -> TyLoweringResult<'db, GenericDefaults> {
+) -> TyLoweringResult<'db, GenericDefaults<'db>> {
     TyLoweringResult::empty(GenericDefaults(ThinVec::new()))
 }
 
@@ -3085,8 +3110,10 @@ pub(crate) fn callable_item_signature<'db>(
 ) -> EarlyBinder<'db, PolyFnSig<'db>> {
     match def {
         CallableDefId::FunctionId(f) => EarlyBinder::bind(fn_sig_for_fn(db, f).value.value.get()),
-        CallableDefId::StructId(s) => fn_sig_for_struct_constructor(db, s).get(),
-        CallableDefId::EnumVariantId(e) => fn_sig_for_enum_variant_constructor(db, e).get(),
+        CallableDefId::StructId(s) => EarlyBinder::bind(fn_sig_for_struct_constructor(db, s).get()),
+        CallableDefId::EnumVariantId(e) => {
+            EarlyBinder::bind(fn_sig_for_enum_variant_constructor(db, e).get())
+        }
     }
 }
 
@@ -3094,7 +3121,7 @@ pub(crate) fn callable_item_signature<'db>(
 pub(crate) fn fn_sig_for_fn<'db>(
     db: &'db dyn HirDatabase,
     def: FunctionId,
-) -> TyLoweringResult<'db, WithDefinedOpaques<HeldPolyFnSig<'db>>> {
+) -> TyLoweringResult<'db, WithDefinedOpaques<'db, HeldPolyFnSig<'db>>> {
     let data = FunctionSignature::of(db, def);
     let resolver = def.resolver(db);
     let interner = DbInterner::new_no_crate(db);
@@ -3154,35 +3181,35 @@ fn type_for_adt<'db>(db: &'db dyn HirDatabase, adt: AdtId) -> EarlyBinder<'db, T
     EarlyBinder::bind(ty)
 }
 
-fn ctor_signature(
-    db: &dyn HirDatabase,
+fn ctor_signature<'db>(
+    db: &'db dyn HirDatabase,
     variant: VariantId,
     adt: AdtId,
-) -> StoredEarlyBinder<StoredPolyFnSig> {
+) -> HeldPolyFnSig<'db> {
     let field_tys = db.field_types(variant);
     let params = field_tys.iter().map(|(_, field)| field.ty().skip_binder());
     let ret = type_for_adt(db, adt).skip_binder();
 
     let inputs_and_output = Tys::new_from_iter(params.chain(Some(ret)));
-    StoredEarlyBinder::bind(StoredPolyFnSig::new(Binder::dummy(FnSig {
+    HeldPolyFnSig::new(Binder::dummy(FnSig {
         fn_sig_kind: FnSigKind::new(ExternAbi::Rust, Safety::Safe, false),
         inputs_and_output,
-    })))
+    }))
 }
 
 #[salsa::tracked(returns(ref))]
-fn fn_sig_for_struct_constructor(
-    db: &dyn HirDatabase,
+fn fn_sig_for_struct_constructor<'db>(
+    db: &'db dyn HirDatabase,
     def: StructId,
-) -> StoredEarlyBinder<StoredPolyFnSig> {
+) -> HeldPolyFnSig<'db> {
     ctor_signature(db, def.into(), def.into())
 }
 
 #[salsa::tracked(returns(ref))]
-fn fn_sig_for_enum_variant_constructor(
-    db: &dyn HirDatabase,
+fn fn_sig_for_enum_variant_constructor<'db>(
+    db: &'db dyn HirDatabase,
     def: EnumVariantId,
-) -> StoredEarlyBinder<StoredPolyFnSig> {
+) -> HeldPolyFnSig<'db> {
     ctor_signature(db, def.into(), def.lookup(db).parent.into())
 }
 

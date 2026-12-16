@@ -14,7 +14,7 @@ use crate::{
     db::{HirDatabase, InternedOpaqueTyId},
     lower::{ImplTraitIdx, SelfAndAssocBounds},
     next_solver::{
-        DbInterner, ErrorGuaranteed, SolverDefId, StoredEarlyBinder, StoredTy, Ty, TypingMode,
+        DbInterner, EarlyBinder, ErrorGuaranteed, SolverDefId, Ty, TypingMode,
         infer::{DbInternerInferExt, traits::ObligationCause},
         obligation_ctxt::ObligationCtxt,
     },
@@ -81,7 +81,7 @@ pub(crate) fn opaque_types_defined_by<'db>(
 
     fn extend_with_opaques<'db>(
         db: &'db dyn HirDatabase,
-        opaques: &[SelfAndAssocBounds],
+        opaques: &[SelfAndAssocBounds<'db>],
         mut make_impl_trait: impl FnMut(ImplTraitIdx) -> ImplTraitId,
         result: &mut Vec<SolverDefId<'db>>,
     ) {
@@ -99,25 +99,50 @@ pub(crate) fn opaque_types_defined_by<'db>(
 
 // These are firewall queries to prevent drawing dependencies between infers:
 
-#[salsa::tracked(returns(ref))]
-pub(crate) fn rpit_hidden_types(
-    db: &dyn HirDatabase,
-    function: FunctionId,
-) -> ArenaMap<ImplTraitIdx, StoredEarlyBinder<StoredTy>> {
-    let infer = InferenceResult::of(db, DefWithBodyId::from(function));
-    let mut result = ArenaMap::new();
-    for (opaque, hidden_type) in infer.return_position_impl_trait_types(db) {
-        result.insert(opaque, StoredEarlyBinder::bind(hidden_type.store()));
+/// The hidden type of each opaque type of a def, by the index of the opaque type, as handles that the walk of
+/// the database keeps.
+#[derive(Debug, Default, PartialEq, Eq, salsa::Retained)]
+pub(crate) struct HiddenTypes<'db> {
+    types: Vec<Option<Ty<'db>>>,
+}
+
+impl<'db> HiddenTypes<'db> {
+    fn from_map(map: ArenaMap<ImplTraitIdx, Ty<'db>>) -> Self {
+        let mut types = Vec::new();
+        for (idx, ty) in map.iter() {
+            let index = idx.into_raw().into_u32() as usize;
+            if types.len() <= index {
+                types.resize(index + 1, None);
+            }
+            types[index] = Some(*ty);
+        }
+        types.shrink_to_fit();
+        Self { types }
     }
-    result.shrink_to_fit();
-    result
+
+    pub(crate) fn get(&self, idx: ImplTraitIdx) -> Option<EarlyBinder<'db, Ty<'db>>> {
+        Some(EarlyBinder::bind((*self.types.get(idx.into_raw().into_u32() as usize)?)?))
+    }
 }
 
 #[salsa::tracked(returns(ref))]
-pub(crate) fn tait_hidden_types(
-    db: &dyn HirDatabase,
+pub(crate) fn rpit_hidden_types<'db>(
+    db: &'db dyn HirDatabase,
+    function: FunctionId,
+) -> HiddenTypes<'db> {
+    let infer = InferenceResult::of(db, DefWithBodyId::from(function));
+    let mut result = ArenaMap::new();
+    for (opaque, hidden_type) in infer.return_position_impl_trait_types(db) {
+        result.insert(opaque, hidden_type);
+    }
+    HiddenTypes::from_map(result)
+}
+
+#[salsa::tracked(returns(ref))]
+pub(crate) fn tait_hidden_types<'db>(
+    db: &'db dyn HirDatabase,
     type_alias: TypeAliasId,
-) -> ArenaMap<ImplTraitIdx, StoredEarlyBinder<StoredTy>> {
+) -> HiddenTypes<'db> {
     // Call this first, to not perform redundant work if there are no TAITs.
     let taits_count = SelfAndAssocBounds::type_alias_impl_traits(db, type_alias).len();
 
@@ -146,15 +171,10 @@ pub(crate) fn tait_hidden_types(
             let hidden_type = infcx.insert_type_vars(hidden_type.as_ref(interner));
             match result.entry(opaque_idx) {
                 la_arena::Entry::Vacant(entry) => {
-                    entry.insert(StoredEarlyBinder::bind(hidden_type.store()));
+                    entry.insert(hidden_type);
                 }
                 la_arena::Entry::Occupied(entry) => {
-                    _ = ocx.eq(
-                        &cause,
-                        param_env,
-                        entry.get().get_in(interner).instantiate_identity().skip_norm_wip(),
-                        hidden_type,
-                    );
+                    _ = ocx.eq(&cause, param_env, *entry.get(), hidden_type);
                 }
             }
         }
@@ -167,20 +187,18 @@ pub(crate) fn tait_hidden_types(
         let idx = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(idx as u32));
         match result.entry(idx) {
             la_arena::Entry::Vacant(entry) => {
-                entry.insert(StoredEarlyBinder::bind(
-                    Ty::new_error(interner, ErrorGuaranteed).store(),
-                ));
+                entry.insert(Ty::new_error(interner, ErrorGuaranteed));
             }
             la_arena::Entry::Occupied(mut entry) => {
-                let hidden_type = entry.get().get_in(interner).skip_binder();
+                let hidden_type = *entry.get();
                 let hidden_type =
                     infcx.resolve_vars_if_possible(hidden_type).replace_infer_with_error(interner);
-                *entry.get_mut() = StoredEarlyBinder::bind(hidden_type.store());
+                *entry.get_mut() = hidden_type;
             }
         }
     }
 
-    result
+    HiddenTypes::from_map(result)
 }
 
 fn tait_defining_bodies(
