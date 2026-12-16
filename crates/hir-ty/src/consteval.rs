@@ -23,8 +23,8 @@ use crate::{
     mir::{IsSigned, MirEvalError, MirLowerError, pad16},
     next_solver::{
         Allocation, Const, ConstKind, Consts, DbInterner, DefaultAny, GenericArgs, ParamConst,
-        ScalarInt, StoredAllocation, StoredEarlyBinder, StoredGenericArgs, Ty, TyKind,
-        UnevaluatedConst, ValTreeKind, default_types,
+        ScalarInt, StoredEarlyBinder, StoredGenericArgs, Ty, TyKind, UnevaluatedConst, ValTreeKind,
+        default_types,
     },
     traits::StoredParamEnvAndCrate,
 };
@@ -458,7 +458,7 @@ pub(crate) fn const_eval<'db>(
     trait_env: Option<ParamEnvAndCrate<'db>>,
 ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
     return match const_eval_query(db, def, subst.store(), trait_env.map(|env| env.store())) {
-        Ok(konst) => Ok(konst.as_ref(db)),
+        Ok(konst) => Ok(*konst),
         Err(err) => Err(err.clone()),
     };
 
@@ -468,7 +468,7 @@ pub(crate) fn const_eval<'db>(
         def: ConstId,
         subst: StoredGenericArgs,
         trait_env: Option<StoredParamEnvAndCrate>,
-    ) -> Result<StoredAllocation, ConstEvalError<'db>> {
+    ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         let body = db.monomorphized_mir_body(
             def.into(),
             subst,
@@ -476,7 +476,7 @@ pub(crate) fn const_eval<'db>(
                 .store(),
         )?;
         let c = interpret_mir(db, body, false, trait_env.as_ref().map(|env| env.as_ref(db)))?.0?;
-        Ok(c.store())
+        Ok(c)
     }
 
     pub(crate) fn const_eval_cycle_result<'db>(
@@ -485,7 +485,7 @@ pub(crate) fn const_eval<'db>(
         _: ConstId,
         _: StoredGenericArgs,
         _: Option<StoredParamEnvAndCrate>,
-    ) -> Result<StoredAllocation, ConstEvalError<'db>> {
+    ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         Err(ConstEvalError::MirLowerError(MirLowerError::Loop))
     }
 }
@@ -497,7 +497,7 @@ pub(crate) fn anon_const_eval<'db>(
     trait_env: Option<ParamEnvAndCrate<'db>>,
 ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
     return match anon_const_eval_query(db, def, subst.store(), trait_env.map(|env| env.store())) {
-        Ok(konst) => Ok(konst.as_ref(db)),
+        Ok(konst) => Ok(*konst),
         Err(err) => Err(err.clone()),
     };
 
@@ -507,7 +507,7 @@ pub(crate) fn anon_const_eval<'db>(
         def: AnonConstId<'db>,
         subst: StoredGenericArgs,
         trait_env: Option<StoredParamEnvAndCrate>,
-    ) -> Result<StoredAllocation, ConstEvalError<'db>> {
+    ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         let body = db.monomorphized_mir_body(
             def.into(),
             subst,
@@ -518,7 +518,7 @@ pub(crate) fn anon_const_eval<'db>(
             .store(),
         )?;
         let c = interpret_mir(db, body, false, trait_env.as_ref().map(|env| env.as_ref(db)))?.0?;
-        Ok(c.store())
+        Ok(c)
     }
 
     pub(crate) fn anon_const_eval_cycle_result<'db>(
@@ -527,7 +527,7 @@ pub(crate) fn anon_const_eval<'db>(
         _: AnonConstId<'db>,
         _: StoredGenericArgs,
         _: Option<StoredParamEnvAndCrate>,
-    ) -> Result<StoredAllocation, ConstEvalError<'db>> {
+    ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         Err(ConstEvalError::MirLowerError(MirLowerError::Loop))
     }
 }
@@ -537,7 +537,7 @@ pub(crate) fn const_eval_static<'db>(
     def: StaticId,
 ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
     return match const_eval_static_query(db, def) {
-        Ok(konst) => Ok(konst.as_ref(db)),
+        Ok(konst) => Ok(*konst),
         Err(err) => Err(err.clone()),
     };
 
@@ -545,7 +545,7 @@ pub(crate) fn const_eval_static<'db>(
     pub(crate) fn const_eval_static_query<'db>(
         db: &'db dyn HirDatabase,
         def: StaticId,
-    ) -> Result<StoredAllocation, ConstEvalError<'db>> {
+    ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         let body = db.monomorphized_mir_body(
             def.into(),
             GenericArgs::empty().store(),
@@ -553,14 +553,14 @@ pub(crate) fn const_eval_static<'db>(
                 .store(),
         )?;
         let c = interpret_mir(db, body, false, None)?.0?;
-        Ok(c.store())
+        Ok(c)
     }
 
     pub(crate) fn const_eval_static_cycle_result<'db>(
         _: &'db dyn HirDatabase,
         _: salsa::Id,
         _: StaticId,
-    ) -> Result<StoredAllocation, ConstEvalError<'db>> {
+    ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         Err(ConstEvalError::MirLowerError(MirLowerError::Loop))
     }
 }

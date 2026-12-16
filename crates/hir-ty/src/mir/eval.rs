@@ -43,7 +43,7 @@ use crate::{
     method_resolution::{is_dyn_method, lookup_impl_const},
     next_solver::{
         AliasTy, Allocation, AllocationData, Const, ConstKind, DbInterner, ErrorGuaranteed,
-        GenericArgs, Region, StoredTy, Ty, TyKind, TypingMode, UnevaluatedConst, ValTree,
+        GenericArgs, Region, Ty, TyKind, TypingMode, UnevaluatedConst, ValTree,
         infer::{DbInternerInferExt, InferCtxt, traits::ObligationCause},
         obligation_ctxt::ObligationCtxt,
     },
@@ -341,7 +341,7 @@ impl Address {
 #[derive(Clone, PartialEq, Eq, SalsaValue)]
 pub enum MirEvalError<'db> {
     ConstEvalError(String, Box<ConstEvalError<'db>>),
-    LayoutError(LayoutError, StoredTy),
+    LayoutError(LayoutError, Ty<'db>),
     TargetDataLayoutNotAvailable(TargetLoadError),
     /// Means that code had undefined behavior. We don't try to actively detect UB, but if it was detected
     /// then use this type of error.
@@ -350,7 +350,7 @@ pub enum MirEvalError<'db> {
     // FIXME: This should be folded into ConstEvalError?
     MirLowerError(FunctionId, MirLowerError<'db>),
     MirLowerErrorForClosure(InternedClosureId<'db>, MirLowerError<'db>),
-    TypeIsUnsized(StoredTy, &'static str),
+    TypeIsUnsized(Ty<'db>, &'static str),
     NotSupported(String),
     InvalidConst,
     InFunction(
@@ -362,7 +362,7 @@ pub enum MirEvalError<'db> {
     /// FIXME: Fold this into InternalError
     InvalidVTableId(usize),
     /// ?
-    CoerceUnsizedError(StoredTy),
+    CoerceUnsizedError(Ty<'db>),
     /// These should not occur, usually indicates a bug in mir lowering.
     InternalError(Box<str>),
 }
@@ -743,7 +743,7 @@ impl<'db> Evaluator<'db> {
         let r = self
             .db
             .layout_of_ty(ty.store(), self.param_env.store())
-            .map_err(|e| MirEvalError::LayoutError(e, ty.store()))?;
+            .map_err(|e| MirEvalError::LayoutError(e, ty))?;
         self.layout_cache.borrow_mut().insert(ty, r.clone());
         Ok(r)
     }
@@ -1587,7 +1587,7 @@ impl<'db> Evaluator<'db> {
             TyKind::Pat(ty, _) => return self.coerce_unsized_look_through_fields(ty, goal),
             _ => (),
         }
-        Err(MirEvalError::CoerceUnsizedError(ty.store()))
+        Err(MirEvalError::CoerceUnsizedError(ty))
     }
 
     fn coerce_unsized(
@@ -2159,7 +2159,7 @@ impl<'db> Evaluator<'db> {
     ) -> Result<'db, usize> {
         match self.size_align_of(ty, locals)? {
             Some(it) => Ok(it.0),
-            None => Err(MirEvalError::TypeIsUnsized(ty.store(), what)),
+            None => Err(MirEvalError::TypeIsUnsized(ty, what)),
         }
     }
 
@@ -2173,7 +2173,7 @@ impl<'db> Evaluator<'db> {
     ) -> Result<'db, (usize, usize)> {
         match self.size_align_of(ty, locals)? {
             Some(it) => Ok(it),
-            None => Err(MirEvalError::TypeIsUnsized(ty.store(), what)),
+            None => Err(MirEvalError::TypeIsUnsized(ty, what)),
         }
     }
 

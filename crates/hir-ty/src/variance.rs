@@ -26,12 +26,12 @@ use crate::{
     generics::{Generics, generics},
     next_solver::{
         Const, ConstKind, ExistentialPredicate, GenericArgKind, GenericArgs, Pattern, PatternKind,
-        Region, RegionKind, StoredVariancesOf, TermKind, Ty, TyKind, VariancesOf,
+        Region, RegionKind, TermKind, Ty, TyKind, VariancesOf,
     },
 };
 
 pub(crate) fn variances_of(db: &dyn HirDatabase, def: GenericDefId) -> VariancesOf<'_> {
-    variances_of_query(db, def).as_ref(db)
+    *variances_of_query(db, def)
 }
 
 #[salsa::tracked(
@@ -39,7 +39,7 @@ pub(crate) fn variances_of(db: &dyn HirDatabase, def: GenericDefId) -> Variances
     cycle_fn = crate::variance::variances_of_cycle_fn,
     cycle_initial = crate::variance::variances_of_cycle_initial,
 )]
-fn variances_of_query(db: &dyn HirDatabase, def: GenericDefId) -> StoredVariancesOf {
+fn variances_of_query<'db>(db: &'db dyn HirDatabase, def: GenericDefId) -> VariancesOf<'db> {
     tracing::debug!("variances_of(def={:?})", def);
     match def {
         GenericDefId::FunctionId(_) => (),
@@ -48,36 +48,36 @@ fn variances_of_query(db: &dyn HirDatabase, def: GenericDefId) -> StoredVariance
                 let flags = &StructSignature::of(db, id).flags;
                 let types = || crate::next_solver::default_types();
                 if flags.contains(StructFlags::IS_UNSAFE_CELL) {
-                    return types().one_invariant.store();
+                    return types().one_invariant;
                 } else if flags.intersects(
                     StructFlags::IS_PHANTOM_DATA | StructFlags::IS_COVARIANT_UNSAFE_CELL,
                 ) {
-                    return types().one_covariant.store();
+                    return types().one_covariant;
                 }
             }
         }
-        _ => return VariancesOf::empty().store(),
+        _ => return VariancesOf::empty(),
     }
 
     let generics = generics(db, def);
     let count = generics.len(true);
     if count == 0 {
-        return VariancesOf::empty().store();
+        return VariancesOf::empty();
     }
     let variances =
         Context { generics, variances: vec![Variance::Bivariant; count].into_boxed_slice(), db }
             .solve();
 
-    VariancesOf::new_from_slice(&variances).store()
+    VariancesOf::new_from_slice(&variances)
 }
 
-pub(crate) fn variances_of_cycle_fn(
-    _db: &dyn HirDatabase,
+pub(crate) fn variances_of_cycle_fn<'db>(
+    _db: &'db dyn HirDatabase,
     _: &salsa::Cycle<'_>,
-    _last_provisional_value: &StoredVariancesOf,
-    value: StoredVariancesOf,
+    _last_provisional_value: &VariancesOf<'db>,
+    value: VariancesOf<'db>,
     _def: GenericDefId,
-) -> StoredVariancesOf {
+) -> VariancesOf<'db> {
     value
 }
 
@@ -101,16 +101,16 @@ fn glb(v1: Variance, v2: Variance) -> Variance {
     }
 }
 
-pub(crate) fn variances_of_cycle_initial(
-    db: &dyn HirDatabase,
+pub(crate) fn variances_of_cycle_initial<'db>(
+    db: &'db dyn HirDatabase,
     _: salsa::Id,
-    _previous: Option<&StoredVariancesOf>,
+    _previous: Option<&VariancesOf<'db>>,
     def: GenericDefId,
-) -> StoredVariancesOf {
+) -> VariancesOf<'db> {
     let generics = generics(db, def);
     let count = generics.len(true);
 
-    VariancesOf::new_from_iter(std::iter::repeat_n(Variance::Bivariant, count)).store()
+    VariancesOf::new_from_iter(std::iter::repeat_n(Variance::Bivariant, count))
 }
 
 struct Context<'db> {
