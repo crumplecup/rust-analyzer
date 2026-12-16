@@ -29,7 +29,7 @@ use crate::{
     generics::Generics,
     lower::LoweringMode,
     next_solver::{
-        DbInterner, GenericArgs, ParamEnv, StoredClauses, Ty, TyKind,
+        DbInterner, GenericArgs, ParamEnv, Ty, TyKind,
         infer::{
             DbInternerInferExt, InferCtxt,
             select::EvaluationResult,
@@ -44,31 +44,6 @@ use crate::{
 pub struct ParamEnvAndCrate<'db> {
     pub param_env: ParamEnv<'db>,
     pub krate: Crate,
-}
-
-impl<'db> ParamEnvAndCrate<'db> {
-    #[inline]
-    pub fn store(self) -> StoredParamEnvAndCrate {
-        StoredParamEnvAndCrate { param_env: self.param_env.clauses.store(), krate: self.krate }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct StoredParamEnvAndCrate {
-    param_env: StoredClauses,
-    pub krate: Crate,
-}
-
-impl StoredParamEnvAndCrate {
-    #[inline]
-    pub fn param_env<'db>(&self, db: &'db dyn HirDatabase) -> ParamEnv<'db> {
-        ParamEnv { clauses: self.param_env.as_ref(db) }
-    }
-
-    #[inline]
-    pub fn as_ref<'db>(&self, db: &'db dyn HirDatabase) -> ParamEnvAndCrate<'db> {
-        ParamEnvAndCrate { param_env: self.param_env(db), krate: self.krate }
-    }
 }
 
 /// This should be used in `hir` only.

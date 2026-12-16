@@ -72,9 +72,8 @@ use crate::{
         BoundVariableKind, Clause, ClauseKind, Clauses, Const, ConstKind, DbInterner, DefaultAny,
         EarlyBinder, EarlyParamRegion, ErrorGuaranteed, FnSigKind, FxIndexMap, GenericArg,
         GenericArgKind, GenericArgs, HeldPolyFnSig, HeldTraitRef, ParamConst, ParamEnv, PatList,
-        Pattern, PolyFnSig, Predicate, Region, RegionKind, StoredEarlyBinder, StoredGenericArgs,
-        TraitPredicate, TraitRef, Ty, Tys, Unnormalized, abi::Safety, default_types, mk_param,
-        util::BottomUpFolder,
+        Pattern, PolyFnSig, Predicate, Region, RegionKind, TraitPredicate, TraitRef, Ty, Tys,
+        Unnormalized, abi::Safety, default_types, mk_param, util::BottomUpFolder,
     },
 };
 
@@ -2110,14 +2109,14 @@ impl SupertraitsInfo {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum AssocTypeShorthandResolution {
-    Resolved(StoredEarlyBinder<(TypeAliasId, StoredGenericArgs)>),
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue)]
+enum AssocTypeShorthandResolution<'db> {
+    Resolved((TypeAliasId, GenericArgs<'db>)),
     Ambiguous {
         /// If one resolution belongs to a sub-trait and one to a supertrait, this contains
         /// the sub-trait's resolution. This can be `None` if there is no trait inheritance
         /// relationship between the resolutions.
-        sub_trait_resolution: Option<StoredEarlyBinder<(TypeAliasId, StoredGenericArgs)>>,
+        sub_trait_resolution: Option<(TypeAliasId, GenericArgs<'db>)>,
     },
     NotFound,
     Cycle,
@@ -2138,12 +2137,12 @@ enum AssocTypeShorthandResolution {
 /// these are fine: `T: Foo<U::Item>, U: Foo<()>`.
 #[tracing::instrument(skip(db), ret)]
 #[salsa::tracked(returns(ref), cycle_result = resolve_type_param_assoc_type_shorthand_cycle_result)]
-fn resolve_type_param_assoc_type_shorthand(
-    db: &dyn HirDatabase,
+fn resolve_type_param_assoc_type_shorthand<'db>(
+    db: &'db dyn HirDatabase,
     def: GenericDefId,
     param: TypeParamId,
     assoc_name: Name,
-) -> AssocTypeShorthandResolution {
+) -> AssocTypeShorthandResolution<'db> {
     let generics = generics(db, def);
     let store = generics.store();
     let generics = &OnceCell::from(generics);
@@ -2171,7 +2170,7 @@ fn resolve_type_param_assoc_type_shorthand(
             containing_trait.trait_items(db).associated_type_by_name(&assoc_name)
         {
             let args = GenericArgs::identity_for_item(interner, containing_trait.into());
-            this_trait_resolution = Some(StoredEarlyBinder::bind((assoc_type, args.store())));
+            this_trait_resolution = Some((assoc_type, args));
         }
     }
 
@@ -2229,19 +2228,17 @@ fn resolve_type_param_assoc_type_shorthand(
                 }
                 AssocTypeShorthandResolution::Cycle => return AssocTypeShorthandResolution::Cycle,
             };
-            let (assoc_type, args) = assoc_type_and_args
-                .get_with(|(assoc_type, args)| (*assoc_type, args.as_ref(interner)))
-                .skip_binder();
+            let &(assoc_type, args) = assoc_type_and_args;
             let args = EarlyBinder::bind(args)
                 .instantiate(interner, bounded_trait_ref.args)
                 .skip_norm_wip();
-            let current_result = StoredEarlyBinder::bind((assoc_type, args.store()));
+            let current_result = (assoc_type, args);
             if let Some(this_trait_resolution) = &this_trait_resolution {
                 if *this_trait_resolution == current_result {
                     continue;
                 } else {
                     return AssocTypeShorthandResolution::Ambiguous {
-                        sub_trait_resolution: Some(this_trait_resolution.clone()),
+                        sub_trait_resolution: Some(*this_trait_resolution),
                     };
                 }
             } else if let Some(prev_resolution) = &supertraits_resolution {
@@ -2277,13 +2274,13 @@ fn resolve_type_param_assoc_type_shorthand(
         .unwrap_or(AssocTypeShorthandResolution::NotFound)
 }
 
-fn resolve_type_param_assoc_type_shorthand_cycle_result(
-    _db: &dyn HirDatabase,
+fn resolve_type_param_assoc_type_shorthand_cycle_result<'db>(
+    _db: &'db dyn HirDatabase,
     _: salsa::Id,
     _def: GenericDefId,
     _param: TypeParamId,
     _assoc_name: Name,
-) -> AssocTypeShorthandResolution {
+) -> AssocTypeShorthandResolution<'db> {
     AssocTypeShorthandResolution::Cycle
 }
 
@@ -3229,9 +3226,7 @@ pub(crate) fn associated_type_by_name_including_super_traits_allow_ambiguity<'db
     else {
         return None;
     };
-    let (assoc_type, trait_args) = assoc_type
-        .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref(db)))
-        .skip_binder();
+    let &(assoc_type, trait_args) = assoc_type;
     let interner = DbInterner::new_no_crate(db);
     Some((
         assoc_type,

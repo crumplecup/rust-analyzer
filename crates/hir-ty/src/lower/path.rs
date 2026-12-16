@@ -506,9 +506,7 @@ impl<'a, 'b, 'db> PathLoweringContext<'a, 'b, 'db> {
                     });
                     return self.ctx.types.types.error;
                 };
-                assoc_type
-                    .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref(interner)))
-                    .skip_binder()
+                *assoc_type
             }
             Some(TypeNs::SelfType(impl_)) => {
                 let Some(impl_trait) = db.impl_trait(impl_) else {
@@ -529,9 +527,7 @@ impl<'a, 'b, 'db> PathLoweringContext<'a, 'b, 'db> {
                     });
                     return self.ctx.types.types.error;
                 };
-                let (assoc_type, trait_args) = assoc_type
-                    .get_with(|(assoc_type, trait_args)| (*assoc_type, trait_args.as_ref(interner)))
-                    .skip_binder();
+                let &(assoc_type, trait_args) = assoc_type;
                 (
                     assoc_type,
                     EarlyBinder::bind(trait_args)
