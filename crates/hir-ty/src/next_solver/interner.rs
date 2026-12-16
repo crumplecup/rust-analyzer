@@ -2390,14 +2390,13 @@ impl salsa::Tracer for GcTracer<'_> {
 pub struct GcReport {
     /// Whether anything was freed: it is not when another database exists.
     pub collected: bool,
-    /// How many values the walk of the database found held by something it keeps. A type that holds
-    /// a borrowed handle (`Ty<'db>`) is not `'static`, so the query macros require it to be `Retained`, and
-    /// it is found. A type that holds a stored type (a count) is `'static`, and says nothing unless it is
-    /// `Trace`: such a value is kept by its count, not by this walk.
+    /// How many values the walk of the database found held by something it keeps: a type that holds a
+    /// borrowed handle (`Ty<'db>`) is not `'static`, so the query macros require it to be `Retained`, and
+    /// what it holds is found. Nothing but this walk keeps a value of the database.
     pub traced: usize,
-    /// How many values are held by a count that the walk did not find: held outside the database, by a
-    /// local or a cache, or by a stored type inside a `'static` type. It falls as types that hold stored types
-    /// hold borrowed handles instead, and what is left at the end is held outside the database.
+    /// How many values are held by a count that the walk did not find. A count is made only by `leak`, for the
+    /// values of the statics (`default_types`), so this is the number of those and is the same for every
+    /// database; a different number is a value held by something that nothing says.
     pub counted_untraced: usize,
     /// How long the walk of the database took, and how long marking and sweeping took after it.
     pub walk: std::time::Duration,
