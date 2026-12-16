@@ -16,3 +16,11 @@ e433ab71fd	benchmark_declared_type:cold	17969.44
 364fd23572-debug	benchmark_mir_bodies:cold	3619697.71
 33470bee9b-debug	benchmark_mir_bodies:hit	12579.61
 33470bee9b-debug	benchmark_mir_bodies:cold	3535977.15
+dad67a25db	benchmark_declared_type:hit	289
+dad67a25db	benchmark_declared_type:cold	18035
+dad67a25db	benchmark_lowering_queries:hit	323
+dad67a25db	benchmark_lowering_queries:cold	17188
+dad67a25db	benchmark_inference_results:hit	881
+dad67a25db	benchmark_inference_results:cold	557538
+8e5a6f7d64	benchmark_lowering_queries:hit	354
+8e5a6f7d64	benchmark_lowering_queries:cold	17580
