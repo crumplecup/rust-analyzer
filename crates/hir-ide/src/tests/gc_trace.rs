@@ -94,7 +94,7 @@ fn declared(db: &TestDB) -> String {
 }
 
 /// A crate of consts and statics, each of an array type of its own length.
-fn declarations(count: usize) -> String {
+fn declarations_of(count: usize) -> String {
     let mut text = String::from("//- /main.rs crate:main\n");
     for n in 1..=count {
         text += &format!("pub const C{n}: [u8; {n}] = [0; {n}];\n");
@@ -106,7 +106,7 @@ fn declarations(count: usize) -> String {
 #[test]
 fn a_type_that_only_a_memo_holds_is_kept_by_the_walk() {
     let count = 40;
-    let mut db = TestDB::with_files(&declarations(count));
+    let mut db = TestDB::with_files(&declarations_of(count));
     let before = declared(&db);
     assert_eq!(before.lines().count(), 2 * count);
 
@@ -124,4 +124,44 @@ fn a_type_that_only_a_memo_holds_is_kept_by_the_walk() {
     // And again: what was kept is still kept.
     assert!(collect(&mut db).collected);
     assert_eq!(declared(&db), before);
+}
+
+/// What the walk costs as the database grows, and what marking and sweeping cost after it.
+///
+/// Run with `RUN_SLOW_TESTS=1` in release mode: `declarations` of consts and statics are the memos that
+/// hold a handle each (the walk finds them), and `bodies` are memos of a `'static` type (the walk visits them
+/// and finds almost nothing).
+#[test]
+#[allow(clippy::print_stderr)] // The measurement is the output.
+fn benchmark_collection_cost() {
+    if test_utils::skip_slow_tests() {
+        return;
+    }
+    let per = |total: std::time::Duration, of: usize| total.as_nanos() as f64 / of.max(1) as f64;
+    for declarations in [1_000, 4_000, 16_000] {
+        let mut db = TestDB::with_files(&declarations_of(declarations));
+        declared(&db);
+        let report = collect(&mut db);
+        eprintln!(
+            "declarations {declarations:>6}: walk {:>9.2?} ({:>7.1} ns/memo), collect {:>9.2?}, traced {}, counted untraced {}",
+            report.walk,
+            per(report.walk, 2 * declarations),
+            report.collect,
+            report.traced,
+            report.counted_untraced
+        );
+    }
+    for bodies in [250, 1_000, 4_000] {
+        let mut db = TestDB::with_files(&fixture(bodies));
+        inferred(&db);
+        let report = collect(&mut db);
+        eprintln!(
+            "bodies       {bodies:>6}: walk {:>9.2?} ({:>7.1} ns/memo), collect {:>9.2?}, traced {}, counted untraced {}",
+            report.walk,
+            per(report.walk, bodies),
+            report.collect,
+            report.traced,
+            report.counted_untraced
+        );
+    }
 }

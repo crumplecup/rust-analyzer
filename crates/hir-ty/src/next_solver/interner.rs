@@ -2572,6 +2572,9 @@ pub struct GcReport {
     /// local or a cache, or by a stored type inside a `'static` type. It falls as types that hold stored types
     /// hold borrowed handles instead, and what is left at the end is held outside the database.
     pub counted_untraced: usize,
+    /// How long the walk of the database took, and how long marking and sweeping took after it.
+    pub walk: std::time::Duration,
+    pub collect: std::time::Duration,
 }
 
 /// Frees the interned values that nothing refers to: those that are neither counted nor found by a walk of
@@ -2610,11 +2613,15 @@ pub fn collect_ty_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
 
     // What the database keeps is told to the collector before anything can change it: the walk is made through
     // `exclusive`, and nothing else uses the database until `gc` is done.
+    let walk_started = std::time::Instant::now();
     exclusive.trace_handles(&mut GcTracer(&mut gc));
+    let walk = walk_started.elapsed();
     let mut report = GcReport {
         collected: false,
         traced: gc.traced_len(),
         counted_untraced: gc.counted_untraced(),
+        walk,
+        collect: std::time::Duration::ZERO,
     };
 
     let Some(_sole) = exclusive.sole() else {
@@ -2626,7 +2633,9 @@ pub fn collect_ty_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
     //  - We implement `GcInternedVisit` and `GcInternedSliceVisit` correctly for all types.
     //  - We added all storages (FIXME: it's too easy to forget to add a new storage here).
     //  - What the database keeps is counted or told to `gc` by the walk, so it is a root.
+    let collect_started = std::time::Instant::now();
     unsafe { gc.collect() };
+    report.collect = collect_started.elapsed();
     report.collected = true;
     report
 }
