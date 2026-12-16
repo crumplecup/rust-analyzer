@@ -12,8 +12,8 @@
 //! so, where a type that restored as something else would be found by nobody.
 
 use hir_def::{
-    ConstId, ConstParamId, GenericDefId, LifetimeParamId, StaticId, TraitId, TypeAliasId,
-    TypeParamId,
+    CallableDefId, ConstId, ConstParamId, EnumVariantId, FunctionId, GenericDefId, LifetimeParamId,
+    StaticId, StructId, TraitId, TypeAliasId, TypeParamId,
 };
 use macros::SerializeIndexed;
 use rustc_abi::{ExternAbi, Size};
@@ -63,7 +63,7 @@ pub(crate) enum SavedTy {
     Tuple(Vec<SavedTy>),
     Param(TypeParamId, u32),
     Foreign(TypeAliasId),
-    FnDef(SavedDef, Vec<SavedArg>),
+    FnDef(SavedCallable, Vec<SavedArg>),
     Alias(SavedAliasKind, Vec<SavedArg>),
     Bound(SavedBoundIndex, SavedBoundTy),
     Placeholder(u32, SavedBoundTy),
@@ -168,6 +168,33 @@ pub(crate) enum SavedPattern {
     NotNull,
 }
 
+/// What a function definition type is of: a function, or the constructor of a struct or of an enum variant, and nothing else
+/// (which is why it is not a [`SavedDef`], that has the kinds of definition that a function is not).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, SerializeIndexed, Deserialize)]
+pub(crate) enum SavedCallable {
+    Function(FunctionId),
+    CtorStruct(StructId),
+    CtorEnum(EnumVariantId),
+}
+
+impl SavedCallable {
+    fn of(id: CallableDefId) -> Self {
+        match id {
+            CallableDefId::FunctionId(id) => Self::Function(id),
+            CallableDefId::StructId(id) => Self::CtorStruct(id),
+            CallableDefId::EnumVariantId(id) => Self::CtorEnum(id),
+        }
+    }
+
+    fn to(self) -> CallableDefId {
+        match self {
+            Self::Function(id) => CallableDefId::FunctionId(id),
+            Self::CtorStruct(id) => CallableDefId::StructId(id),
+            Self::CtorEnum(id) => CallableDefId::EnumVariantId(id),
+        }
+    }
+}
+
 /// An alias type's kind, and the alias it is of.
 #[derive(Debug, Clone, PartialEq, Eq, SerializeIndexed, Deserialize)]
 pub(crate) enum SavedAliasKind {
@@ -252,11 +279,32 @@ pub(crate) enum SavedValTree {
     Branch(Vec<SavedConst>),
 }
 
-/// The bytes of a scalar, and how many of them are its.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct SavedScalar {
+/// The bytes of a scalar, and how many of them are its: as it is written.
+#[derive(Serialize, Deserialize)]
+struct ScalarBytes {
     bits: u128,
     size: u64,
+}
+
+/// A scalar. What is read is checked to be one (its bytes fit in its size), so there is no scalar here that is not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "ScalarBytes", into = "ScalarBytes")]
+pub(crate) struct SavedScalar(ScalarInt);
+
+impl From<SavedScalar> for ScalarBytes {
+    fn from(scalar: SavedScalar) -> Self {
+        Self { bits: scalar.0.to_bits_unchecked(), size: scalar.0.size().bytes() }
+    }
+}
+
+impl TryFrom<ScalarBytes> for SavedScalar {
+    type Error = &'static str;
+
+    fn try_from(bytes: ScalarBytes) -> Result<Self, Self::Error> {
+        ScalarInt::try_from_uint(bytes.bits, Size::from_bytes(bytes.size))
+            .map(Self)
+            .ok_or("the bytes of a saved scalar do not fit in its size")
+    }
 }
 
 /// The constants that an unevaluated one can be of, and that have an id that is saved.
@@ -416,7 +464,7 @@ impl SavedTy {
             TyKind::Param(ParamTy { id, index }) => Self::Param(id, index),
             TyKind::Foreign(TypeAliasIdWrapper(id)) => Self::Foreign(id),
             TyKind::FnDef(CallableIdWrapper(id), args) => {
-                Self::FnDef(SavedDef::new(&CallableIdWrapper(id).into())?, SavedArg::all(args)?)
+                Self::FnDef(SavedCallable::of(id), SavedArg::all(args)?)
             }
             TyKind::Alias(alias) => {
                 let kind = match alias.kind {
@@ -483,17 +531,19 @@ impl SavedTy {
     }
 
     pub(crate) fn to<'db>(&self, i: RestoringInterner<'db>) -> Ty<'db> {
-        if let Self::Row(row) = self {
-            // Made once for the database: a type that a thousand values name is built the first time and is the same type after.
-            // What the table of rows keeps is outside what the walk finds, so it is kept for good: it is bounded by the rows of the file.
-            let ty = salsa::rows::cached(salsa::rows::RowId::new(*row), |bytes| {
-                let saved: SavedTy = rmp_serde::from_slice(bytes).ok()?;
-                RestoringInterner::scope(|i| saved.to(i).leak())
-            })
-            .unwrap_or_else(|| panic!("row {row} of a saved type is not in the table of the file"));
-            return ty.alive(&i.0);
-        }
         Ty::new_without_interner(match self {
+            Self::Row(row) => {
+                // Made once for the database: a type that a thousand values name is built the first time and is the same type after.
+                // What the table of rows keeps is outside what the walk finds, so it is kept for good: it is bounded by the rows of the file.
+                let ty = salsa::rows::cached(salsa::rows::RowId::new(*row), |bytes| {
+                    let saved: SavedTy = rmp_serde::from_slice(bytes).ok()?;
+                    RestoringInterner::scope(|i| saved.to(i).leak())
+                })
+                .unwrap_or_else(|| {
+                    panic!("row {row} of a saved type is not in the table of the file")
+                });
+                return ty.alive(&i.0);
+            }
             Self::Bool => TyKind::Bool,
             Self::Char => TyKind::Char,
             Self::Str => TyKind::Str,
@@ -512,10 +562,9 @@ impl SavedTy {
             }
             Self::Param(id, index) => TyKind::Param(ParamTy { id: *id, index: *index }),
             Self::Foreign(id) => TyKind::Foreign(TypeAliasIdWrapper(*id)),
-            Self::FnDef(def, args) => TyKind::FnDef(
-                CallableIdWrapper::try_from(def.to()).expect("a function or a constructor"),
-                SavedArg::args(args, i),
-            ),
+            Self::FnDef(def, args) => {
+                TyKind::FnDef(CallableIdWrapper(def.to()), SavedArg::args(args, i))
+            }
             Self::Alias(saved_kind, args) => {
                 let kind = match *saved_kind {
                     SavedAliasKind::Projection(id) => {
@@ -572,7 +621,6 @@ impl SavedTy {
                 Binder::bind_with_vars(ty.to(i), SavedBoundVar::vars(vars)).into(),
             ),
             Self::Error => TyKind::Error(ErrorGuaranteed),
-            Self::Row(_) => unreachable!("a row is read above"),
         })
     }
 }
@@ -877,12 +925,11 @@ impl SavedRegion {
 
 impl SavedScalar {
     fn of(scalar: ScalarInt) -> Self {
-        Self { bits: scalar.to_bits_unchecked(), size: scalar.size().bytes() }
+        Self(scalar)
     }
 
     fn to(self) -> ScalarInt {
-        ScalarInt::try_from_uint(self.bits, Size::from_bytes(self.size))
-            .expect("a scalar that was saved fits in its size")
+        self.0
     }
 }
 
@@ -1095,3 +1142,18 @@ impl Restored {
 // borrowed, and a collection needs it exclusively. What is decoded is held by the memo afterwards, and the
 // walk that is made before any collection says it, by the `Retained` of the memo's value.
 unsafe impl<'db> intern::Alive<'db> for Restored {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scalar_that_does_not_fit_its_size_is_an_error_and_not_a_panic() {
+        let too_big = rmp_serde::to_vec(&ScalarBytes { bits: 300, size: 1 }).unwrap();
+        assert!(rmp_serde::from_slice::<SavedScalar>(&too_big).is_err());
+
+        let fits = rmp_serde::to_vec(&ScalarBytes { bits: 200, size: 1 }).unwrap();
+        let scalar: SavedScalar = rmp_serde::from_slice(&fits).unwrap();
+        assert_eq!(rmp_serde::to_vec(&scalar).unwrap(), fits);
+    }
+}
