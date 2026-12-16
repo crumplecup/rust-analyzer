@@ -34,12 +34,11 @@ fn eval_main(db: &TestDB, file_id: EditionedFileId) -> Result<(String, String), 
         let body = db
             .monomorphized_mir_body(
                 func_id.into(),
-                GenericArgs::empty().store(),
+                GenericArgs::empty(),
                 crate::ParamEnvAndCrate {
                     param_env: db.trait_environment(func_id.into()),
                     krate: func_id.krate(db),
-                }
-                .store(),
+                },
             )
             .map_err(|e| MirEvalError::MirLowerError(func_id, e))?;
 

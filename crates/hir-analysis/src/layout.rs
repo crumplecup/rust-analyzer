@@ -8,12 +8,10 @@ use hir_ty::{
     db::HirDatabase,
     layout::{Layout, LayoutError, RustcFieldIdx},
     next_solver::{
-        Const, ConstKind, DbInterner, GenericArgs, PatternKind, StoredTy, Ty, TyKind, TypingMode,
-        ValueConst,
+        Const, ConstKind, DbInterner, GenericArgs, PatternKind, Ty, TyKind, TypingMode, ValueConst,
         infer::{DbInternerInferExt, traits::ObligationCause},
     },
     representability::{Representability, representability},
-    traits::StoredParamEnvAndCrate,
 };
 use rustc_abi::{
     AddressSpace, BackendRepr, FieldsShape, Float, Integer, LayoutCalculator, Niche, Primitive,
@@ -66,17 +64,17 @@ fn layout_of_simd_ty<'db>(
     };
 
     let e_len = try_const_usize(db, e_len).ok_or(LayoutError::HasErrorConst)? as u64;
-    let e_ly = db.layout_of_ty(e_ty.store(), env.store())?;
+    let e_ly = db.layout_of_ty(e_ty, env)?;
 
     let cx = LayoutCx::new(dl);
     Ok(Arc::new(cx.calc.simd_type(e_ly, e_len, repr_packed)?))
 }
 
 #[salsa::tracked(cycle_result = layout_of_ty_cycle_result, returns(clone))]
-pub fn layout_of_ty_query(
-    db: &dyn HirDatabase,
-    ty: StoredTy,
-    trait_env: StoredParamEnvAndCrate,
+pub fn layout_of_ty_query<'db>(
+    db: &'db dyn HirDatabase,
+    ty: Ty<'db>,
+    trait_env: ParamEnvAndCrate<'db>,
 ) -> Result<Arc<Layout>, LayoutError> {
     let krate = trait_env.krate;
     let interner = DbInterner::new_with(db, krate);
@@ -87,29 +85,19 @@ pub fn layout_of_ty_query(
     let cx = LayoutCx::new(dl);
     let infer_ctxt = interner.infer_ctxt().build(TypingMode::PostAnalysis);
     let cause = ObligationCause::dummy();
-    let ty = infer_ctxt
-        .at(&cause, trait_env.param_env(db))
-        .deeply_normalize(ty.as_ref(interner))
-        .unwrap_or(ty.as_ref(interner));
+    let ty = infer_ctxt.at(&cause, trait_env.param_env).deeply_normalize(ty).unwrap_or(ty);
     let result = match ty.kind() {
         TyKind::Adt(def, args) => {
             match def.def_id() {
                 hir_def::AdtId::StructId(s) => {
                     let repr = AttrFlags::repr(db, s.into()).unwrap_or_default();
                     if repr.simd() {
-                        return layout_of_simd_ty(
-                            db,
-                            s,
-                            repr.packed(),
-                            &args,
-                            trait_env.as_ref(db),
-                            target,
-                        );
+                        return layout_of_simd_ty(db, s, repr.packed(), &args, trait_env, target);
                     }
                 }
                 _ => {}
             }
-            return db.layout_of_adt(def.def_id(), args.store(), trait_env);
+            return db.layout_of_adt(def.def_id(), args, trait_env);
         }
         TyKind::Bool => Layout::scalar(
             dl,
@@ -175,21 +163,19 @@ pub fn layout_of_ty_query(
             let kind =
                 if tys.is_empty() { StructKind::AlwaysSized } else { StructKind::MaybeUnsized };
 
-            let fields = tys
-                .iter()
-                .map(|k| db.layout_of_ty(k.store(), trait_env.clone()))
-                .collect::<Result<Vec<_>, _>>()?;
+            let fields =
+                tys.iter().map(|k| db.layout_of_ty(k, trait_env)).collect::<Result<Vec<_>, _>>()?;
             let fields = fields.iter().map(|it| &**it).collect::<Vec<_>>();
             let fields = fields.iter().collect::<IndexVec<_, _>>();
             cx.calc.univariant(&fields, &ReprOptions::default(), kind)?
         }
         TyKind::Array(element, count) => {
             let count = try_const_usize(db, count).ok_or(LayoutError::HasErrorConst)? as u64;
-            let element = db.layout_of_ty(element.store(), trait_env)?;
+            let element = db.layout_of_ty(element, trait_env)?;
             cx.calc.array_like::<_, _, ()>(&element, Some(count))?
         }
         TyKind::Slice(element) => {
-            let element = db.layout_of_ty(element.store(), trait_env)?;
+            let element = db.layout_of_ty(element, trait_env)?;
             cx.calc.array_like::<_, _, ()>(&element, None)?
         }
         TyKind::Str => {
@@ -248,30 +234,29 @@ pub fn layout_of_ty_query(
             Layout::scalar(dl, ptr)
         }
         TyKind::Closure(_, args) => {
-            return db.layout_of_ty(args.as_closure().tupled_upvars_ty().store(), trait_env);
+            return db.layout_of_ty(args.as_closure().tupled_upvars_ty(), trait_env);
         }
         TyKind::Coroutine(_, args) => {
-            return db.layout_of_ty(args.as_coroutine().tupled_upvars_ty().store(), trait_env);
+            return db.layout_of_ty(args.as_coroutine().tupled_upvars_ty(), trait_env);
         }
         TyKind::CoroutineClosure(_, args) => {
-            return db
-                .layout_of_ty(args.as_coroutine_closure().tupled_upvars_ty().store(), trait_env);
+            return db.layout_of_ty(args.as_coroutine_closure().tupled_upvars_ty(), trait_env);
         }
         TyKind::CoroutineWitness(_, _) => {
             return Err(LayoutError::NotImplemented);
         }
 
         TyKind::Pat(ty, pat) => {
-            let mut layout = (*db.layout_of_ty(ty.store(), trait_env.clone())?).clone();
+            let mut layout = (*db.layout_of_ty(ty, trait_env)?).clone();
             match pat.kind() {
                 PatternKind::Range { start, end } => {
                     if let BackendRepr::Scalar(scalar) = &mut layout.backend_repr {
                         scalar.valid_range_mut().start = extract_const_value(start)?
-                            .try_to_bits(db, trait_env.as_ref(db))
+                            .try_to_bits(db, trait_env)
                             .ok_or(LayoutError::Unknown)?;
 
                         scalar.valid_range_mut().end = extract_const_value(end)?
-                            .try_to_bits(db, trait_env.as_ref(db))
+                            .try_to_bits(db, trait_env)
                             .ok_or(LayoutError::Unknown)?;
 
                         // FIXME(pattern_types): create implied bounds from pattern types in signatures
@@ -331,10 +316,10 @@ pub fn layout_of_ty_query(
                                 .map(|pat| match pat.kind() {
                                     PatternKind::Range { start, end } => Ok::<_, LayoutError>((
                                         extract_const_value(start)?
-                                            .try_to_bits(db, trait_env.as_ref(db))
+                                            .try_to_bits(db, trait_env)
                                             .ok_or(LayoutError::Unknown)?,
                                         extract_const_value(end)?
-                                            .try_to_bits(db, trait_env.as_ref(db))
+                                            .try_to_bits(db, trait_env)
                                             .ok_or(LayoutError::Unknown)?,
                                     )),
                                     PatternKind::NotNull | PatternKind::Or(_) => {
@@ -415,11 +400,11 @@ pub fn layout_of_ty_query(
     Ok(Arc::new(result))
 }
 
-fn layout_of_ty_cycle_result(
-    _: &dyn HirDatabase,
+fn layout_of_ty_cycle_result<'db>(
+    _: &'db dyn HirDatabase,
     _: salsa::Id,
-    _: StoredTy,
-    _: StoredParamEnvAndCrate,
+    _: Ty<'db>,
+    _: ParamEnvAndCrate<'db>,
 ) -> Result<Arc<Layout>, LayoutError> {
     Err(LayoutError::RecursiveTypeWithoutIndirection)
 }

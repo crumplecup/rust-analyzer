@@ -32,10 +32,9 @@ use crate::{
     mir::{MirBody, MirLowerError},
     next_solver::{
         Allocation, Clause, EarlyBinder, GenericArgs, HeldPolyFnSig, HeldTraitRef, ParamEnv,
-        PolyFnSig, StoredEarlyBinder, StoredGenericArgs, StoredTy, TraitRef, Ty, TypingEnv,
-        VariancesOf,
+        PolyFnSig, StoredEarlyBinder, StoredTy, TraitRef, Ty, TypingEnv, VariancesOf,
     },
-    traits::{ParamEnvAndCrate, StoredParamEnvAndCrate},
+    traits::ParamEnvAndCrate,
 };
 
 #[salsa::db]
@@ -69,8 +68,8 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn monomorphized_mir_body<'db>(
         &'db self,
         def: InferBodyId<'db>,
-        subst: StoredGenericArgs,
-        env: StoredParamEnvAndCrate,
+        subst: GenericArgs<'db>,
+        env: ParamEnvAndCrate<'db>,
     ) -> Result<&'db MirBody<'db>, MirLowerError<'db>> {
         let db = self.as_dyn();
         crate::mir::monomorphized_mir_body_query(db, def, subst, env).map_err(|err| err.clone())
@@ -79,8 +78,8 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn monomorphized_mir_body_for_closure<'db>(
         &'db self,
         def: InternedClosureId<'db>,
-        subst: StoredGenericArgs,
-        env: StoredParamEnvAndCrate,
+        subst: GenericArgs<'db>,
+        env: ParamEnvAndCrate<'db>,
     ) -> Result<&'db MirBody<'db>, MirLowerError<'db>> {
         let db = self.as_dyn();
         crate::mir::monomorphized_mir_body_for_closure_query(db, def, subst, env)
@@ -136,17 +135,17 @@ pub trait HirDatabase: SourceDatabase + 'static {
 
     // endregion:mir
 
-    fn layout_of_adt(
-        &self,
+    fn layout_of_adt<'db>(
+        &'db self,
         def: AdtId,
-        args: StoredGenericArgs,
-        trait_env: StoredParamEnvAndCrate,
+        args: GenericArgs<'db>,
+        trait_env: ParamEnvAndCrate<'db>,
     ) -> Result<Arc<Layout>, LayoutError>;
 
-    fn layout_of_ty(
-        &self,
-        ty: StoredTy,
-        env: StoredParamEnvAndCrate,
+    fn layout_of_ty<'db>(
+        &'db self,
+        ty: Ty<'db>,
+        env: ParamEnvAndCrate<'db>,
     ) -> Result<Arc<Layout>, LayoutError>;
 
     fn target_data_layout(&self, krate: Crate) -> Result<&TargetDataLayout, TargetLoadError>;

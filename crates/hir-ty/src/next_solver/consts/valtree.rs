@@ -59,7 +59,7 @@ impl<'db> ValueConst<'db> {
             return None;
         };
         let scalar = self.try_to_leaf()?;
-        let size = db.layout_of_ty(self.ty.store(), param_env.store()).ok()?.size;
+        let size = db.layout_of_ty(self.ty, param_env).ok()?.size;
         Some(scalar.to_bits(size))
     }
 
@@ -134,7 +134,7 @@ pub(super) fn allocation_to_const<'db>(
             TyKind::Slice(ty) => {
                 let addr = usize::from_le_bytes(memory[0..memory.len() / 2].try_into().unwrap());
                 let count = usize::from_le_bytes(memory[memory.len() / 2..].try_into().unwrap());
-                let Ok(layout) = interner.db.layout_of_ty(ty.store(), param_env.store()) else {
+                let Ok(layout) = interner.db.layout_of_ty(ty, param_env) else {
                     return Const::error(interner);
                 };
                 let size_one = layout.size.bytes_usize();
@@ -161,7 +161,7 @@ pub(super) fn allocation_to_const<'db>(
                 let Ok(t) = memory_map.vtable_ty(ty_id) else {
                     return Const::error(interner);
                 };
-                let Ok(layout) = interner.db.layout_of_ty(t.store(), param_env.store()) else {
+                let Ok(layout) = interner.db.layout_of_ty(t, param_env) else {
                     return Const::error(interner);
                 };
                 let size = layout.size.bytes_usize();
@@ -186,7 +186,7 @@ pub(super) fn allocation_to_const<'db>(
                         return Const::error(interner);
                     }
                 });
-                let Ok(layout) = interner.db.layout_of_ty(t.store(), param_env.store()) else {
+                let Ok(layout) = interner.db.layout_of_ty(t, param_env) else {
                     return Const::error(interner);
                 };
                 let size = layout.size.bytes_usize();
@@ -197,12 +197,12 @@ pub(super) fn allocation_to_const<'db>(
             }
         },
         TyKind::Tuple(tys) => {
-            let Ok(layout) = interner.db.layout_of_ty(ty.store(), param_env.store()) else {
+            let Ok(layout) = interner.db.layout_of_ty(ty, param_env) else {
                 return Const::error(interner);
             };
             let items = tys.iter().enumerate().map(|(id, ty)| {
                 let offset = layout.fields.offset(id).bytes_usize();
-                let Ok(layout) = interner.db.layout_of_ty(ty.store(), param_env.store()) else {
+                let Ok(layout) = interner.db.layout_of_ty(ty, param_env) else {
                     return Const::error(interner);
                 };
                 let size = layout.size.bytes_usize();
@@ -234,7 +234,7 @@ pub(super) fn allocation_to_const<'db>(
             let Some(len) = consteval::try_const_usize(interner.db, len) else {
                 return Const::error(interner);
             };
-            let Ok(layout) = interner.db.layout_of_ty(ty.store(), param_env.store()) else {
+            let Ok(layout) = interner.db.layout_of_ty(ty, param_env) else {
                 return Const::error(interner);
             };
             let size_one = layout.size.bytes_usize();

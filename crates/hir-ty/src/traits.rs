@@ -40,7 +40,7 @@ use crate::{
 };
 
 /// Type for `hir`, because commonly we want both param env and a crate in an exported API.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::SalsaValue)]
 pub struct ParamEnvAndCrate<'db> {
     pub param_env: ParamEnv<'db>,
     pub krate: Crate,

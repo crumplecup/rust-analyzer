@@ -1309,10 +1309,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
     fn lower_literal_to_operand(&mut self, ty: Ty<'db>, l: &Literal) -> Result<'db, Operand<'db>> {
         let size = || {
             self.db
-                .layout_of_ty(
-                    ty.store(),
-                    ParamEnvAndCrate { param_env: self.env, krate: self.krate() }.store(),
-                )
+                .layout_of_ty(ty, ParamEnvAndCrate { param_env: self.env, krate: self.krate() })
                 .map(|it| it.size.bytes_usize())
         };
         const USIZE_SIZE: usize = size_of::<usize>();

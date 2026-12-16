@@ -12,6 +12,9 @@ pub mod layout;
 #[doc(hidden)]
 pub mod specialization;
 
+#[doc(hidden)]
+pub use hir_ty as __hir_ty;
+
 #[macro_export]
 macro_rules! impl_db_methods {
     () => {
@@ -39,19 +42,19 @@ macro_rules! impl_db_methods {
             $crate::dyn_compatibility::dyn_compatibility_violations(self, trait_).is_none()
         }
 
-        fn layout_of_adt(
-            &self,
+        fn layout_of_adt<'db>(
+            &'db self,
             def: AdtId,
-            args: StoredGenericArgs,
-            trait_env: StoredParamEnvAndCrate,
+            args: $crate::__hir_ty::next_solver::GenericArgs<'db>,
+            trait_env: $crate::__hir_ty::traits::ParamEnvAndCrate<'db>,
         ) -> Result<Arc<Layout>, LayoutError> {
             $crate::layout::layout_of_adt_query(self, def, args, trait_env)
         }
 
-        fn layout_of_ty(
-            &self,
-            ty: StoredTy,
-            env: StoredParamEnvAndCrate,
+        fn layout_of_ty<'db>(
+            &'db self,
+            ty: $crate::__hir_ty::next_solver::Ty<'db>,
+            env: $crate::__hir_ty::traits::ParamEnvAndCrate<'db>,
         ) -> Result<Arc<Layout>, LayoutError> {
             $crate::layout::layout_of_ty_query(self, ty, env)
         }

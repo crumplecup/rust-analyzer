@@ -454,7 +454,16 @@ pub struct Clause<'db>(pub(crate) Predicate<'db>);
 
 // We could cram the reveal into the clauses like rustc does, probably
 #[derive(
-    Copy, Clone, Debug, Hash, PartialEq, Eq, TypeVisitable, TypeFoldable, GenericTypeVisitable,
+    Copy,
+    Clone,
+    Debug,
+    Hash,
+    PartialEq,
+    Eq,
+    TypeVisitable,
+    TypeFoldable,
+    GenericTypeVisitable,
+    salsa::SalsaValue,
 )]
 pub struct ParamEnv<'db> {
     pub clauses: Clauses<'db>,

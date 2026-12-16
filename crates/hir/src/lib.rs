@@ -1198,7 +1198,7 @@ impl Adt {
         let args = GenericArgs::for_item_with_defaults(interner, adt_id.into(), |_, id, _| {
             GenericArg::error_from_id(interner, id)
         });
-        db.layout_of_adt(adt_id, args.store(), param_env_from_has_crate(db, adt_id).store())
+        db.layout_of_adt(adt_id, args, param_env_from_has_crate(db, adt_id))
             .map(|layout| Layout(layout, db.target_data_layout(self.krate(db).id).unwrap()))
     }
 
@@ -1866,12 +1866,11 @@ impl Function {
         };
         let body = db.monomorphized_mir_body(
             id.into(),
-            GenericArgs::empty().store(),
+            GenericArgs::empty(),
             ParamEnvAndCrate {
                 param_env: db.trait_environment(id.into()),
                 krate: id.module(db).krate(db),
-            }
-            .store(),
+            },
         )?;
         let (result, output) = interpret_mir(db, body, false, None)?;
         let mut text = match result {
@@ -5832,7 +5831,7 @@ impl<'db> Type<'db> {
 
     pub fn layout(&self, db: &'db dyn HirDatabase) -> Result<Layout<'db>, LayoutError> {
         let env = self.param_env(db);
-        db.layout_of_ty(self.ty.skip_binder().store(), env.store())
+        db.layout_of_ty(self.ty.skip_binder(), env)
             .map(|layout| Layout(layout, db.target_data_layout(env.krate).unwrap()))
     }
 

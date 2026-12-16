@@ -742,7 +742,7 @@ impl<'db> Evaluator<'db> {
         }
         let r = self
             .db
-            .layout_of_ty(ty.store(), self.param_env.store())
+            .layout_of_ty(ty, self.param_env)
             .map_err(|e| MirEvalError::LayoutError(e, ty))?;
         self.layout_cache.borrow_mut().insert(ty, r.clone());
         Ok(r)
@@ -2578,11 +2578,7 @@ impl<'db> Evaluator<'db> {
     ) -> Result<'db, Option<StackFrame<'db>>> {
         let mir_body = self
             .db
-            .monomorphized_mir_body_for_closure(
-                closure,
-                generic_args.store(),
-                self.param_env.store(),
-            )
+            .monomorphized_mir_body_for_closure(closure, generic_args, self.param_env)
             .map_err(|it| MirEvalError::MirLowerErrorForClosure(closure, it))?;
         let closure_data = if mir_body.locals[mir_body.param_locals[0]].ty.as_reference().is_some()
         {
@@ -2693,7 +2689,7 @@ impl<'db> Evaluator<'db> {
 
             let mir_body = self
                 .db
-                .monomorphized_mir_body(imp.into(), generic_args.store(), self.param_env.store())
+                .monomorphized_mir_body(imp.into(), generic_args, self.param_env)
                 .map_err(|e| {
                     MirEvalError::InFunction(
                         Box::new(MirEvalError::MirLowerError(imp, e)),
@@ -2962,11 +2958,8 @@ impl<'db> Evaluator<'db> {
         );
         if let Either::Left(drop_impl) = drop_impl
             && matches!(drop_impl.lookup(self.db).container, ItemContainerId::ImplId(_))
-            && let Ok(body) = self.db.monomorphized_mir_body(
-                drop_impl.into(),
-                drop_args.store(),
-                self.param_env.store(),
-            )
+            && let Ok(body) =
+                self.db.monomorphized_mir_body(drop_impl.into(), drop_args, self.param_env)
         {
             self.exec_looked_up_function(
                 body,

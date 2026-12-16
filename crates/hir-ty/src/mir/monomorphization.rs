@@ -14,10 +14,7 @@ use rustc_type_ir::{
 
 use crate::{
     InferBodyId, ParamEnvAndCrate,
-    next_solver::{
-        Allocation, AllocationData, Const, ConstKind, Region, RegionKind, StoredGenericArgs,
-    },
-    traits::StoredParamEnvAndCrate,
+    next_solver::{Allocation, AllocationData, Const, ConstKind, Region, RegionKind},
 };
 use crate::{
     db::{HirDatabase, InternedClosureId},
@@ -241,10 +238,10 @@ impl<'db> Filler<'db> {
 pub fn monomorphized_mir_body_query<'db>(
     db: &'db dyn HirDatabase,
     owner: InferBodyId<'db>,
-    subst: StoredGenericArgs,
-    trait_env: StoredParamEnvAndCrate,
+    subst: GenericArgs<'db>,
+    trait_env: ParamEnvAndCrate<'db>,
 ) -> Result<MirBody<'db>, MirLowerError<'db>> {
-    let mut filler = Filler::new(db, trait_env.as_ref(db), subst.as_ref(db));
+    let mut filler = Filler::new(db, trait_env, subst);
     let body = db.mir_body(owner)?;
     let mut body = (*body).clone();
     filler.fill_body(&mut body)?;
@@ -255,8 +252,8 @@ fn monomorphized_mir_body_cycle_result<'db>(
     _db: &'db dyn HirDatabase,
     _: salsa::Id,
     _: InferBodyId<'db>,
-    _: StoredGenericArgs,
-    _: StoredParamEnvAndCrate,
+    _: GenericArgs<'db>,
+    _: ParamEnvAndCrate<'db>,
 ) -> Result<MirBody<'db>, MirLowerError<'db>> {
     Err(MirLowerError::Loop)
 }
@@ -265,10 +262,10 @@ fn monomorphized_mir_body_cycle_result<'db>(
 pub fn monomorphized_mir_body_for_closure_query<'db>(
     db: &'db dyn HirDatabase,
     closure: InternedClosureId<'db>,
-    subst: StoredGenericArgs,
-    trait_env: StoredParamEnvAndCrate,
+    subst: GenericArgs<'db>,
+    trait_env: ParamEnvAndCrate<'db>,
 ) -> Result<MirBody<'db>, MirLowerError<'db>> {
-    let mut filler = Filler::new(db, trait_env.as_ref(db), subst.as_ref(db));
+    let mut filler = Filler::new(db, trait_env, subst);
     let body = db.mir_body_for_closure(closure)?;
     let mut body = (*body).clone();
     filler.fill_body(&mut body)?;
@@ -279,8 +276,8 @@ fn monomorphized_mir_body_for_closure_cycle_result<'db>(
     _db: &'db dyn HirDatabase,
     _: salsa::Id,
     _: InternedClosureId<'db>,
-    _: StoredGenericArgs,
-    _: StoredParamEnvAndCrate,
+    _: GenericArgs<'db>,
+    _: ParamEnvAndCrate<'db>,
 ) -> Result<MirBody<'db>, MirLowerError<'db>> {
     Err(MirLowerError::Loop)
 }

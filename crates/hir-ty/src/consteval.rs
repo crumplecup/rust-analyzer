@@ -23,10 +23,8 @@ use crate::{
     mir::{IsSigned, MirEvalError, MirLowerError, pad16},
     next_solver::{
         Allocation, Const, ConstKind, Consts, DbInterner, DefaultAny, GenericArgs, ParamConst,
-        ScalarInt, StoredEarlyBinder, StoredGenericArgs, Ty, TyKind, UnevaluatedConst, ValTreeKind,
-        default_types,
+        ScalarInt, StoredEarlyBinder, Ty, TyKind, UnevaluatedConst, ValTreeKind, default_types,
     },
-    traits::StoredParamEnvAndCrate,
 };
 
 use super::mir::interpret_mir;
@@ -431,12 +429,11 @@ pub(crate) fn const_eval_discriminant_variant<'db>(
 
     let mir_body = db.monomorphized_mir_body(
         def.into(),
-        GenericArgs::empty().store(),
+        GenericArgs::empty(),
         ParamEnvAndCrate {
             param_env: db.trait_environment(def.generic_def(db)),
             krate: def.krate(db),
-        }
-        .store(),
+        },
     )?;
     let c = interpret_mir(db, mir_body, false, None)?.0?;
     let c = if is_signed { allocation_as_isize(c) } else { allocation_as_usize(c) as i128 };
@@ -457,7 +454,7 @@ pub(crate) fn const_eval<'db>(
     subst: GenericArgs<'db>,
     trait_env: Option<ParamEnvAndCrate<'db>>,
 ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
-    return match const_eval_query(db, def, subst.store(), trait_env.map(|env| env.store())) {
+    return match const_eval_query(db, def, subst, trait_env) {
         Ok(konst) => Ok(*konst),
         Err(err) => Err(err.clone()),
     };
@@ -466,16 +463,15 @@ pub(crate) fn const_eval<'db>(
     pub(crate) fn const_eval_query<'db>(
         db: &'db dyn HirDatabase,
         def: ConstId,
-        subst: StoredGenericArgs,
-        trait_env: Option<StoredParamEnvAndCrate>,
+        subst: GenericArgs<'db>,
+        trait_env: Option<ParamEnvAndCrate<'db>>,
     ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         let body = db.monomorphized_mir_body(
             def.into(),
             subst,
-            ParamEnvAndCrate { param_env: db.trait_environment(def.into()), krate: def.krate(db) }
-                .store(),
+            ParamEnvAndCrate { param_env: db.trait_environment(def.into()), krate: def.krate(db) },
         )?;
-        let c = interpret_mir(db, body, false, trait_env.as_ref().map(|env| env.as_ref(db)))?.0?;
+        let c = interpret_mir(db, body, false, trait_env)?.0?;
         Ok(c)
     }
 
@@ -483,8 +479,8 @@ pub(crate) fn const_eval<'db>(
         _: &'db dyn HirDatabase,
         _: salsa::Id,
         _: ConstId,
-        _: StoredGenericArgs,
-        _: Option<StoredParamEnvAndCrate>,
+        _: GenericArgs<'db>,
+        _: Option<ParamEnvAndCrate<'db>>,
     ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         Err(ConstEvalError::MirLowerError(MirLowerError::Loop))
     }
@@ -496,7 +492,7 @@ pub(crate) fn anon_const_eval<'db>(
     subst: GenericArgs<'db>,
     trait_env: Option<ParamEnvAndCrate<'db>>,
 ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
-    return match anon_const_eval_query(db, def, subst.store(), trait_env.map(|env| env.store())) {
+    return match anon_const_eval_query(db, def, subst, trait_env) {
         Ok(konst) => Ok(*konst),
         Err(err) => Err(err.clone()),
     };
@@ -505,8 +501,8 @@ pub(crate) fn anon_const_eval<'db>(
     pub(crate) fn anon_const_eval_query<'db>(
         db: &'db dyn HirDatabase,
         def: AnonConstId<'db>,
-        subst: StoredGenericArgs,
-        trait_env: Option<StoredParamEnvAndCrate>,
+        subst: GenericArgs<'db>,
+        trait_env: Option<ParamEnvAndCrate<'db>>,
     ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         let body = db.monomorphized_mir_body(
             def.into(),
@@ -514,10 +510,9 @@ pub(crate) fn anon_const_eval<'db>(
             ParamEnvAndCrate {
                 param_env: db.trait_environment(def.loc(db).owner.generic_def(db)),
                 krate: def.krate(db),
-            }
-            .store(),
+            },
         )?;
-        let c = interpret_mir(db, body, false, trait_env.as_ref().map(|env| env.as_ref(db)))?.0?;
+        let c = interpret_mir(db, body, false, trait_env)?.0?;
         Ok(c)
     }
 
@@ -525,8 +520,8 @@ pub(crate) fn anon_const_eval<'db>(
         _: &'db dyn HirDatabase,
         _: salsa::Id,
         _: AnonConstId<'db>,
-        _: StoredGenericArgs,
-        _: Option<StoredParamEnvAndCrate>,
+        _: GenericArgs<'db>,
+        _: Option<ParamEnvAndCrate<'db>>,
     ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         Err(ConstEvalError::MirLowerError(MirLowerError::Loop))
     }
@@ -548,9 +543,8 @@ pub(crate) fn const_eval_static<'db>(
     ) -> Result<Allocation<'db>, ConstEvalError<'db>> {
         let body = db.monomorphized_mir_body(
             def.into(),
-            GenericArgs::empty().store(),
-            ParamEnvAndCrate { param_env: db.trait_environment(def.into()), krate: def.krate(db) }
-                .store(),
+            GenericArgs::empty(),
+            ParamEnvAndCrate { param_env: db.trait_environment(def.into()), krate: def.krate(db) },
         )?;
         let c = interpret_mir(db, body, false, None)?.0?;
         Ok(c)

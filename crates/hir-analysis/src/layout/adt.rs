@@ -10,9 +10,9 @@ use hir_def::{
 use hir_ty::{
     db::HirDatabase,
     layout::{Layout, LayoutError},
-    next_solver::StoredGenericArgs,
+    next_solver::GenericArgs,
     representability::{Representability, representability},
-    traits::StoredParamEnvAndCrate,
+    traits::ParamEnvAndCrate,
 };
 use rustc_abi::{Integer, ReprOptions, TargetDataLayout};
 use rustc_index::IndexVec;
@@ -22,11 +22,11 @@ use triomphe::Arc;
 use crate::layout::{LayoutCx, field_ty};
 
 #[salsa::tracked(cycle_result = layout_of_adt_cycle_result, returns(clone))]
-pub fn layout_of_adt_query(
-    db: &dyn HirDatabase,
+pub fn layout_of_adt_query<'db>(
+    db: &'db dyn HirDatabase,
     def: AdtId,
-    args: StoredGenericArgs,
-    trait_env: StoredParamEnvAndCrate,
+    args: GenericArgs<'db>,
+    trait_env: ParamEnvAndCrate<'db>,
 ) -> Result<Arc<Layout>, LayoutError> {
     let krate = trait_env.krate;
     let Ok(target) = db.target_data_layout(krate) else {
@@ -40,18 +40,7 @@ pub fn layout_of_adt_query(
     let handle_variant = |def: VariantId, var: &VariantFields| {
         var.fields()
             .iter()
-            .map(|(fd, _)| {
-                db.layout_of_ty(
-                    field_ty(
-                        db,
-                        def,
-                        fd,
-                        args.as_ref(hir_ty::next_solver::DbInterner::new_no_crate(db)),
-                    )
-                    .store(),
-                    trait_env.clone(),
-                )
-            })
+            .map(|(fd, _)| db.layout_of_ty(field_ty(db, def, fd, args), trait_env))
             .collect::<Result<Vec<_>, _>>()
     };
     let (variants, repr, is_special_no_niche) = match def {
@@ -111,12 +100,12 @@ pub fn layout_of_adt_query(
     Ok(Arc::new(result))
 }
 
-fn layout_of_adt_cycle_result(
-    _: &dyn HirDatabase,
+fn layout_of_adt_cycle_result<'db>(
+    _: &'db dyn HirDatabase,
     _: salsa::Id,
     _def: AdtId,
-    _args: StoredGenericArgs,
-    _trait_env: StoredParamEnvAndCrate,
+    _args: GenericArgs<'db>,
+    _trait_env: ParamEnvAndCrate<'db>,
 ) -> Result<Arc<Layout>, LayoutError> {
     Err(LayoutError::RecursiveTypeWithoutIndirection)
 }

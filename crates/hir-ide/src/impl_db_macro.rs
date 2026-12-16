@@ -15,8 +15,7 @@ macro_rules! impl_hir_database {
                 db::HirDatabase,
                 display::{DisplayTarget, HirDisplay},
                 layout::{Layout, LayoutError, TargetDataLayout},
-                next_solver::{StoredGenericArgs, StoredTy, Ty, TypingEnv},
-                traits::StoredParamEnvAndCrate,
+                next_solver::{Ty, TypingEnv},
             };
 
             #[salsa::db]

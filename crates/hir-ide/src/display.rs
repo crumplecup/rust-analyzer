@@ -886,7 +886,7 @@ fn render_const_scalar_inner<'db>(
             TyKind::Slice(ty) => {
                 let addr = usize::from_le_bytes(b[0..b.len() / 2].try_into().unwrap());
                 let count = usize::from_le_bytes(b[b.len() / 2..].try_into().unwrap());
-                let Ok(layout) = f.db.layout_of_ty(ty.store(), param_env.store()) else {
+                let Ok(layout) = f.db.layout_of_ty(ty, param_env) else {
                     return f.write_str("<layout-error>");
                 };
                 let size_one = layout.size.bytes_usize();
@@ -920,7 +920,7 @@ fn render_const_scalar_inner<'db>(
                 let Ok(t) = memory_map.vtable_ty(ty_id) else {
                     return f.write_str("<ty-missing-in-vtable-map>");
                 };
-                let Ok(layout) = f.db.layout_of_ty(t.store(), param_env.store()) else {
+                let Ok(layout) = f.db.layout_of_ty(t, param_env) else {
                     return f.write_str("<layout-error>");
                 };
                 let size = layout.size.bytes_usize();
@@ -950,7 +950,7 @@ fn render_const_scalar_inner<'db>(
                         return f.write_str("<layout-error>");
                     }
                 });
-                let Ok(layout) = f.db.layout_of_ty(t.store(), param_env.store()) else {
+                let Ok(layout) = f.db.layout_of_ty(t, param_env) else {
                     return f.write_str("<layout-error>");
                 };
                 let size = layout.size.bytes_usize();
@@ -962,7 +962,7 @@ fn render_const_scalar_inner<'db>(
             }
         },
         TyKind::Tuple(tys) => {
-            let Ok(layout) = f.db.layout_of_ty(ty.store(), param_env.store()) else {
+            let Ok(layout) = f.db.layout_of_ty(ty, param_env) else {
                 return f.write_str("<layout-error>");
             };
             f.write_str("(")?;
@@ -974,7 +974,7 @@ fn render_const_scalar_inner<'db>(
                     f.write_str(", ")?;
                 }
                 let offset = layout.fields.offset(id).bytes_usize();
-                let Ok(layout) = f.db.layout_of_ty(ty.store(), param_env.store()) else {
+                let Ok(layout) = f.db.layout_of_ty(ty, param_env) else {
                     f.write_str("<layout-error>")?;
                     continue;
                 };
@@ -985,7 +985,7 @@ fn render_const_scalar_inner<'db>(
         }
         TyKind::Adt(def, args) => {
             let def = def.def_id();
-            let Ok(layout) = f.db.layout_of_adt(def, args.store(), param_env.store()) else {
+            let Ok(layout) = f.db.layout_of_adt(def, args, param_env) else {
                 return f.write_str("<layout-error>");
             };
             match def {
@@ -1042,7 +1042,7 @@ fn render_const_scalar_inner<'db>(
             let Some(len) = consteval::try_const_usize(f.db, len) else {
                 return f.write_str("<unknown-array-len>");
             };
-            let Ok(layout) = f.db.layout_of_ty(ty.store(), param_env.store()) else {
+            let Ok(layout) = f.db.layout_of_ty(ty, param_env) else {
                 return f.write_str("<layout-error>");
             };
             let size_one = layout.size.bytes_usize();
@@ -1238,7 +1238,7 @@ fn render_variant_after_name<'db>(
     let render_field = |f: &mut HirFormatter<'_, 'db>, id: LocalFieldId| {
         let offset = layout.fields.offset(u32::from(id.into_raw()) as usize).bytes_usize();
         let ty = field_types[id].ty().instantiate(f.interner, args).skip_norm_wip();
-        let Ok(layout) = f.db.layout_of_ty(ty.store(), param_env.store()) else {
+        let Ok(layout) = f.db.layout_of_ty(ty, param_env) else {
             return f.write_str("<layout-error>");
         };
         let size = layout.size.bytes_usize();
