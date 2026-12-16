@@ -11,8 +11,8 @@ pub use tls_db::{attach_db, attach_db_allow_change, is_db_attached, with_attache
 
 use base_db::Crate;
 use hir_def::{
-    AdtId, AttrDefId, CallableDefId, EnumId, GenericDefId, GenericParamId, HasModule,
-    ItemContainerId, StructId, UnionId, VariantId,
+    AdtId, CallableDefId, EnumId, GenericDefId, GenericParamId, HasModule, ItemContainerId,
+    StructId, UnionId, VariantId,
     attrs::AttrFlags,
     expr_store::{ExpressionStore, StoreVisitor},
     hir::{ClosureKind as HirClosureKind, CoroutineKind as HirCoroutineKind, ExprId, PatId},
@@ -325,28 +325,23 @@ unsafe impl<'db> intern::Alive<'db> for DbInterner<'db> {}
 #[derive(Debug, Copy, Clone)]
 pub struct DbInterner<'db> {
     pub db: &'db dyn HirDatabase,
-    krate: CrateSource,
-    lang_items: LangItemsSource<'db>,
+    environment: Environment<'db>,
     /// The solver cache is the thread's own, and was made ready on the thread that made the interner.
     thread: std::marker::PhantomData<*const ()>,
 }
 
-/// Where the crate of an interner comes from: it is given, or it is the crate of a definition, which is looked up when
-/// the crate is asked for (a lookup that what only passes an interner on never makes).
+/// What an interner knows of the crate it is for: either the crate, and the lang items of it, which were read when the
+/// interner was made, or the definition that it is for, whose crate and lang items are looked up when they are asked for
+/// (a lookup that what only passes an interner on to a constructor never makes). Either way a read of the lang items is
+/// made after a fetch of the query in the frame that reads, which is what records that the frame depends on them.
 #[derive(Debug, Copy, Clone)]
-enum CrateSource {
-    Known(Crate),
-    OfDefinition(AttrDefId),
+enum Environment<'db> {
+    Read { krate: Crate, lang_items: &'db LangItems },
+    OfDefinition(GenericDefId),
 }
 
-/// Where the lang items of an interner come from. Either way a read of them is made after a fetch of the query in the
-/// frame that reads, which is what records that the frame depends on them: `Read` is the fetch made when the interner was
-/// made (the reference is what it returned), and `Unread` makes it when they are asked for.
-#[derive(Debug, Copy, Clone)]
-enum LangItemsSource<'db> {
-    Read(&'db LangItems),
-    Unread,
-}
+// An interner is passed by value everywhere: what it knows has to fit where the crate and the lang items did.
+const _: () = assert!(std::mem::size_of::<DbInterner<'static>>() == 32);
 
 impl<'db> DbInterner<'db> {
     /// Creates an interner for `krate`: the crate that the items of it are interned and solved in, and the
@@ -354,8 +349,10 @@ impl<'db> DbInterner<'db> {
     pub fn new_with(db: &'db dyn HirDatabase, krate: Crate) -> DbInterner<'db> {
         DbInterner {
             db,
-            krate: CrateSource::Known(krate),
-            lang_items: LangItemsSource::Read(hir_def::lang_item::lang_items(db, krate)),
+            environment: Environment::Read {
+                krate,
+                lang_items: hir_def::lang_item::lang_items(db, krate),
+            },
             thread: std::marker::PhantomData,
         }
     }
@@ -363,11 +360,13 @@ impl<'db> DbInterner<'db> {
     /// Creates an interner for what is in the definition `def`, that looks up the crate of it and reads the lang items when
     /// it is asked for them, and not before: so that what only passes it on (to a constructor that takes one, and reads
     /// nothing of it) does no lookup and does not depend on them.
-    pub fn for_definition(db: &'db dyn HirDatabase, def: impl Into<AttrDefId>) -> DbInterner<'db> {
+    pub fn for_definition(
+        db: &'db dyn HirDatabase,
+        def: impl Into<GenericDefId>,
+    ) -> DbInterner<'db> {
         DbInterner {
             db,
-            krate: CrateSource::OfDefinition(def.into()),
-            lang_items: LangItemsSource::Unread,
+            environment: Environment::OfDefinition(def.into()),
             thread: std::marker::PhantomData,
         }
     }
@@ -379,17 +378,19 @@ impl<'db> DbInterner<'db> {
 
     #[inline]
     pub fn lang_items(&self) -> &'db LangItems {
-        match self.lang_items {
-            LangItemsSource::Read(lang_items) => lang_items,
-            LangItemsSource::Unread => hir_def::lang_item::lang_items(self.db, self.krate()),
+        match self.environment {
+            Environment::Read { lang_items, .. } => lang_items,
+            Environment::OfDefinition(def) => {
+                hir_def::lang_item::lang_items(self.db, def.krate(self.db))
+            }
         }
     }
 
     #[inline]
     pub fn krate(&self) -> Crate {
-        match self.krate {
-            CrateSource::Known(krate) => krate,
-            CrateSource::OfDefinition(def) => def.krate(self.db),
+        match self.environment {
+            Environment::Read { krate, .. } => krate,
+            Environment::OfDefinition(def) => def.krate(self.db),
         }
     }
 

@@ -12,7 +12,8 @@
 //! so, where a type that restored as something else would be found by nobody.
 
 use hir_def::{
-    AttrDefId, ConstId, ConstParamId, LifetimeParamId, StaticId, TraitId, TypeAliasId, TypeParamId,
+    ConstId, ConstParamId, GenericDefId, LifetimeParamId, StaticId, TraitId, TypeAliasId,
+    TypeParamId,
 };
 use macros::SerializeIndexed;
 use rustc_abi::{ExternAbi, Size};
@@ -178,7 +179,7 @@ pub(crate) enum SavedAliasKind {
 
 impl SavedAliasKind {
     /// The definition that the alias is in.
-    fn definition(&self, db: &dyn HirDatabase) -> AttrDefId {
+    fn definition(&self, db: &dyn HirDatabase) -> GenericDefId {
         match self {
             Self::Projection(id) | Self::Inherent(id) | Self::Free(id) => (*id).into(),
             Self::Opaque(id) => match id.to().loc(db) {
@@ -684,7 +685,7 @@ impl SavedExistential {
                     DbInterner::for_definition(
                         i.0,
                         match *id {
-                            TermId::TypeAliasId(id) => AttrDefId::from(id),
+                            TermId::TypeAliasId(id) => GenericDefId::from(id),
                             TermId::ConstId(id) => id.into(),
                         },
                     ),

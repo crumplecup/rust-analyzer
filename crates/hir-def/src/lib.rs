@@ -1264,20 +1264,6 @@ impl_from!(
 );
 
 impl_from!(AssocItemId { FunctionId, ConstId, TypeAliasId } for AttrDefId);
-
-impl From<GenericDefId> for AttrDefId {
-    fn from(def: GenericDefId) -> Self {
-        match def {
-            GenericDefId::AdtId(it) => it.into(),
-            GenericDefId::ConstId(it) => it.into(),
-            GenericDefId::FunctionId(it) => it.into(),
-            GenericDefId::ImplId(it) => it.into(),
-            GenericDefId::StaticId(it) => it.into(),
-            GenericDefId::TraitId(it) => it.into(),
-            GenericDefId::TypeAliasId(it) => it.into(),
-        }
-    }
-}
 impl_from!(
     VariantId { EnumVariantId => EnumVariantId, StructId => AdtId, UnionId => AdtId }
     for AttrDefId
