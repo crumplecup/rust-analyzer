@@ -9,6 +9,7 @@ mod display_source_code;
 mod dyn_compatibility;
 mod gc_trace;
 mod incremental;
+mod infer_cost;
 mod layout;
 mod lowering_cost;
 mod macros;
