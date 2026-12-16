@@ -8,11 +8,12 @@
 use macros::SerializeIndexed;
 use macros::{TypeFoldable, TypeVisitable};
 use rustc_type_ir::{PredicatePolarity, inherent::IntoKind};
+use salsa::SalsaValue;
 
 use crate::{
     Span,
     next_solver::{
-        ClauseKind, DbInterner, PredicateKind, StoredTraitRef, TraitPredicate,
+        ClauseKind, DbInterner, HeldTraitRef, PredicateKind, TraitPredicate,
         infer::{
             errors::{FulfillmentError, FulfillmentErrorCode},
             select::SelectionError,
@@ -22,41 +23,65 @@ use crate::{
 };
 
 #[derive(
-    Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    TypeVisitable,
+    TypeFoldable,
+    SalsaValue,
+    serde::Serialize,
+    serde::Deserialize,
 )]
-pub struct SolverDiagnostic {
+pub struct SolverDiagnostic<'db> {
     pub span: Span,
-    pub kind: SolverDiagnosticKind,
+    pub kind: SolverDiagnosticKind<'db>,
 }
 
 #[derive(
-    Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable, SerializeIndexed, serde::Deserialize,
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    TypeVisitable,
+    TypeFoldable,
+    SalsaValue,
+    SerializeIndexed,
+    serde::Deserialize,
 )]
-pub enum SolverDiagnosticKind {
+pub enum SolverDiagnosticKind<'db> {
     TraitUnimplemented {
-        trait_predicate: StoredTraitPredicate,
-        parent_trait_predicates: Vec<StoredTraitPredicate>,
+        trait_predicate: HeldTraitPredicate<'db>,
+        parent_trait_predicates: Vec<HeldTraitPredicate<'db>>,
     },
 }
 
 #[derive(
-    Debug, Clone, PartialEq, Eq, TypeVisitable, TypeFoldable, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    TypeVisitable,
+    TypeFoldable,
+    SalsaValue,
+    serde::Serialize,
+    serde::Deserialize,
 )]
-pub struct StoredTraitPredicate {
-    pub trait_ref: StoredTraitRef,
+pub struct HeldTraitPredicate<'db> {
+    pub trait_ref: HeldTraitRef<'db>,
     #[serde(with = "saved::polarity")]
     pub polarity: PredicatePolarity,
 }
 
-impl StoredTraitPredicate {
+impl<'db> HeldTraitPredicate<'db> {
     #[inline]
-    pub fn get<'db>(&'db self, interner: DbInterner<'db>) -> TraitPredicate<'db> {
+    pub fn get(&self, interner: DbInterner<'db>) -> TraitPredicate<'db> {
         TraitPredicate { polarity: self.polarity, trait_ref: self.trait_ref.get(interner) }
     }
 }
 
-impl SolverDiagnostic {
-    pub fn from_fulfillment_error(error: &FulfillmentError<'_>) -> Option<Self> {
+impl<'db> SolverDiagnostic<'db> {
+    pub fn from_fulfillment_error(error: &FulfillmentError<'db>) -> Option<Self> {
         let span = error.obligation.cause.span();
         if span.is_dummy() {
             return None;
@@ -81,9 +106,9 @@ impl SolverDiagnostic {
 fn handle_trait_unimplemented<'db>(
     error: &FulfillmentError<'db>,
     trait_pred: TraitPredicate<'db>,
-) -> Option<SolverDiagnosticKind> {
-    let trait_predicate = StoredTraitPredicate {
-        trait_ref: StoredTraitRef::new(trait_pred.trait_ref),
+) -> Option<SolverDiagnosticKind<'db>> {
+    let trait_predicate = HeldTraitPredicate {
+        trait_ref: HeldTraitRef::new(trait_pred.trait_ref),
         polarity: trait_pred.polarity,
     };
 
@@ -93,8 +118,8 @@ fn handle_trait_unimplemented<'db>(
         .filter_map(|predicate| predicate.as_trait_clause())
         .map(|trait_predicate| {
             let trait_predicate = trait_predicate.skip_binder();
-            StoredTraitPredicate {
-                trait_ref: StoredTraitRef::new(trait_predicate.trait_ref),
+            HeldTraitPredicate {
+                trait_ref: HeldTraitRef::new(trait_predicate.trait_ref),
                 polarity: trait_predicate.polarity,
             }
         })

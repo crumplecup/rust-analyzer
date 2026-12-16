@@ -4,8 +4,7 @@ use salsa::SalsaValue;
 
 use crate::next_solver::{
     Binder, BoundVarKinds, Clauses, DbInterner, EarlyBinder, FnSig, FnSigKind, GenericArg,
-    GenericArgs, PolyFnSig, StoredClauses, StoredGenericArg, StoredGenericArgs, StoredTy, TraitRef,
-    Ty, Tys,
+    GenericArgs, PolyFnSig, StoredClauses, StoredGenericArg, StoredTy, TraitRef, Ty, Tys,
 };
 
 #[derive(
@@ -72,13 +71,6 @@ impl StoredEarlyBinder<StoredClauses> {
     #[inline]
     pub fn get_in<'db>(&self, interner: DbInterner<'db>) -> EarlyBinder<'db, Clauses<'db>> {
         self.get_with(|it| it.as_ref(interner))
-    }
-}
-
-impl StoredEarlyBinder<StoredTraitRef> {
-    #[inline]
-    pub fn get<'db>(&'db self, interner: DbInterner<'db>) -> EarlyBinder<'db, TraitRef<'db>> {
-        self.get_with(|it| it.get(interner))
     }
 }
 
@@ -150,8 +142,21 @@ impl<'db> HeldFnSig<'db> {
 }
 
 /// A [`TraitRef`] that a memo holds as the handle it is made of, which the walk of the database keeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SalsaValue)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    TypeVisitable,
+    TypeFoldable,
+    SalsaValue,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct HeldTraitRef<'db> {
+    #[type_visitable(ignore)]
     def_id: TraitId,
     args: GenericArgs<'db>,
 }
@@ -165,35 +170,5 @@ impl<'db> HeldTraitRef<'db> {
     #[inline]
     pub fn get(&self, interner: DbInterner<'db>) -> TraitRef<'db> {
         TraitRef::new_from_args(interner, self.def_id.into(), self.args)
-    }
-}
-
-#[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    Hash,
-    TypeVisitable,
-    TypeFoldable,
-    SalsaValue,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct StoredTraitRef {
-    #[type_visitable(ignore)]
-    def_id: TraitId,
-    args: StoredGenericArgs,
-}
-
-impl StoredTraitRef {
-    #[inline]
-    pub fn new(trait_ref: TraitRef<'_>) -> Self {
-        Self { def_id: trait_ref.def_id.0, args: trait_ref.args.store() }
-    }
-
-    #[inline]
-    pub fn get<'db>(&'db self, interner: DbInterner<'db>) -> TraitRef<'db> {
-        TraitRef::new_from_args(interner, self.def_id.into(), self.args.as_ref(interner))
     }
 }

@@ -1965,7 +1965,7 @@ impl<'db> AnyDiagnostic<'db> {
 
     fn solver_diagnostic(
         db: &'db dyn HirDatabase,
-        d: &'db SolverDiagnosticKind,
+        d: &'db SolverDiagnosticKind<'db>,
         span: SpanSyntax,
         type_owner: TypeOwnerId,
     ) -> Option<AnyDiagnostic<'db>> {

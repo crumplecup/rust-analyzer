@@ -528,7 +528,7 @@ pub enum InferenceDiagnostic<'db> {
         expected: Ty<'db>,
         found: Ty<'db>,
     },
-    SolverDiagnostic(SolverDiagnostic),
+    SolverDiagnostic(SolverDiagnostic<'db>),
     ExplicitDropMethodUse {
         #[type_visitable(ignore)]
         kind: ExplicitDropMethodUseKind,
