@@ -3,7 +3,7 @@
 use std::{fmt::Display, iter};
 
 use hir_def::{
-    FieldId, HasModule, LocalFieldId, StaticId, UnionId, VariantId,
+    FieldId, LocalFieldId, StaticId, UnionId, VariantId,
     hir::{BindingId, Expr, ExprId, Ordering, PatId},
 };
 use la_arena::{ArenaMap, Idx, RawIdx};
@@ -138,7 +138,7 @@ impl<'db> Operand<'db> {
         func_id: hir_def::FunctionId,
         generic_args: GenericArgs<'db>,
     ) -> Operand<'db> {
-        let interner = DbInterner::new_unread(db, func_id.krate(db));
+        let interner = DbInterner::for_definition(db, func_id);
         let ty = Ty::new_fn_def(interner, CallableDefId::FunctionId(func_id).into(), generic_args);
         Operand::from_bytes(Box::default(), ty)
     }

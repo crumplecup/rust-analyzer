@@ -11,8 +11,8 @@ pub use tls_db::{attach_db, attach_db_allow_change, is_db_attached, with_attache
 
 use base_db::Crate;
 use hir_def::{
-    AdtId, CallableDefId, EnumId, GenericDefId, GenericParamId, HasModule, ItemContainerId,
-    StructId, UnionId, VariantId,
+    AdtId, AttrDefId, CallableDefId, EnumId, GenericDefId, GenericParamId, HasModule,
+    ItemContainerId, StructId, UnionId, VariantId,
     attrs::AttrFlags,
     expr_store::{ExpressionStore, StoreVisitor},
     hir::{ClosureKind as HirClosureKind, CoroutineKind as HirCoroutineKind, ExprId, PatId},
@@ -325,10 +325,18 @@ unsafe impl<'db> intern::Alive<'db> for DbInterner<'db> {}
 #[derive(Debug, Copy, Clone)]
 pub struct DbInterner<'db> {
     pub db: &'db dyn HirDatabase,
-    krate: Crate,
+    krate: CrateSource,
     lang_items: LangItemsSource<'db>,
     /// The solver cache is the thread's own, and was made ready on the thread that made the interner.
     thread: std::marker::PhantomData<*const ()>,
+}
+
+/// Where the crate of an interner comes from: it is given, or it is the crate of a definition, which is looked up when
+/// the crate is asked for (a lookup that what only passes an interner on never makes).
+#[derive(Debug, Copy, Clone)]
+enum CrateSource {
+    Known(Crate),
+    OfDefinition(AttrDefId),
 }
 
 /// Where the lang items of an interner come from. Either way a read of them is made after a fetch of the query in the
@@ -346,18 +354,19 @@ impl<'db> DbInterner<'db> {
     pub fn new_with(db: &'db dyn HirDatabase, krate: Crate) -> DbInterner<'db> {
         DbInterner {
             db,
-            krate,
+            krate: CrateSource::Known(krate),
             lang_items: LangItemsSource::Read(hir_def::lang_item::lang_items(db, krate)),
             thread: std::marker::PhantomData,
         }
     }
 
-    /// Creates an interner for `krate` that reads the lang items when it is asked for them, and not before: so that what
-    /// only passes it on (to a constructor that takes one, and reads nothing of it) does not depend on them.
-    pub fn new_unread(db: &'db dyn HirDatabase, krate: Crate) -> DbInterner<'db> {
+    /// Creates an interner for what is in the definition `def`, that looks up the crate of it and reads the lang items when
+    /// it is asked for them, and not before: so that what only passes it on (to a constructor that takes one, and reads
+    /// nothing of it) does no lookup and does not depend on them.
+    pub fn for_definition(db: &'db dyn HirDatabase, def: impl Into<AttrDefId>) -> DbInterner<'db> {
         DbInterner {
             db,
-            krate,
+            krate: CrateSource::OfDefinition(def.into()),
             lang_items: LangItemsSource::Unread,
             thread: std::marker::PhantomData,
         }
@@ -372,13 +381,16 @@ impl<'db> DbInterner<'db> {
     pub fn lang_items(&self) -> &'db LangItems {
         match self.lang_items {
             LangItemsSource::Read(lang_items) => lang_items,
-            LangItemsSource::Unread => hir_def::lang_item::lang_items(self.db, self.krate),
+            LangItemsSource::Unread => hir_def::lang_item::lang_items(self.db, self.krate()),
         }
     }
 
     #[inline]
     pub fn krate(&self) -> Crate {
-        self.krate
+        match self.krate {
+            CrateSource::Known(krate) => krate,
+            CrateSource::OfDefinition(def) => def.krate(self.db),
+        }
     }
 
     #[inline]
@@ -1457,7 +1469,7 @@ impl<'db> Interner for DbInterner<'db> {
         self_ty: Self::Ty,
         mut f: impl FnMut(Self::ImplId) -> R,
     ) -> R {
-        let krate = self.krate;
+        let krate = self.krate();
         let trait_block = trait_def_id.0.loc(self.db).container.block(self.db);
         let mut in_self_and_deps = None;
         let mut in_self_and_deps = || {
@@ -1618,7 +1630,7 @@ impl<'db> Interner for DbInterner<'db> {
         trait_def_id: Self::TraitId,
         mut f: impl FnMut(Self::ImplId) -> R,
     ) -> R {
-        let krate = self.krate;
+        let krate = self.krate();
         let block = trait_def_id.0.loc(self.db).container.block(self.db);
 
         TraitImpls::for_each_blanket_impl(

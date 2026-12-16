@@ -11,9 +11,8 @@
 //! that is numbered by the process (an inference variable), and saving the value fails and says
 //! so, where a type that restored as something else would be found by nobody.
 
-use base_db::Crate;
 use hir_def::{
-    ConstId, ConstParamId, HasModule, LifetimeParamId, StaticId, TraitId, TypeAliasId, TypeParamId,
+    AttrDefId, ConstId, ConstParamId, LifetimeParamId, StaticId, TraitId, TypeAliasId, TypeParamId,
 };
 use macros::SerializeIndexed;
 use rustc_abi::{ExternAbi, Size};
@@ -178,13 +177,13 @@ pub(crate) enum SavedAliasKind {
 }
 
 impl SavedAliasKind {
-    /// The crate that the alias is in.
-    fn krate(&self, db: &dyn HirDatabase) -> Crate {
+    /// The definition that the alias is in.
+    fn definition(&self, db: &dyn HirDatabase) -> AttrDefId {
         match self {
-            Self::Projection(id) | Self::Inherent(id) | Self::Free(id) => id.krate(db),
+            Self::Projection(id) | Self::Inherent(id) | Self::Free(id) => (*id).into(),
             Self::Opaque(id) => match id.to().loc(db) {
-                ImplTraitId::ReturnTypeImplTrait(function, _) => function.krate(db),
-                ImplTraitId::TypeAliasImplTrait(alias, _) => alias.krate(db),
+                ImplTraitId::ReturnTypeImplTrait(function, _) => function.into(),
+                ImplTraitId::TypeAliasImplTrait(alias, _) => alias.into(),
             },
         }
     }
@@ -529,7 +528,7 @@ impl SavedTy {
                         AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(id.to()) }
                     }
                 };
-                let interner = DbInterner::new_unread(i.0, saved_kind.krate(i.0));
+                let interner = DbInterner::for_definition(i.0, saved_kind.definition(i.0));
                 TyKind::Alias(AliasTy::new_from_args(interner, kind, SavedArg::args(args, i)))
             }
             Self::Bound(index, bound) => TyKind::Bound(index.to(), bound.to()),
@@ -675,18 +674,18 @@ impl SavedExistential {
         let predicate = match &self.predicate {
             SavedExistentialPredicate::Trait(id, args) => {
                 ExistentialPredicate::Trait(ExistentialTraitRef::new_from_args(
-                    DbInterner::new_unread(i.0, id.krate(i.0)),
+                    DbInterner::for_definition(i.0, *id),
                     TraitIdWrapper(*id),
                     SavedArg::args(args, i),
                 ))
             }
             SavedExistentialPredicate::Projection(id, args, term) => {
                 ExistentialPredicate::Projection(ExistentialProjection::new_from_args(
-                    DbInterner::new_unread(
+                    DbInterner::for_definition(
                         i.0,
-                        match id {
-                            TermId::TypeAliasId(id) => id.krate(i.0),
-                            TermId::ConstId(id) => id.krate(i.0),
+                        match *id {
+                            TermId::TypeAliasId(id) => AttrDefId::from(id),
+                            TermId::ConstId(id) => id.into(),
                         },
                     ),
                     TraitAssocTermId(*id),
