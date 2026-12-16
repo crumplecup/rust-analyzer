@@ -85,15 +85,21 @@ fn save_after(host: &mut AnalysisHost, last: Option<&Saved>) -> (Saved, SaveStat
     (Saved { directory, file }, stats)
 }
 
-fn restore(saved: &Saved) -> AnalysisHost {
+/// The database `saved` holds, with its files loaded again from `from`, which is where a host reads them from: a
+/// file's text is saved as how long it is and a hash of it, and is held in memory again when the file is loaded.
+fn restore(saved: &Saved, from: &AnalysisHost, files: &[FileId]) -> AnalysisHost {
     let mut db = RootDatabase::empty();
     // The types that are restored are built with the interner of the database that is attached: an
     // empty one, that nothing is asked of.
     let scratch = RootDatabase::empty();
     hir::attach_db(&scratch, || saved.file.restore(&mut db, &|_| true).unwrap());
-    let (files, crates) = rmp_serde::from_slice(&saved.file.host().unwrap()).unwrap();
-    db.files().restore(files);
+    let (dump, crates) = rmp_serde::from_slice(&saved.file.host().unwrap()).unwrap();
+    db.files().restore(dump);
     db.crates_map().restore(crates);
+    for &file in files {
+        let text = from.raw_database().file_text(file).text(from.raw_database());
+        db.set_file_text(file, &text);
+    }
     AnalysisHost::with_database(db)
 }
 
@@ -111,7 +117,7 @@ fn a_restored_root_database_answers_as_the_one_it_was_saved_from() {
     let answer = answers(&live, &files);
     assert!(answer.contains("E0308") && answer.contains("E0599"), "{answer}");
 
-    let restored = restore(&save(&mut live));
+    let restored = restore(&save(&mut live), &live, &files);
     assert_eq!(answers(&restored, &files), answer);
 }
 
@@ -125,7 +131,7 @@ fn an_edit_after_a_restore_gives_the_answers_of_the_database_that_was_saved() {
     ] {
         let (mut live, files) = host();
         let before = answers(&live, &files);
-        let mut restored = restore(&save(&mut live));
+        let mut restored = restore(&save(&mut live), &live, &files);
 
         edit(&mut live, files[0], find, with);
         edit(&mut restored, files[0], find, with);
@@ -145,13 +151,16 @@ fn a_save_after_a_restore_copies_what_nothing_changed() {
     let answer = answers(&live, &files);
     let first = save(&mut live);
 
-    let mut restored = restore(&first);
+    let mut restored = restore(&first, &live, &files);
     // Asked for, as a host asks, so that what was restored is verified.
     assert_eq!(answers(&restored, &files), answer);
     let (second, stats) = save_after(&mut restored, Some(&first));
-    assert!(stats.chunks_reused > 0, "{stats:?}");
-    assert!(stats.bytes_reused * 2 > stats.bytes, "most of what is saved is copied: {stats:?}");
-    assert_eq!(answers(&restore(&second), &files), answer);
+    // Nothing changed, so every chunk is copied. (The bytes that are copied are compared with the bytes that are
+    // written, not with the size of the file: the file of this fixture is small, and the index and the header that a
+    // save writes are a share of it that a workspace does not have.)
+    assert_eq!(stats.chunks_reused, stats.chunks, "{stats:?}");
+    assert!(stats.bytes_reused > stats.bytes_written, "most of what is saved is copied: {stats:?}");
+    assert_eq!(answers(&restore(&second, &restored, &files), &files), answer);
 }
 
 #[test]
@@ -160,7 +169,7 @@ fn a_save_after_an_edit_is_as_good_as_a_save_of_a_database_that_never_was_restor
     let first = save(&mut live);
     let (find, with) = ("let x: u32 = \"text\";", "let x: u32 = 1;");
 
-    let mut restored = restore(&first);
+    let mut restored = restore(&first, &live, &files);
     edit(&mut restored, files[0], find, with);
     let after = answers(&restored, &files);
     let (second, stats) = save_after(&mut restored, Some(&first));
@@ -168,5 +177,5 @@ fn a_save_after_an_edit_is_as_good_as_a_save_of_a_database_that_never_was_restor
 
     edit(&mut live, files[0], find, with);
     assert_eq!(answers(&live, &files), after);
-    assert_eq!(answers(&restore(&second), &files), after);
+    assert_eq!(answers(&restore(&second, &restored, &files), &files), after);
 }
