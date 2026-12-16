@@ -10,6 +10,7 @@ mod dyn_compatibility;
 mod gc_trace;
 mod incremental;
 mod layout;
+mod lowering_cost;
 mod macros;
 mod method_resolution;
 mod mir;
