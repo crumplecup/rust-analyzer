@@ -265,7 +265,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         place: Place<'db>,
         base_ty: Ty<'db>,
         result_ty: Ty<'db>,
-        index_operand: Operand,
+        index_operand: Operand<'db>,
         span: MirSpan,
         index_fn: (FunctionId, GenericArgs<'db>),
     ) -> Result<'db, Option<(Place<'db>, BasicBlockId)>> {
@@ -283,10 +283,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         ));
         let Some(current) = self.lower_call(
             index_fn_op,
-            Box::new([
-                Operand { kind: OperandKind::Copy(place.store()), span: None },
-                index_operand,
-            ]),
+            Box::new([Operand { kind: OperandKind::Copy(place), span: None }, index_operand]),
             result,
             current,
             false,
@@ -322,7 +319,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         let ty_ref = Ty::new_ref(self.interner(), error_region, source_ty, mutability);
         let target_ty_ref = Ty::new_ref(self.interner(), error_region, target_ty, mutability);
         let ref_place = self.temp(ty_ref, current, span)?.into();
-        self.push_assignment(current, ref_place, Rvalue::Ref(borrow_kind, place.store()), span);
+        self.push_assignment(current, ref_place, Rvalue::Ref(borrow_kind, place), span);
         let deref_fn = deref_fn.ok_or(MirLowerError::LangItemNotFound)?;
         let deref_fn_op = Operand::const_zst(Ty::new_fn_def(
             self.interner(),
@@ -332,7 +329,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         let mut result = self.temp(target_ty_ref, current, span)?.into();
         let Some(current) = self.lower_call(
             deref_fn_op,
-            Box::new([Operand { kind: OperandKind::Copy(ref_place.store()), span: None }]),
+            Box::new([Operand { kind: OperandKind::Copy(ref_place), span: None }]),
             result,
             current,
             false,

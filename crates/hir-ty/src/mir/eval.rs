@@ -54,7 +54,7 @@ use crate::{
 use super::{
     AggregateKind, BasicBlockId, BinOp, CastKind, LocalId, MirBody, MirLowerError, MirSpan,
     Operand, OperandKind, Place, PlaceElem, PlaceTy, ProjectionElem, Rvalue, StatementKind,
-    StoredPlace, TerminatorKind, UnOp, return_slot,
+    TerminatorKind, UnOp, return_slot,
 };
 
 mod shim;
@@ -468,7 +468,7 @@ pub fn interpret_mir<'db>(
     assert_placeholder_ty_is_unused: bool,
     trait_env: Option<ParamEnvAndCrate<'db>>,
 ) -> Result<'db, (Result<'db, Allocation<'db>>, MirOutput)> {
-    let ty = body.locals[return_slot()].ty.as_ref(db);
+    let ty = body.locals[return_slot()].ty;
     let mut evaluator = Evaluator::new(db, body.owner, assert_placeholder_ty_is_unused, trait_env)?;
     let it: Result<'db, Allocation<'db>> = (|| {
         if evaluator.ptr_size() != size_of::<usize>() {
@@ -560,11 +560,11 @@ impl<'db> Evaluator<'db> {
         self.infcx.interner.lang_items()
     }
 
-    fn place_addr(&self, p: &StoredPlace, locals: &Locals<'db>) -> Result<'db, Address> {
+    fn place_addr(&self, p: &Place<'db>, locals: &Locals<'db>) -> Result<'db, Address> {
         Ok(self.place_addr_and_ty_and_metadata(p, locals)?.0)
     }
 
-    fn place_interval(&self, p: &StoredPlace, locals: &Locals<'db>) -> Result<'db, Interval> {
+    fn place_interval(&self, p: &Place<'db>, locals: &Locals<'db>) -> Result<'db, Interval> {
         let place_addr_and_ty = self.place_addr_and_ty_and_metadata(p, locals)?;
         Ok(Interval {
             addr: place_addr_and_ty.0,
@@ -633,11 +633,11 @@ impl<'db> Evaluator<'db> {
 
     fn place_addr_and_ty_and_metadata<'b>(
         &'b self,
-        p: &StoredPlace,
+        p: &Place<'db>,
         locals: &'b Locals<'db>,
     ) -> Result<'db, (Address, Ty<'db>, Option<IntervalOrOwned>)> {
         let mut addr = locals.ptr[p.local].addr;
-        let mut ty = PlaceTy::from_ty(locals.body.locals[p.local].ty.as_ref(self.interner()));
+        let mut ty = PlaceTy::from_ty(locals.body.locals[p.local].ty);
         let mut metadata: Option<IntervalOrOwned> = None; // locals are always sized
         for proj in p.projection.as_slice() {
             let prev_ty = ty;
@@ -752,15 +752,15 @@ impl<'db> Evaluator<'db> {
         self.layout(Ty::new_adt(self.interner(), adt, subst))
     }
 
-    fn place_ty<'b>(&'b self, p: &StoredPlace, locals: &'b Locals<'db>) -> Result<'db, Ty<'db>> {
+    fn place_ty<'b>(&'b self, p: &Place<'db>, locals: &'b Locals<'db>) -> Result<'db, Ty<'db>> {
         Ok(self.place_addr_and_ty_and_metadata(p, locals)?.1)
     }
 
-    fn operand_ty(&self, o: &Operand, locals: &Locals<'db>) -> Result<'db, Ty<'db>> {
+    fn operand_ty(&self, o: &Operand<'db>, locals: &Locals<'db>) -> Result<'db, Ty<'db>> {
         Ok(match &o.kind {
             OperandKind::Copy(p) | OperandKind::Move(p) => self.place_ty(p, locals)?,
-            OperandKind::Constant { konst: _, ty } => ty.as_ref(self.interner()),
-            OperandKind::Allocation { allocation } => allocation.as_ref(self.interner()).ty,
+            OperandKind::Constant { konst: _, ty } => *ty,
+            OperandKind::Allocation { allocation } => allocation.ty,
             &OperandKind::Static(s) => {
                 let ty = InferenceResult::of(self.db, DefWithBodyId::from(s))
                     .expr_ty(Body::of(self.db, s.into()).root_expr());
@@ -776,7 +776,7 @@ impl<'db> Evaluator<'db> {
 
     fn operand_ty_and_eval(
         &mut self,
-        o: &Operand,
+        o: &Operand<'db>,
         locals: &mut Locals<'db>,
     ) -> Result<'db, IntervalAndTy<'db>> {
         Ok(IntervalAndTy {
@@ -821,7 +821,7 @@ impl<'db> Evaluator<'db> {
                                 let addr = self.place_addr(l, locals)?;
                                 let result = self.eval_rvalue(r, locals)?;
                                 self.copy_from_interval_or_owned(addr, result)?;
-                                locals.drop_flags.add_place(l.as_ref(self.interner()));
+                                locals.drop_flags.add_place(*l);
                             }
                             StatementKind::Deinit(_) => not_supported!("de-init statement"),
                             StatementKind::StorageLive(_)
@@ -874,7 +874,7 @@ impl<'db> Evaluator<'db> {
                                 )?,
                                 it => not_supported!("unknown function type {it:?}"),
                             };
-                            locals.drop_flags.add_place(destination.as_ref(self.interner()));
+                            locals.drop_flags.add_place(*destination);
                             if let Some(stack_frame) = stack_frame {
                                 self.code_stack.push(my_stack_frame);
                                 current_block_idx = stack_frame.locals.body.start_block;
@@ -995,7 +995,7 @@ impl<'db> Evaluator<'db> {
                     continue;
                 }
                 let (size, align) = self.size_align_of_sized(
-                    it.ty.as_ref(self.interner()),
+                    it.ty,
                     &locals,
                     "no unsized local in extending stack",
                 )?;
@@ -1020,7 +1020,7 @@ impl<'db> Evaluator<'db> {
 
     fn eval_rvalue(
         &mut self,
-        r: &Rvalue,
+        r: &Rvalue<'db>,
         locals: &mut Locals<'db>,
     ) -> Result<'db, IntervalOrOwned> {
         use IntervalOrOwned::*;
@@ -1316,7 +1316,7 @@ impl<'db> Evaluator<'db> {
                 Owned(result.to_le_bytes().to_vec())
             }
             Rvalue::Repeat(it, len) => {
-                let len = match try_const_usize(self.db, len.as_ref(self.interner())) {
+                let len = match try_const_usize(self.db, *len) {
                     Some(it) => it as usize,
                     None => not_supported!("non evaluatable array len in repeat Rvalue"),
                 };
@@ -1340,7 +1340,7 @@ impl<'db> Evaluator<'db> {
                         Owned(r)
                     }
                     AggregateKind::Tuple(ty) => {
-                        let layout = self.layout(ty.as_ref(self.interner()))?;
+                        let layout = self.layout(*ty)?;
                         Owned(self.construct_with_layout(
                             layout.size.bytes_usize(),
                             &layout,
@@ -1361,7 +1361,7 @@ impl<'db> Evaluator<'db> {
                     }
                     AggregateKind::Adt(it, subst) => {
                         let (size, variant_layout, tag) =
-                            self.layout_of_variant(*it, subst.as_ref(self.interner()), locals)?;
+                            self.layout_of_variant(*it, *subst, locals)?;
                         Owned(self.construct_with_layout(
                             size,
                             &variant_layout,
@@ -1370,7 +1370,7 @@ impl<'db> Evaluator<'db> {
                         )?)
                     }
                     AggregateKind::Closure(ty) => {
-                        let layout = self.layout(ty.as_ref(self.interner()))?;
+                        let layout = self.layout(*ty)?;
                         Owned(self.construct_with_layout(
                             layout.size.bytes_usize(),
                             &layout,
@@ -1397,7 +1397,7 @@ impl<'db> Evaluator<'db> {
                     PointerCast::Unsize => {
                         let current_ty = self.operand_ty(operand, locals)?;
                         let addr = self.eval_operand(operand, locals)?;
-                        self.coerce_unsized(addr, current_ty, target_ty.as_ref(self.interner()))?
+                        self.coerce_unsized(addr, current_ty, *target_ty)?
                     }
                     PointerCast::MutToConstPointer | PointerCast::UnsafeFnPointer => {
                         // This is no-op
@@ -1416,11 +1416,8 @@ impl<'db> Evaluator<'db> {
                     let current_ty = self.operand_ty(operand, locals)?;
                     let is_signed = matches!(current_ty.kind(), TyKind::Int(_)).into();
                     let current = pad16(self.eval_operand(operand, locals)?.get(self)?, is_signed);
-                    let dest_size = self.size_of_sized(
-                        target_ty.as_ref(self.interner()),
-                        locals,
-                        "destination of int to int cast",
-                    )?;
+                    let dest_size =
+                        self.size_of_sized(*target_ty, locals, "destination of int to int cast")?;
                     Owned(current[0..dest_size].to_vec())
                 }
                 CastKind::FloatToInt => {
@@ -1442,13 +1439,9 @@ impl<'db> Evaluator<'db> {
                             not_supported!("unstable floating point type f16 and f128");
                         }
                     };
-                    let is_signed =
-                        matches!(target_ty.as_ref(self.interner()).kind(), TyKind::Int(_));
-                    let dest_size = self.size_of_sized(
-                        target_ty.as_ref(self.interner()),
-                        locals,
-                        "destination of float to int cast",
-                    )?;
+                    let is_signed = matches!(target_ty.kind(), TyKind::Int(_));
+                    let dest_size =
+                        self.size_of_sized(*target_ty, locals, "destination of float to int cast")?;
                     let dest_bits = dest_size * 8;
                     let (max, min) = if dest_bits == 128 {
                         (i128::MAX, i128::MIN)
@@ -1481,7 +1474,7 @@ impl<'db> Evaluator<'db> {
                             not_supported!("unstable floating point type f16 and f128");
                         }
                     };
-                    let TyKind::Float(target_ty) = target_ty.as_ref(self.interner()).kind() else {
+                    let TyKind::Float(target_ty) = target_ty.kind() else {
                         not_supported!("invalid float to float cast");
                     };
                     match target_ty {
@@ -1498,7 +1491,7 @@ impl<'db> Evaluator<'db> {
                     let value =
                         pad16(self.eval_operand(operand, locals)?.get(self)?, is_signed.into());
                     let value = u128::from_le_bytes(value);
-                    let TyKind::Float(target_ty) = target_ty.as_ref(self.interner()).kind() else {
+                    let TyKind::Float(target_ty) = target_ty.kind() else {
                         not_supported!("invalid int to float cast");
                     };
                     match target_ty {
@@ -1783,21 +1776,23 @@ impl<'db> Evaluator<'db> {
         Ok(result)
     }
 
-    fn eval_operand(&mut self, it: &Operand, locals: &mut Locals<'db>) -> Result<'db, Interval> {
+    fn eval_operand(
+        &mut self,
+        it: &Operand<'db>,
+        locals: &mut Locals<'db>,
+    ) -> Result<'db, Interval> {
         Ok(match &it.kind {
             OperandKind::Copy(p) | OperandKind::Move(p) => {
-                locals.drop_flags.remove_place(p.as_ref(self.interner()));
+                locals.drop_flags.remove_place(*p);
                 self.eval_place(p, locals)?
             }
             OperandKind::Static(st) => {
                 let addr = self.eval_static(*st, locals)?;
                 Interval::new(addr, self.ptr_size())
             }
-            OperandKind::Constant { konst, .. } => {
-                self.allocate_const_in_heap(locals, konst.as_ref(self.interner()))?
-            }
+            OperandKind::Constant { konst, .. } => self.allocate_const_in_heap(locals, *konst)?,
             OperandKind::Allocation { allocation } => {
-                self.allocate_allocation_in_heap(locals, allocation.as_ref(self.interner()))?
+                self.allocate_allocation_in_heap(locals, *allocation)?
             }
         })
     }
@@ -2026,7 +2021,7 @@ impl<'db> Evaluator<'db> {
         Ok(Interval::new(addr, size))
     }
 
-    fn eval_place(&mut self, p: &StoredPlace, locals: &Locals<'db>) -> Result<'db, Interval> {
+    fn eval_place(&mut self, p: &Place<'db>, locals: &Locals<'db>) -> Result<'db, Interval> {
         let addr = self.place_addr(p, locals)?;
         Ok(Interval::new(
             addr,
@@ -2589,11 +2584,7 @@ impl<'db> Evaluator<'db> {
                 self.param_env.store(),
             )
             .map_err(|it| MirEvalError::MirLowerErrorForClosure(closure, it))?;
-        let closure_data = if mir_body.locals[mir_body.param_locals[0]]
-            .ty
-            .as_ref(self.interner())
-            .as_reference()
-            .is_some()
+        let closure_data = if mir_body.locals[mir_body.param_locals[0]].ty.as_reference().is_some()
         {
             closure_data.addr.to_bytes().to_vec()
         } else {
@@ -2934,12 +2925,12 @@ impl<'db> Evaluator<'db> {
 
     fn drop_place(
         &mut self,
-        place: &StoredPlace,
+        place: &Place<'db>,
         locals: &mut Locals<'db>,
         span: MirSpan,
     ) -> Result<'db, ()> {
         let (addr, ty, metadata) = self.place_addr_and_ty_and_metadata(place, locals)?;
-        if !locals.drop_flags.remove_place(place.as_ref(self.interner())) {
+        if !locals.drop_flags.remove_place(*place) {
             return Ok(());
         }
         let metadata = match metadata {

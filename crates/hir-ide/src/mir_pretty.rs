@@ -24,7 +24,7 @@ use crate::{
     display::{ClosureStyle, DisplayTarget, HirDisplay},
     mir::{
         AggregateKind, BasicBlockId, BorrowKind, LocalId, MirBody, MutBorrowKind, Operand,
-        OperandKind, PlaceElem, PlaceTy, ProjectionElem, Rvalue, StatementKind, StoredPlace,
+        OperandKind, Place, PlaceElem, PlaceTy, ProjectionElem, Rvalue, StatementKind,
         TerminatorKind, UnOp,
     },
     next_solver::{DbInterner, TyKind, infer::DbInternerInferExt},
@@ -224,7 +224,7 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
                 self,
                 "let {}: {};",
                 self.local_name(id).display_test(self.db, self.display_target),
-                self.hir_display(&local.ty.borrow())
+                self.hir_display(&local.ty)
             );
         }
     }
@@ -324,7 +324,7 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
         }
     }
 
-    fn place(&mut self, p: &StoredPlace) {
+    fn place(&mut self, p: &Place<'_>) {
         fn f<'db>(this: &mut MirPrettyCtx<'_, 'db>, local: LocalId, projections: &[PlaceElem]) {
             let Some((last, head)) = projections.split_last() else {
                 // no projection
@@ -357,9 +357,8 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
                         .infer_ctxt()
                         .build(rustc_type_ir::TypingMode::PostAnalysis);
                     let env = this.db.trait_environment(this.body.owner.generic_def(this.db));
-                    let place_ty =
-                        PlaceTy::from_ty(this.body.locals[local].ty.as_ref(infcx.interner))
-                            .multi_projection_ty(&infcx, env, head);
+                    let place_ty = PlaceTy::from_ty(this.body.locals[local].ty)
+                        .multi_projection_ty(&infcx, env, head);
                     if let Some(variant_id) = place_ty.variant_id {
                         let variant_fields = variant_id.fields(this.db);
                         w!(
@@ -407,7 +406,7 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
         f(self, p.local, p.projection.as_slice());
     }
 
-    fn operand(&mut self, r: &Operand) {
+    fn operand(&mut self, r: &Operand<'_>) {
         match &r.kind {
             OperandKind::Copy(p) | OperandKind::Move(p) => {
                 // MIR at the time of writing doesn't have difference between move and copy, so we show them
@@ -415,16 +414,16 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
                 self.place(p);
             }
             OperandKind::Constant { konst, .. } => {
-                w!(self, "Const({})", self.hir_display(&konst.borrow()))
+                w!(self, "Const({})", self.hir_display(&konst))
             }
             OperandKind::Static(s) => w!(self, "Static({:?})", s),
             OperandKind::Allocation { allocation } => {
-                w!(self, "Allocation({})", self.hir_display(&allocation.borrow()))
+                w!(self, "Allocation({})", self.hir_display(&allocation))
             }
         }
     }
 
-    fn rvalue(&mut self, r: &Rvalue) {
+    fn rvalue(&mut self, r: &Rvalue<'_>) {
         match r {
             Rvalue::Use(op) => self.operand(op),
             Rvalue::Ref(r, p) => {
@@ -451,7 +450,7 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
             Rvalue::Repeat(op, len) => {
                 w!(self, "[");
                 self.operand(op);
-                w!(self, "; {}]", len.borrow().display_test(self.db, self.display_target));
+                w!(self, "; {}]", len.display_test(self.db, self.display_target));
             }
             Rvalue::Aggregate(AggregateKind::Adt(_, _), it) => {
                 w!(self, "Adt(");
@@ -476,7 +475,7 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
             Rvalue::Cast(ck, op, ty) => {
                 w!(self, "Cast({ck:?}, ");
                 self.operand(op);
-                w!(self, ", {})", self.hir_display(&ty.borrow()));
+                w!(self, ", {})", self.hir_display(&ty));
             }
             Rvalue::CheckedBinaryOp(b, o1, o2) => {
                 self.operand(o1);
@@ -508,7 +507,7 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
         }
     }
 
-    fn operand_list(&mut self, it: &[Operand]) {
+    fn operand_list(&mut self, it: &[Operand<'_>]) {
         let mut it = it.iter();
         if let Some(first) = it.next() {
             self.operand(first);

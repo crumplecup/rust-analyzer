@@ -219,11 +219,11 @@ impl<'db> MirLowerCtx<'_, 'db> {
                         Rvalue::CheckedBinaryOp(
                             binop,
                             lv,
-                            Operand { kind: OperandKind::Copy(cond_place.store()), span: None },
+                            Operand { kind: OperandKind::Copy(cond_place), span: None },
                         ),
                         pattern.into(),
                     );
-                    let discr = Operand { kind: OperandKind::Copy(discr.store()), span: None };
+                    let discr = Operand { kind: OperandKind::Copy(discr), span: None };
                     self.set_terminator(
                         current,
                         TerminatorKind::SwitchInt {
@@ -265,7 +265,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                         self.push_assignment(
                             current,
                             place_len,
-                            Rvalue::Len(cond_place.store()),
+                            Rvalue::Len(cond_place),
                             pattern.into(),
                         );
                         let else_target =
@@ -276,7 +276,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                                 current,
                                 TerminatorKind::SwitchInt {
                                     discr: Operand {
-                                        kind: OperandKind::Copy(place_len.store()),
+                                        kind: OperandKind::Copy(place_len),
                                         span: None,
                                     },
                                     targets: SwitchTargets::static_if(
@@ -302,15 +302,11 @@ impl<'db> MirLowerCtx<'_, 'db> {
                                 Rvalue::CheckedBinaryOp(
                                     BinOp::Le,
                                     c,
-                                    Operand {
-                                        kind: OperandKind::Copy(place_len.store()),
-                                        span: None,
-                                    },
+                                    Operand { kind: OperandKind::Copy(place_len), span: None },
                                 ),
                                 pattern.into(),
                             );
-                            let discr =
-                                Operand { kind: OperandKind::Copy(discr.store()), span: None };
+                            let discr = Operand { kind: OperandKind::Copy(discr), span: None };
                             self.set_terminator(
                                 current,
                                 TerminatorKind::SwitchInt {
@@ -423,8 +419,8 @@ impl<'db> MirLowerCtx<'_, 'db> {
                         tmp2,
                         Rvalue::CheckedBinaryOp(
                             BinOp::Eq,
-                            Operand { kind: OperandKind::Copy(tmp.store()), span: None },
-                            Operand { kind: OperandKind::Copy(cond_place.store()), span: None },
+                            Operand { kind: OperandKind::Copy(tmp), span: None },
+                            Operand { kind: OperandKind::Copy(cond_place), span: None },
                         ),
                         span,
                     );
@@ -433,7 +429,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                     self.set_terminator(
                         current,
                         TerminatorKind::SwitchInt {
-                            discr: Operand { kind: OperandKind::Copy(tmp2.store()), span: None },
+                            discr: Operand { kind: OperandKind::Copy(tmp2), span: None },
                             targets: SwitchTargets::static_if(1, next, else_target),
                         },
                         span,
@@ -507,7 +503,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                 self.push_assignment(
                     current,
                     lhs_place,
-                    Operand { kind: OperandKind::Copy(cond_place.store()), span: None }.into(),
+                    Operand { kind: OperandKind::Copy(cond_place), span: None }.into(),
                     expr.into(),
                 );
                 (current, current_else)
@@ -545,15 +541,14 @@ impl<'db> MirLowerCtx<'_, 'db> {
             target_place.into(),
             match mode {
                 BindingMode(ByRef::No, _) => {
-                    Operand { kind: OperandKind::Copy(cond_place.store()), span: None }.into()
+                    Operand { kind: OperandKind::Copy(cond_place), span: None }.into()
                 }
                 BindingMode(ByRef::Yes(rustc_ast_ir::Mutability::Not), _) => {
-                    Rvalue::Ref(BorrowKind::Shared, cond_place.store())
+                    Rvalue::Ref(BorrowKind::Shared, cond_place)
                 }
-                BindingMode(ByRef::Yes(rustc_ast_ir::Mutability::Mut), _) => Rvalue::Ref(
-                    BorrowKind::Mut { kind: MutBorrowKind::Default },
-                    cond_place.store(),
-                ),
+                BindingMode(ByRef::Yes(rustc_ast_ir::Mutability::Mut), _) => {
+                    Rvalue::Ref(BorrowKind::Mut { kind: MutBorrowKind::Default }, cond_place)
+                }
             },
             span,
         );
@@ -563,7 +558,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         &mut self,
         current_else: Option<BasicBlockId>,
         current: BasicBlockId,
-        c: Operand,
+        c: Operand<'db>,
         cond_place: Place<'db>,
         pattern: Idx<Pat>,
     ) -> Result<'db, (BasicBlockId, Option<BasicBlockId>)> {
@@ -576,11 +571,11 @@ impl<'db> MirLowerCtx<'_, 'db> {
             Rvalue::CheckedBinaryOp(
                 BinOp::Eq,
                 c,
-                Operand { kind: OperandKind::Copy(cond_place.store()), span: None },
+                Operand { kind: OperandKind::Copy(cond_place), span: None },
             ),
             pattern.into(),
         );
-        let discr = Operand { kind: OperandKind::Copy(discr.store()), span: None };
+        let discr = Operand { kind: OperandKind::Copy(discr), span: None };
         self.set_terminator(
             current,
             TerminatorKind::SwitchInt {
@@ -615,18 +610,13 @@ impl<'db> MirLowerCtx<'_, 'db> {
                 if mode == MatchingMode::Check {
                     let e = self.const_eval_discriminant(v)? as u128;
                     let tmp = self.discr_temp_place(current);
-                    self.push_assignment(
-                        current,
-                        tmp,
-                        Rvalue::Discriminant(cond_place.store()),
-                        span,
-                    );
+                    self.push_assignment(current, tmp, Rvalue::Discriminant(cond_place), span);
                     let next = self.new_basic_block();
                     let else_target = current_else.get_or_insert_with(|| self.new_basic_block());
                     self.set_terminator(
                         current,
                         TerminatorKind::SwitchInt {
-                            discr: Operand { kind: OperandKind::Copy(tmp.store()), span: None },
+                            discr: Operand { kind: OperandKind::Copy(tmp), span: None },
                             targets: SwitchTargets::static_if(e, next, *else_target),
                         },
                         span,

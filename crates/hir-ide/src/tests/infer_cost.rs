@@ -49,7 +49,7 @@ fn read(result: &InferenceResult<'_>) -> usize {
         black_box(ty);
         read += 1;
     }
-    for (_, adjustments) in result.expr_adjustments.iter() {
+    for adjustments in result.expr_adjustments.values() {
         black_box(adjustments);
         read += adjustments.len();
     }

@@ -21,7 +21,9 @@ extern crate self as hir_ty;
 
 pub mod builtin_derive;
 pub mod generics;
+mod held_arena;
 mod held_map;
+pub use held_arena::HeldArena;
 pub use held_map::HeldArenaMap;
 mod infer;
 pub mod inhabitedness;

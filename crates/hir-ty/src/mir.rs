@@ -6,7 +6,7 @@ use hir_def::{
     FieldId, LocalFieldId, StaticId, UnionId, VariantId,
     hir::{BindingId, Expr, ExprId, Ordering, PatId},
 };
-use la_arena::{Arena, ArenaMap, Idx, RawIdx};
+use la_arena::{ArenaMap, Idx, RawIdx};
 use macros::{TypeFoldable, TypeVisitable};
 use rustc_ast_ir::Mutability;
 use rustc_type_ir::{
@@ -18,12 +18,12 @@ use smallvec::{SmallVec, smallvec};
 use stdx::impl_from;
 
 use crate::{
-    CallableDefId, InferBodyId, InferenceResult, MemoryMap, ThinFxHashMap,
+    CallableDefId, HeldArena, InferBodyId, InferenceResult, MemoryMap, ThinFxHashMap,
     db::{HirDatabase, InternedClosureId},
     infer::PointerCast,
     next_solver::{
-        Allocation, AllocationData, DbInterner, ErrorGuaranteed, GenericArgs, ParamEnv,
-        StoredAllocation, StoredConst, StoredGenericArgs, StoredTy, Ty, TyKind,
+        Allocation, AllocationData, Const, DbInterner, ErrorGuaranteed, GenericArgs, ParamEnv, Ty,
+        TyKind,
         infer::{InferCtxt, traits::ObligationCause},
         interned_slice,
         obligation_ctxt::ObligationCtxt,
@@ -46,16 +46,19 @@ pub use monomorphization::{
     monomorphized_mir_body_for_closure_query, monomorphized_mir_body_query,
 };
 
-pub type BasicBlockId = Idx<BasicBlock>;
-pub type LocalId = Idx<Local>;
+/// What a block id is of: the block type, with no lifetime, so an id is held where a handle cannot be.
+pub type BasicBlockId = Idx<BasicBlock<'static>>;
+pub type LocalId = Idx<Local<'static>>;
+pub type BasicBlocks<'db> = HeldArena<BasicBlock<'static>, BasicBlock<'db>>;
+pub type Locals<'db> = HeldArena<Local<'static>, Local<'db>>;
 
 fn return_slot() -> LocalId {
     LocalId::from_raw(RawIdx::from(0))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Local {
-    pub ty: StoredTy,
+#[derive(Debug, Clone, PartialEq, Eq, Hash, SalsaValue)]
+pub struct Local<'db> {
+    pub ty: Ty<'db>,
 }
 
 /// An operand in MIR represents a "value" in Rust, the definition of which is undecided and part of
@@ -76,20 +79,20 @@ pub struct Local {
 /// **Needs clarification:** Is loading a place that has its variant index set well-formed? Miri
 /// currently implements it, but it seems like this may be something to check against in the
 /// validator.
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub struct Operand {
-    pub kind: OperandKind,
+#[derive(Debug, PartialEq, Eq, Clone, SalsaValue)]
+pub struct Operand<'db> {
+    pub kind: OperandKind<'db>,
     // FIXME : This should actually just be of type `MirSpan`.
     span: Option<MirSpan>,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub enum OperandKind {
+#[derive(Debug, PartialEq, Eq, Clone, SalsaValue)]
+pub enum OperandKind<'db> {
     /// Creates a value by loading the given place.
     ///
     /// Before drop elaboration, the type of the place must be `Copy`. After drop elaboration there
     /// is no such requirement.
-    Copy(StoredPlace),
+    Copy(Place<'db>),
 
     /// Creates a value by performing loading the place, just like the `Copy` operand.
     ///
@@ -98,26 +101,25 @@ pub enum OperandKind {
     /// place without first re-initializing it.
     ///
     /// [UCG#188]: https://github.com/rust-lang/unsafe-code-guidelines/issues/188
-    Move(StoredPlace),
+    Move(Place<'db>),
     /// Constants are already semantically values, and remain unchanged.
     Constant {
-        konst: StoredConst,
-        ty: StoredTy,
+        konst: Const<'db>,
+        ty: Ty<'db>,
     },
     Allocation {
-        allocation: StoredAllocation,
+        allocation: Allocation<'db>,
     },
     /// NON STANDARD: This kind of operand returns an immutable reference to that static memory. Rustc
     /// handles it with the `Constant` variant somehow.
     Static(StaticId),
 }
 
-impl<'db> Operand {
+impl<'db> Operand<'db> {
     fn from_concrete_const(data: Box<[u8]>, memory_map: MemoryMap<'db>, ty: Ty<'db>) -> Self {
         Operand {
             kind: OperandKind::Allocation {
-                allocation: Allocation::new(AllocationData { ty, memory: data, memory_map })
-                    .store(),
+                allocation: Allocation::new(AllocationData { ty, memory: data, memory_map }),
             },
             span: None,
         }
@@ -127,7 +129,7 @@ impl<'db> Operand {
         Operand::from_concrete_const(data, MemoryMap::default(), ty)
     }
 
-    fn const_zst(ty: Ty<'db>) -> Operand {
+    fn const_zst(ty: Ty<'db>) -> Operand<'db> {
         Self::from_bytes(Box::default(), ty)
     }
 
@@ -135,7 +137,7 @@ impl<'db> Operand {
         db: &'db dyn HirDatabase,
         func_id: hir_def::FunctionId,
         generic_args: GenericArgs<'db>,
-    ) -> Operand {
+    ) -> Operand<'db> {
         let interner = DbInterner::new_no_crate(db);
         let ty = Ty::new_fn_def(interner, CallableDefId::FunctionId(func_id).into(), generic_args);
         Operand::from_bytes(Box::default(), ty)
@@ -227,32 +229,10 @@ impl<'db> Projection<'db> {
     }
 }
 
-impl StoredProjection {
-    pub fn as_slice(&self) -> &[PlaceElem] {
-        self.borrow().as_slice()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.as_slice().is_empty()
-    }
-}
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, SalsaValue)]
 pub struct Place<'db> {
     pub local: LocalId,
     pub projection: Projection<'db>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct StoredPlace {
-    pub local: LocalId,
-    pub projection: StoredProjection,
-}
-
-impl StoredPlace {
-    pub fn as_ref<'db>(&self, interner: DbInterner<'db>) -> Place<'db> {
-        Place { local: self.local, projection: self.projection.as_ref(interner) }
-    }
 }
 
 impl<'db> Place<'db> {
@@ -274,16 +254,13 @@ impl<'db> Place<'db> {
         Place { local: self.local, projection: self.projection.project(projection) }
     }
 
-    pub fn store(&self) -> StoredPlace {
-        StoredPlace { local: self.local, projection: self.projection.store() }
-    }
     pub fn ty(
         &self,
         body: &MirBody<'db>,
         infcx: &InferCtxt<'db>,
         env: ParamEnv<'db>,
     ) -> PlaceTy<'db> {
-        PlaceTy::from_ty(body.locals[self.local].ty.as_ref(infcx.interner)).multi_projection_ty(
+        PlaceTy::from_ty(body.locals[self.local].ty).multi_projection_ty(
             infcx,
             env,
             self.projection.as_slice(),
@@ -298,15 +275,15 @@ impl<'db> From<LocalId> for Place<'db> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub enum AggregateKind {
+#[derive(Debug, PartialEq, Eq, Clone, SalsaValue)]
+pub enum AggregateKind<'db> {
     /// The type is of the element
-    Array(StoredTy),
+    Array(Ty<'db>),
     /// The type is of the tuple
-    Tuple(StoredTy),
-    Adt(VariantId, StoredGenericArgs),
+    Tuple(Ty<'db>),
+    Adt(VariantId, GenericArgs<'db>),
     Union(UnionId, FieldId),
-    Closure(StoredTy),
+    Closure(Ty<'db>),
     //Coroutine(LocalDefId, SubstsRef, Movability),
 }
 
@@ -379,14 +356,14 @@ impl SwitchTargets {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub struct Terminator {
+#[derive(Debug, PartialEq, Eq, Clone, SalsaValue)]
+pub struct Terminator<'db> {
     pub span: MirSpan,
-    pub kind: TerminatorKind,
+    pub kind: TerminatorKind<'db>,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub enum TerminatorKind {
+#[derive(Debug, PartialEq, Eq, Clone, SalsaValue)]
+pub enum TerminatorKind<'db> {
     /// Block has one successor; we continue execution there.
     Goto { target: BasicBlockId },
 
@@ -400,7 +377,7 @@ pub enum TerminatorKind {
     /// Target values may not appear more than once.
     SwitchInt {
         /// The discriminant value being tested.
-        discr: Operand,
+        discr: Operand<'db>,
 
         targets: SwitchTargets,
     },
@@ -453,7 +430,7 @@ pub enum TerminatorKind {
     /// > The drop glue is executed if, among all statements executed within this `Body`, an assignment to
     /// > the place or one of its "parents" occurred more recently than a move out of it. This does not
     /// > consider indirect assignments.
-    Drop { place: StoredPlace, target: BasicBlockId, unwind: Option<BasicBlockId> },
+    Drop { place: Place<'db>, target: BasicBlockId, unwind: Option<BasicBlockId> },
 
     /// Drops the place and assigns a new value to it.
     ///
@@ -486,8 +463,8 @@ pub enum TerminatorKind {
     ///
     /// Disallowed after drop elaboration.
     DropAndReplace {
-        place: StoredPlace,
-        value: Operand,
+        place: Place<'db>,
+        value: Operand<'db>,
         target: BasicBlockId,
         unwind: Option<BasicBlockId>,
     },
@@ -504,14 +481,14 @@ pub enum TerminatorKind {
     /// [#71117]: https://github.com/rust-lang/rust/issues/71117
     Call {
         /// The function that’s being called.
-        func: Operand,
+        func: Operand<'db>,
         /// Arguments the function is called with.
         /// These are owned by the callee, which is free to modify them.
         /// This allows the memory occupied by "by-value" arguments to be
         /// reused across function calls without duplicating the contents.
-        args: Box<[Operand]>,
+        args: Box<[Operand<'db>]>,
         /// Where the returned value will be written
-        destination: StoredPlace,
+        destination: Place<'db>,
         /// Where to go after this call returns. If none, the call necessarily diverges.
         target: Option<BasicBlockId>,
         /// Cleanups to be done if the call unwinds.
@@ -531,7 +508,7 @@ pub enum TerminatorKind {
     /// necessarily executed even in the case of a panic, for example in `-C panic=abort`. If the
     /// assertion does not fail, execution continues at the specified basic block.
     Assert {
-        cond: Operand,
+        cond: Operand<'db>,
         expected: bool,
         //msg: AssertMessage,
         target: BasicBlockId,
@@ -552,11 +529,11 @@ pub enum TerminatorKind {
     /// **Needs clarification**: What about the evaluation order of the `resume_arg` and `value`?
     Yield {
         /// The value to return.
-        value: Operand,
+        value: Operand<'db>,
         /// Where to resume to.
         resume: BasicBlockId,
         /// The place to store the resume argument in.
-        resume_arg: StoredPlace,
+        resume_arg: Place<'db>,
         /// Cleanup to be done if the coroutine is dropped at this suspend point.
         drop: Option<BasicBlockId>,
     },
@@ -802,8 +779,8 @@ impl From<hir_def::hir::CmpOp> for BinOp {
     }
 }
 
-impl From<Operand> for Rvalue {
-    fn from(x: Operand) -> Self {
+impl<'db> From<Operand<'db>> for Rvalue<'db> {
+    fn from(x: Operand<'db>) -> Self {
         Self::Use(x)
     }
 }
@@ -831,15 +808,15 @@ pub enum CastKind {
     FnPtrToPtr,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub enum Rvalue {
+#[derive(Debug, PartialEq, Eq, Clone, SalsaValue)]
+pub enum Rvalue<'db> {
     /// Yields the operand unchanged
-    Use(Operand),
+    Use(Operand<'db>),
 
     /// Creates an array where each element is the value of the operand.
     ///
     /// Corresponds to source code like `[x; 32]`.
-    Repeat(Operand, StoredConst),
+    Repeat(Operand<'db>, Const<'db>),
 
     /// Creates a reference of the indicated kind to the place.
     ///
@@ -848,7 +825,7 @@ pub enum Rvalue {
     /// exactly what the behavior of this operation should be.
     ///
     /// `Shallow` borrows are disallowed after drop lowering.
-    Ref(BorrowKind, StoredPlace),
+    Ref(BorrowKind, Place<'db>),
 
     /// Creates a pointer/reference to the given thread local.
     ///
@@ -879,7 +856,7 @@ pub enum Rvalue {
     /// If the type of the place is an array, this is the array length. For slices (`[T]`, not
     /// `&[T]`) this accesses the place's metadata to determine the length. This rvalue is
     /// ill-formed for places of other types.
-    Len(StoredPlace),
+    Len(Place<'db>),
 
     /// Performs essentially all of the casts that can be performed via `as`.
     ///
@@ -887,7 +864,7 @@ pub enum Rvalue {
     ///
     /// **FIXME**: Document exactly which `CastKind`s allow which types of casts. Figure out why
     /// `ArrayToPointer` and `MutToConstPointer` are special.
-    Cast(CastKind, Operand, StoredTy),
+    Cast(CastKind, Operand<'db>, Ty<'db>),
 
     // FIXME link to `pointer::offset` when it hits stable.
     /// * `Offset` has the same semantics as `pointer::offset`, except that the second
@@ -919,7 +896,7 @@ pub enum Rvalue {
     /// when the value of right-hand side is negative.
     ///
     /// Other combinations of types and operators are unsupported.
-    CheckedBinaryOp(BinOp, Operand, Operand),
+    CheckedBinaryOp(BinOp, Operand<'db>, Operand<'db>),
 
     /// Computes a value as described by the operation.
     //NullaryOp(NullOp, Ty),
@@ -930,7 +907,7 @@ pub enum Rvalue {
     /// Also does two's-complement arithmetic. Negation requires a signed integer or a float;
     /// bitwise not requires a signed integer, unsigned integer, or bool. Both operation kinds
     /// return a value with the same type as their operand.
-    UnaryOp(UnOp, Operand),
+    UnaryOp(UnOp, Operand<'db>),
 
     /// Computes the discriminant of the place, returning it as an integer of type
     /// `discriminant_ty`. Returns zero for types without discriminant.
@@ -940,7 +917,7 @@ pub enum Rvalue {
     /// variant index; use `discriminant_for_variant` to convert.
     ///
     /// [#91095]: https://github.com/rust-lang/rust/issues/91095
-    Discriminant(StoredPlace),
+    Discriminant(Place<'db>),
 
     /// Creates an aggregate value, like a tuple or struct.
     ///
@@ -950,7 +927,7 @@ pub enum Rvalue {
     ///
     /// Disallowed after deaggregation for all aggregate kinds except `Array` and `Coroutine`. After
     /// coroutine lowering, `Coroutine` aggregate kinds are disallowed too.
-    Aggregate(AggregateKind, Box<[Operand]>),
+    Aggregate(AggregateKind<'db>, Box<[Operand<'db>]>),
 
     /// A CopyForDeref is equivalent to a read from a place at the
     /// codegen level, but is treated specially by drop elaboration. When such a read happens, it
@@ -960,18 +937,18 @@ pub enum Rvalue {
     /// read never happened and just projects further. This allows simplifying various MIR
     /// optimizations and codegen backends that previously had to handle deref operations anywhere
     /// in a place.
-    CopyForDeref(StoredPlace),
+    CopyForDeref(Place<'db>),
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub enum StatementKind {
-    Assign(StoredPlace, Rvalue),
-    FakeRead(StoredPlace),
+#[derive(Debug, PartialEq, Eq, Clone, SalsaValue)]
+pub enum StatementKind<'db> {
+    Assign(Place<'db>, Rvalue<'db>),
+    FakeRead(Place<'db>),
     //SetDiscriminant {
     //    place: Box<Place>,
     //    variant_index: VariantIdx,
     //},
-    Deinit(StoredPlace),
+    Deinit(Place<'db>),
     StorageLive(LocalId),
     StorageDead(LocalId),
     //Retag(RetagKind, Box<Place>),
@@ -979,22 +956,22 @@ pub enum StatementKind {
     //Intrinsic(Box<NonDivergingIntrinsic>),
     Nop,
 }
-impl StatementKind {
-    fn with_span(self, span: MirSpan) -> Statement {
+impl<'db> StatementKind<'db> {
+    fn with_span(self, span: MirSpan) -> Statement<'db> {
         Statement { kind: self, span }
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub struct Statement {
-    pub kind: StatementKind,
+#[derive(Debug, PartialEq, Eq, Clone, SalsaValue)]
+pub struct Statement<'db> {
+    pub kind: StatementKind<'db>,
     pub span: MirSpan,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct BasicBlock {
+#[derive(Debug, Default, Clone, PartialEq, Eq, SalsaValue)]
+pub struct BasicBlock<'db> {
     /// List of statements in this block.
-    pub statements: Vec<Statement>,
+    pub statements: Vec<Statement<'db>>,
 
     /// Terminator for this block.
     ///
@@ -1004,7 +981,7 @@ pub struct BasicBlock {
     /// exception is that certain passes, such as `simplify_cfg`, swap
     /// out the terminator temporarily with `None` while they continue
     /// to recurse over the set of basic blocks.
-    pub terminator: Option<Terminator>,
+    pub terminator: Option<Terminator<'db>>,
 
     /// If true, this block lies on an unwind path. This is used
     /// during codegen where distinct kinds of basic blocks may be
@@ -1015,8 +992,8 @@ pub struct BasicBlock {
 
 #[derive(Debug, Clone, PartialEq, Eq, SalsaValue)]
 pub struct MirBody<'db> {
-    pub basic_blocks: Arena<BasicBlock>,
-    pub locals: Arena<Local>,
+    pub basic_blocks: BasicBlocks<'db>,
+    pub locals: Locals<'db>,
     pub start_block: BasicBlockId,
     pub owner: InferBodyId<'db>,
     pub binding_locals: ArenaMap<BindingId, LocalId>,
@@ -1027,13 +1004,13 @@ pub struct MirBody<'db> {
     pub closures: Vec<InternedClosureId<'db>>,
 }
 
-impl MirBody<'_> {
+impl<'db> MirBody<'db> {
     pub fn local_to_binding_map(&self) -> ArenaMap<LocalId, BindingId> {
         self.binding_locals.iter().map(|(it, y)| (*y, it)).collect()
     }
 
-    fn walk_places(&mut self, mut f: impl FnMut(&mut StoredPlace)) {
-        fn for_operand(op: &mut Operand, f: &mut impl FnMut(&mut StoredPlace)) {
+    fn walk_places(&mut self, mut f: impl FnMut(&mut Place<'db>)) {
+        fn for_operand<'db>(op: &mut Operand<'db>, f: &mut impl FnMut(&mut Place<'db>)) {
             match &mut op.kind {
                 OperandKind::Copy(p) | OperandKind::Move(p) => {
                     f(p);

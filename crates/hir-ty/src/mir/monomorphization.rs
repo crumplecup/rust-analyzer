@@ -15,8 +15,7 @@ use rustc_type_ir::{
 use crate::{
     InferBodyId, ParamEnvAndCrate,
     next_solver::{
-        Allocation, AllocationData, Const, ConstKind, Region, RegionKind, StoredConst,
-        StoredGenericArgs, StoredTy,
+        Allocation, AllocationData, Const, ConstKind, Region, RegionKind, StoredGenericArgs,
     },
     traits::StoredParamEnvAndCrate,
 };
@@ -74,7 +73,7 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'db> {
                 .get(param.index as usize)
                 .and_then(|arg| arg.ty())
                 .ok_or_else(|| {
-                    MirLowerError::GenericArgNotProvided(param.id.into(), self.subst.store())
+                    MirLowerError::GenericArgNotProvided(param.id.into(), self.subst)
                 })?),
             _ => ty.try_super_fold_with(self),
         }
@@ -84,18 +83,22 @@ impl<'db> FallibleTypeFolder<DbInterner<'db>> for Filler<'db> {
         let ConstKind::Param(param) = ct.kind() else {
             return ct.try_super_fold_with(self);
         };
-        self.subst.as_slice().get(param.index as usize).and_then(|arg| arg.konst()).ok_or_else(
-            || MirLowerError::GenericArgNotProvided(param.id.into(), self.subst.store()),
-        )
+        self.subst
+            .as_slice()
+            .get(param.index as usize)
+            .and_then(|arg| arg.konst())
+            .ok_or_else(|| MirLowerError::GenericArgNotProvided(param.id.into(), self.subst))
     }
 
     fn try_fold_region(&mut self, region: Region<'db>) -> Result<Region<'db>, Self::Error> {
         let RegionKind::ReEarlyParam(param) = region.kind() else {
             return Ok(region);
         };
-        self.subst.as_slice().get(param.index as usize).and_then(|arg| arg.region()).ok_or_else(
-            || MirLowerError::GenericArgNotProvided(param.id.into(), self.subst.store()),
-        )
+        self.subst
+            .as_slice()
+            .get(param.index as usize)
+            .and_then(|arg| arg.region())
+            .ok_or_else(|| MirLowerError::GenericArgNotProvided(param.id.into(), self.subst))
     }
 }
 
@@ -106,53 +109,52 @@ impl<'db> Filler<'db> {
         Self { infcx, trait_env: env, subst }
     }
 
-    fn fill_ty(&mut self, t: &mut StoredTy) -> Result<(), MirLowerError<'db>> {
+    fn fill_ty(&mut self, t: &mut Ty<'db>) -> Result<(), MirLowerError<'db>> {
         // Can't deep normalized as that'll try to normalize consts and fail.
-        *t = t.as_ref(self.infcx.interner).try_fold_with(self)?.store();
-        if references_non_lt_error(&t.as_ref(self.infcx.interner)) {
+        *t = t.try_fold_with(self)?;
+        if references_non_lt_error(t) {
             Err(MirLowerError::NotSupported("monomorphization resulted in errors".to_owned()))
         } else {
             Ok(())
         }
     }
 
-    fn fill_const(&mut self, t: &mut StoredConst) -> Result<(), MirLowerError<'db>> {
+    fn fill_const(&mut self, t: &mut Const<'db>) -> Result<(), MirLowerError<'db>> {
         // Can't deep normalized as that'll try to normalize consts and fail.
-        *t = t.as_ref(self.infcx.interner).try_fold_with(self)?.store();
-        if references_non_lt_error(&t.as_ref(self.infcx.interner)) {
+        *t = t.try_fold_with(self)?;
+        if references_non_lt_error(t) {
             Err(MirLowerError::NotSupported("monomorphization resulted in errors".to_owned()))
         } else {
             Ok(())
         }
     }
 
-    fn fill_args(&mut self, t: &mut StoredGenericArgs) -> Result<(), MirLowerError<'db>> {
+    fn fill_args(&mut self, t: &mut GenericArgs<'db>) -> Result<(), MirLowerError<'db>> {
         // Can't deep normalized as that'll try to normalize consts and fail.
-        *t = t.as_ref(self.infcx.interner).try_fold_with(self)?.store();
-        if references_non_lt_error(&t.as_ref(self.infcx.interner)) {
+        *t = t.try_fold_with(self)?;
+        if references_non_lt_error(t) {
             Err(MirLowerError::NotSupported("monomorphization resulted in errors".to_owned()))
         } else {
             Ok(())
         }
     }
 
-    fn fill_operand(&mut self, op: &mut Operand) -> Result<(), MirLowerError<'db>> {
+    fn fill_operand(&mut self, op: &mut Operand<'db>) -> Result<(), MirLowerError<'db>> {
         match &mut op.kind {
             OperandKind::Constant { konst, ty } => {
                 self.fill_const(konst)?;
                 self.fill_ty(ty)?;
             }
             OperandKind::Allocation { allocation } => {
-                let alloc = allocation.as_ref(self.infcx.interner);
-                let mut ty = alloc.ty.store();
+                let alloc = *allocation;
+                let mut ty = alloc.ty;
                 self.fill_ty(&mut ty)?;
                 *allocation = Allocation::new(AllocationData {
-                    ty: ty.as_ref(self.infcx.interner),
+                    ty,
                     memory: alloc.memory.clone(),
                     // FIXME: Do we need to fill the memory map too?
                     memory_map: alloc.memory_map.clone(),
-                })
-                .store();
+                });
             }
             OperandKind::Copy(_) | OperandKind::Move(_) | OperandKind::Static(_) => (),
         }

@@ -42,30 +42,29 @@ use crate::{
     layout::LayoutError,
     method_resolution::CandidateId,
     mir::{
-        AggregateKind, Arena, BasicBlock, BasicBlockId, BinOp, BorrowKind, CastKind, Expr,
-        FieldIndex, GenericArgs, Idx, InferenceResult, Local, LocalId, MemoryMap, MirBody, MirSpan,
-        Mutability, Operand, PlaceElem, PointerCast, Projection, ProjectionElem, Rvalue, Statement,
-        StatementKind, StoredPlace, SwitchTargets, Terminator, TerminatorKind, Ty, UnOp, VariantId,
-        return_slot,
+        AggregateKind, BasicBlock, BasicBlockId, BasicBlocks, BinOp, BorrowKind, CastKind, Expr,
+        FieldIndex, GenericArgs, Idx, InferenceResult, Local, LocalId, Locals, MemoryMap, MirBody,
+        MirSpan, Mutability, Operand, Place, PlaceElem, PointerCast, Projection, ProjectionElem,
+        Rvalue, Statement, StatementKind, SwitchTargets, Terminator, TerminatorKind, Ty, UnOp,
+        VariantId, return_slot,
     },
     next_solver::{
-        Const, DbInterner, ParamConst, ParamEnv, Region, StoredGenericArgs, StoredTy, TyKind,
-        TypingMode, UnevaluatedConst,
+        Const, DbInterner, ParamConst, ParamEnv, Region, TyKind, TypingMode, UnevaluatedConst,
         infer::{DbInternerInferExt, InferCtxt},
     },
 };
 
-use super::{OperandKind, Place};
+use super::OperandKind;
 
 mod as_place;
 mod pattern_matching;
 
 #[derive(Debug, Clone)]
-struct LoopBlocks {
+struct LoopBlocks<'db> {
     begin: BasicBlockId,
     /// `None` for loops that are not terminating
     end: Option<BasicBlockId>,
-    place: StoredPlace,
+    place: Place<'db>,
     drop_scope_index: usize,
 }
 
@@ -79,9 +78,9 @@ struct MirLowerCtx<'a, 'db> {
     result: MirBody<'db>,
     owner: InferBodyId<'db>,
     store_owner: ExpressionStoreOwnerId,
-    current_loop_blocks: Option<LoopBlocks>,
-    labeled_loop_blocks: FxHashMap<LabelId, LoopBlocks>,
-    discr_temp: Option<StoredPlace>,
+    current_loop_blocks: Option<LoopBlocks<'db>>,
+    labeled_loop_blocks: FxHashMap<LabelId, LoopBlocks<'db>>,
+    discr_temp: Option<Place<'db>>,
     db: &'db dyn HirDatabase,
     store: &'a ExpressionStore,
     infer: &'a InferenceResult<'db>,
@@ -108,7 +107,7 @@ pub enum MirLowerError<'db> {
     RecordLiteralWithoutPath,
     UnresolvedMethod(String),
     UnresolvedField,
-    UnsizedTemporary(StoredTy),
+    UnsizedTemporary(Ty<'db>),
     MissingFunctionDefinition(InferBodyId<'db>, ExprId),
     HasErrors,
     /// This should never happen. Type mismatch should catch everything.
@@ -122,11 +121,11 @@ pub enum MirLowerError<'db> {
     LangItemNotFound,
     MutatingRvalue,
     UnresolvedLabel,
-    UnresolvedUpvar(StoredPlace),
+    UnresolvedUpvar(Place<'db>),
     InaccessibleLocal,
 
     // monomorphization errors:
-    GenericArgNotProvided(GenericParamId, StoredGenericArgs),
+    GenericArgNotProvided(GenericParamId, GenericArgs<'db>),
 }
 
 /// A token to ensuring that each drop scope is popped at most once, thanks to the compiler that checks moves.
@@ -195,13 +194,13 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         store: &'a ExpressionStore,
         infer: &'a InferenceResult<'db>,
     ) -> Self {
-        let mut basic_blocks = Arena::new();
+        let mut basic_blocks = BasicBlocks::new();
         let start_block = basic_blocks.alloc(BasicBlock {
             statements: vec![],
             terminator: None,
             is_cleanup: false,
         });
-        let locals = Arena::new();
+        let locals = Locals::new();
         let binding_locals: ArenaMap<BindingId, LocalId> = ArenaMap::new();
         let mir = MirBody {
             basic_blocks,
@@ -250,9 +249,9 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
 
     fn temp(&mut self, ty: Ty<'db>, current: BasicBlockId, span: MirSpan) -> Result<'db, LocalId> {
         if matches!(ty.kind(), TyKind::Slice(_) | TyKind::Dynamic(..)) {
-            return Err(MirLowerError::UnsizedTemporary(ty.store()));
+            return Err(MirLowerError::UnsizedTemporary(ty));
         }
-        let l = self.result.locals.alloc(Local { ty: ty.store() });
+        let l = self.result.locals.alloc(Local { ty });
         self.push_storage_live_for_local(l, current, span)?;
         Ok(l)
     }
@@ -261,7 +260,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         &mut self,
         expr_id: ExprId,
         current: BasicBlockId,
-    ) -> Result<'db, Option<(Operand, BasicBlockId)>> {
+    ) -> Result<'db, Option<(Operand<'db>, BasicBlockId)>> {
         if !self.has_adjustments(expr_id)
             && let Expr::Literal(l) = &self.store[expr_id]
         {
@@ -271,10 +270,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         let Some((p, current)) = self.lower_expr_as_place(current, expr_id, true)? else {
             return Ok(None);
         };
-        Ok(Some((
-            Operand { kind: OperandKind::Copy(p.store()), span: Some(expr_id.into()) },
-            current,
-        )))
+        Ok(Some((Operand { kind: OperandKind::Copy(p), span: Some(expr_id.into()) }, current)))
     }
 
     fn lower_expr_to_place_with_adjust(
@@ -299,7 +295,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     self.push_assignment(
                         current,
                         place,
-                        Operand { kind: OperandKind::Copy(p.store()), span: None }.into(),
+                        Operand { kind: OperandKind::Copy(p), span: None }.into(),
                         expr_id.into(),
                     );
                     Ok(Some(current))
@@ -325,8 +321,8 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                         place,
                         Rvalue::Cast(
                             CastKind::PointerCoercion(*cast),
-                            Operand { kind: OperandKind::Copy(p.store()), span: None },
-                            last.target.store(),
+                            Operand { kind: OperandKind::Copy(p), span: None },
+                            last.target,
                         ),
                         expr_id.into(),
                     );
@@ -351,7 +347,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
             return Ok(None);
         };
         let bk = BorrowKind::from_rustc_mutability(m);
-        self.push_assignment(current, place, Rvalue::Ref(bk, p.store()), expr_id.into());
+        self.push_assignment(current, place, Rvalue::Ref(bk, p), expr_id.into());
         Ok(Some(current))
     }
 
@@ -433,7 +429,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                         self.push_assignment(
                             current,
                             place,
-                            Operand { kind: OperandKind::Copy(temp.store()), span: None }.into(),
+                            Operand { kind: OperandKind::Copy(temp), span: None }.into(),
                             expr_id.into(),
                         );
                         Ok(Some(current))
@@ -476,9 +472,8 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                                     konst: Const::new_param(
                                         self.interner(),
                                         ParamConst { id: p, index },
-                                    )
-                                    .store(),
-                                    ty: self.db.const_param_ty(p).store(),
+                                    ),
+                                    ty: self.db.const_param_ty(p),
                                 },
                                 span: None,
                             }),
@@ -726,12 +721,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                             .as_ref()
                             .ok_or(MirLowerError::BreakWithoutLoop)?,
                     };
-                    let Some(c) = self.lower_expr_to_place(
-                        expr,
-                        loop_data.place.as_ref(self.interner()),
-                        current,
-                    )?
-                    else {
+                    let Some(c) = self.lower_expr_to_place(expr, loop_data.place, current)? else {
                         return Ok(None);
                     };
                     current = c;
@@ -810,7 +800,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                             operands[u32::from(field_id.into_raw()) as usize] = Some(op);
                         }
                         let rvalue = Rvalue::Aggregate(
-                            AggregateKind::Adt(variant_id, subst.store()),
+                            AggregateKind::Adt(variant_id, subst),
                             match spread_place {
                                 Some(sp) if let VariantId::StructId(_) = variant_id => operands
                                     .into_iter()
@@ -821,10 +811,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                                             let p = sp.project(ProjectionElem::Field(FieldIndex(
                                                 i as u32,
                                             )));
-                                            Operand {
-                                                kind: OperandKind::Copy(p.store()),
-                                                span: None,
-                                            }
+                                            Operand { kind: OperandKind::Copy(p), span: None }
                                         }
                                     })
                                     .collect(),
@@ -893,12 +880,12 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                             self.push_assignment(
                                 current,
                                 discr_place,
-                                Rvalue::Discriminant(enum_place.store()),
+                                Rvalue::Discriminant(enum_place),
                                 expr_id.into(),
                             );
                             (
                                 Operand {
-                                    kind: OperandKind::Copy(discr_place.store()),
+                                    kind: OperandKind::Copy(discr_place),
                                     span: Some(expr_id.into()),
                                 },
                                 discr_ty,
@@ -917,7 +904,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     } else {
                         cast_kind(self.db, source_ty, target_ty)?
                     };
-                    (Rvalue::Cast(cast_kind, it, target_ty.store()), current)
+                    (Rvalue::Cast(cast_kind, it, target_ty), current)
                 };
                 self.push_assignment(current, place, rvalue, expr_id.into());
                 Ok(Some(current))
@@ -927,7 +914,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     return Ok(None);
                 };
                 let bk = BorrowKind::from_hir_mutability(*mutability);
-                self.push_assignment(current, place, Rvalue::Ref(bk, p.store()), expr_id.into());
+                self.push_assignment(current, place, Rvalue::Ref(bk, p), expr_id.into());
                 Ok(Some(current))
             }
             Expr::Field { .. }
@@ -941,7 +928,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                 self.push_assignment(
                     current,
                     place,
-                    Operand { kind: OperandKind::Copy(p.store()), span: None }.into(),
+                    Operand { kind: OperandKind::Copy(p), span: None }.into(),
                     expr_id.into(),
                 );
                 Ok(Some(current))
@@ -1034,7 +1021,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     };
                     let r_value = Rvalue::CheckedBinaryOp(
                         op.into(),
-                        Operand { kind: OperandKind::Copy(lhs_place.store()), span: None },
+                        Operand { kind: OperandKind::Copy(lhs_place), span: None },
                         rhs_op,
                     );
                     self.push_assignment(current, lhs_place, r_value, expr_id.into());
@@ -1131,18 +1118,17 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     else {
                         not_supported!("non-local capture");
                     };
-                    Ok(StoredPlace {
+                    Ok(Place {
                         local: this.binding_local(local)?,
                         projection: Projection::new_from_iter(convert_closure_capture_projections(
                             self.db, place,
-                        ))
-                        .store(),
+                        )),
                     })
                 };
 
                 for (place, _, sources) in &closure_data.fake_reads {
                     let p = convert_place(self, place)?;
-                    self.push_fake_read(current, p.as_ref(self.interner()), span(sources));
+                    self.push_fake_read(current, p, span(sources));
                 }
 
                 let captures = closure_data.min_captures.values().flatten();
@@ -1161,8 +1147,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                                 Rvalue::Ref(BorrowKind::from_hir(bk), p),
                                 capture_span,
                             );
-                            operands
-                                .push(Operand { kind: OperandKind::Move(tmp.store()), span: None });
+                            operands.push(Operand { kind: OperandKind::Move(tmp), span: None });
                         }
                         UpvarCapture::ByValue => {
                             operands.push(Operand { kind: OperandKind::Move(p), span: None })
@@ -1173,7 +1158,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                 self.push_assignment(
                     current,
                     place,
-                    Rvalue::Aggregate(AggregateKind::Closure(ty.store()), operands.into()),
+                    Rvalue::Aggregate(AggregateKind::Closure(ty), operands.into()),
                     expr_id.into(),
                 );
                 Ok(Some(current))
@@ -1194,7 +1179,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     return Ok(None);
                 };
                 let r = Rvalue::Aggregate(
-                    AggregateKind::Tuple(self.expr_ty_without_adjust(expr_id).store()),
+                    AggregateKind::Tuple(self.expr_ty_without_adjust(expr_id)),
                     values,
                 );
                 self.push_assignment(current, place, r, expr_id.into());
@@ -1224,7 +1209,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     else {
                         return Ok(None);
                     };
-                    let r = Rvalue::Aggregate(AggregateKind::Array(elem_ty.store()), values);
+                    let r = Rvalue::Aggregate(AggregateKind::Array(elem_ty), values);
                     self.push_assignment(current, place, r, expr_id.into());
                     Ok(Some(current))
                 }
@@ -1242,7 +1227,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                             ));
                         }
                     };
-                    let r = Rvalue::Repeat(init, len.store());
+                    let r = Rvalue::Repeat(init, len);
                     self.push_assignment(current, place, r, expr_id.into());
                     Ok(Some(current))
                 }
@@ -1290,7 +1275,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         &mut self,
         ty: Ty<'db>,
         loc: &ExprId,
-    ) -> Result<'db, Operand> {
+    ) -> Result<'db, Operand<'db>> {
         match &self.store[*loc] {
             Expr::Literal(l) => self.lower_literal_to_operand(ty, l),
             Expr::Path(c) => {
@@ -1321,7 +1306,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         }
     }
 
-    fn lower_literal_to_operand(&mut self, ty: Ty<'db>, l: &Literal) -> Result<'db, Operand> {
+    fn lower_literal_to_operand(&mut self, ty: Ty<'db>, l: &Literal) -> Result<'db, Operand<'db>> {
         let size = || {
             self.db
                 .layout_of_ty(
@@ -1396,7 +1381,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         &mut self,
         subst: GenericArgs<'db>,
         const_id: GeneralConstId<'db>,
-    ) -> Result<'db, Operand> {
+    ) -> Result<'db, Operand<'db>> {
         let konst = Const::new_unevaluated(
             self.interner(),
             UnevaluatedConst { def: const_id.into(), args: subst },
@@ -1407,10 +1392,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
             GeneralConstId::AnonConstId(id) => id.loc(self.db).ty.get(),
         };
         let ty = ty.instantiate(self.interner(), subst).skip_norm_wip();
-        Ok(Operand {
-            kind: OperandKind::Constant { konst: konst.store(), ty: ty.store() },
-            span: None,
-        })
+        Ok(Operand { kind: OperandKind::Constant { konst, ty }, span: None })
     }
 
     fn write_bytes_to_place(
@@ -1431,7 +1413,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         prev_block: BasicBlockId,
         place: Place<'db>,
         ty: Ty<'db>,
-        fields: Box<[Operand]>,
+        fields: Box<[Operand<'db>]>,
         span: MirSpan,
     ) -> Result<'db, BasicBlockId> {
         let subst = match ty.kind() {
@@ -1441,7 +1423,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         self.push_assignment(
             prev_block,
             place,
-            Rvalue::Aggregate(AggregateKind::Adt(variant_id.into(), subst.store()), fields),
+            Rvalue::Aggregate(AggregateKind::Adt(variant_id.into(), subst), fields),
             span,
         );
         Ok(prev_block)
@@ -1451,7 +1433,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         &mut self,
         current: BasicBlockId,
         variant_id: EnumVariantId,
-    ) -> Result<'db, (Operand, Ty<'db>, BasicBlockId)> {
+    ) -> Result<'db, (Operand<'db>, Ty<'db>, BasicBlockId)> {
         let discriminant = self.const_eval_discriminant(variant_id)?;
         let discr_ty = Ty::new_int(self.interner(), rustc_type_ir::IntTy::I128);
         let operand = Operand::from_bytes(Box::new(discriminant.to_le_bytes()), discr_ty);
@@ -1460,7 +1442,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
 
     fn lower_call_and_args(
         &mut self,
-        func: Operand,
+        func: Operand<'db>,
         args: impl Iterator<Item = ExprId>,
         place: Place<'db>,
         mut current: BasicBlockId,
@@ -1485,8 +1467,8 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
 
     fn lower_call(
         &mut self,
-        func: Operand,
-        args: Box<[Operand]>,
+        func: Operand<'db>,
+        args: Box<[Operand<'db>]>,
         place: Place<'db>,
         current: BasicBlockId,
         is_uninhabited: bool,
@@ -1498,7 +1480,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
             TerminatorKind::Call {
                 func,
                 args,
-                destination: place.store(),
+                destination: place,
                 target: b,
                 cleanup: None,
                 from_hir_call: true,
@@ -1512,7 +1494,12 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         self.result.basic_blocks[source].terminator.is_none()
     }
 
-    fn set_terminator(&mut self, source: BasicBlockId, terminator: TerminatorKind, span: MirSpan) {
+    fn set_terminator(
+        &mut self,
+        source: BasicBlockId,
+        terminator: TerminatorKind<'db>,
+        span: MirSpan,
+    ) {
         self.result.basic_blocks[source].terminator = Some(Terminator { span, kind: terminator });
     }
 
@@ -1534,27 +1521,27 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         ty.unwrap_or_else(|| self.expr_ty_without_adjust(e))
     }
 
-    fn push_statement(&mut self, block: BasicBlockId, statement: Statement) {
+    fn push_statement(&mut self, block: BasicBlockId, statement: Statement<'db>) {
         self.result.basic_blocks[block].statements.push(statement);
     }
 
     fn push_fake_read(&mut self, block: BasicBlockId, p: Place<'db>, span: MirSpan) {
-        self.push_statement(block, StatementKind::FakeRead(p.store()).with_span(span));
+        self.push_statement(block, StatementKind::FakeRead(p).with_span(span));
     }
 
     fn push_assignment(
         &mut self,
         block: BasicBlockId,
         place: Place<'db>,
-        rvalue: Rvalue,
+        rvalue: Rvalue<'db>,
         span: MirSpan,
     ) {
-        self.push_statement(block, StatementKind::Assign(place.store(), rvalue).with_span(span));
+        self.push_statement(block, StatementKind::Assign(place, rvalue).with_span(span));
     }
 
     fn discr_temp_place(&mut self, current: BasicBlockId) -> Place<'db> {
         match &self.discr_temp {
-            Some(it) => it.as_ref(self.interner()),
+            Some(it) => *it,
             None => {
                 // FIXME: rustc's ty is dependent on the adt type, maybe we need to do that as well
                 let discr_ty = Ty::new_int(self.interner(), rustc_type_ir::IntTy::I128);
@@ -1562,7 +1549,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     .temp(discr_ty, current, MirSpan::Unknown)
                     .expect("discr_ty is never unsized")
                     .into();
-                self.discr_temp = Some(tmp.store());
+                self.discr_temp = Some(tmp);
                 tmp
             }
         }
@@ -1580,7 +1567,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         let prev = self.current_loop_blocks.replace(LoopBlocks {
             begin,
             end: None,
-            place: place.store(),
+            place,
             drop_scope_index: self.drop_scopes.len(),
         });
         let prev_label = if let Some(label) = label {
@@ -1684,7 +1671,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         tail: Option<ExprId>,
         place: Place<'db>,
         span: MirSpan,
-    ) -> Result<'db, Option<Idx<BasicBlock>>> {
+    ) -> Result<'db, Option<BasicBlockId>> {
         let scope = self.push_drop_scope();
         for statement in statements.iter() {
             match statement {
@@ -1767,7 +1754,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         let base_param_count = self.result.param_locals.len();
         let self_binding = match self_binding {
             Some((self_binding, ty)) => {
-                let local_id = self.result.locals.alloc(Local { ty: ty.store() });
+                let local_id = self.result.locals.alloc(Local { ty });
                 self.drop_scopes.last_mut().unwrap().locals.push(local_id);
                 self.result.binding_locals.insert(self_binding, local_id);
                 self.result.param_locals.push(local_id);
@@ -1776,7 +1763,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
             None => None,
         };
         self.result.param_locals.extend(params.clone().map(|(it, ty)| {
-            let local_id = self.result.locals.alloc(Local { ty: ty.store() });
+            let local_id = self.result.locals.alloc(Local { ty });
             self.drop_scopes.last_mut().unwrap().locals.push(local_id);
             if let Pat::Bind { id, subpat: None } = self.store[it]
                 && matches!(
@@ -1794,10 +1781,9 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                 continue;
             }
             if !self.result.binding_locals.contains_idx(id) {
-                self.result.binding_locals.insert(
-                    id,
-                    self.result.locals.alloc(Local { ty: self.infer.binding_ty(id).store() }),
-                );
+                self.result
+                    .binding_locals
+                    .insert(id, self.result.locals.alloc(Local { ty: self.infer.binding_ty(id) }));
             }
         }
         let mut current = self.result.start_block;
@@ -1921,22 +1907,15 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
     fn emit_drop_and_storage_dead_for_scope(
         &mut self,
         scope: &DropScope,
-        current: &mut Idx<BasicBlock>,
+        current: &mut BasicBlockId,
         span: MirSpan,
     ) {
         for &l in scope.locals.iter().rev() {
-            if !self.infcx.type_is_copy_modulo_regions(
-                self.env,
-                self.result.locals[l].ty.as_ref(self.interner()),
-            ) {
+            if !self.infcx.type_is_copy_modulo_regions(self.env, self.result.locals[l].ty) {
                 let prev = std::mem::replace(current, self.new_basic_block());
                 self.set_terminator(
                     prev,
-                    TerminatorKind::Drop {
-                        place: Place::from(l).store(),
-                        target: *current,
-                        unwind: None,
-                    },
+                    TerminatorKind::Drop { place: Place::from(l), target: *current, unwind: None },
                     span,
                 );
             }
@@ -2018,7 +1997,7 @@ pub fn mir_body_for_closure_query<'db>(
     let mut ctx = MirLowerCtx::new(db, body_owner, store, infer);
 
     // 0 is return local
-    ctx.result.locals.alloc(Local { ty: infer.expr_ty(*root).store() });
+    ctx.result.locals.alloc(Local { ty: infer.expr_ty(*root) });
     let closure_local = ctx.result.locals.alloc(Local {
         ty: match kind {
             rustc_type_ir::ClosureKind::FnOnce => infer.expr_ty(expr),
@@ -2034,8 +2013,7 @@ pub fn mir_body_for_closure_query<'db>(
                 infer.expr_ty(expr),
                 Mutability::Not,
             ),
-        }
-        .store(),
+        },
     });
     ctx.result.param_locals.push(closure_local);
     let sig = infer.closures_data[&expr].liberated_sig.get();
@@ -2055,29 +2033,20 @@ pub fn mir_body_for_closure_query<'db>(
     let mut upvar_map: FxHashMap<LocalId, Vec<(&CapturedPlace<'db>, LocalId)>> =
         FxHashMap::default();
     for (capture_idx, capture) in captures.enumerate() {
-        let capture_local = ctx.result.locals.alloc(Local { ty: capture.captured_ty(db).store() });
+        let capture_local = ctx.result.locals.alloc(Local { ty: capture.captured_ty(db) });
         ctx.push_storage_live_for_local(capture_local, current, MirSpan::Unknown)?;
         let mut projections = Vec::with_capacity(usize::from(is_by_ref_closure) + 1);
         if is_by_ref_closure {
             projections.push(ProjectionElem::Deref);
         }
         projections.push(ProjectionElem::Field(FieldIndex(capture_idx as u32)));
-        let capture_param_place = StoredPlace {
-            local: closure_local,
-            projection: Projection::new_from_slice(&projections).store(),
-        };
-        let capture_local_place = StoredPlace {
-            local: capture_local,
-            projection: Projection::new_from_slice(&[]).store(),
-        };
+        let capture_param_place =
+            Place { local: closure_local, projection: Projection::new_from_slice(&projections) };
+        let capture_local_place =
+            Place { local: capture_local, projection: Projection::new_from_slice(&[]) };
         let capture_local_rvalue =
             Rvalue::Use(Operand { kind: OperandKind::Move(capture_param_place), span: None });
-        ctx.push_assignment(
-            current,
-            capture_local_place.as_ref(ctx.interner()),
-            capture_local_rvalue,
-            MirSpan::Unknown,
-        );
+        ctx.push_assignment(current, capture_local_place, capture_local_rvalue, MirSpan::Unknown);
 
         let local = capture.captured_local();
         let local = ctx.binding_local(local)?;
@@ -2140,10 +2109,9 @@ pub fn mir_body_for_closure_query<'db>(
                             .iter()
                             .copied()
                             .chain(mir_projections[skip_projections_up_to..].iter().copied()),
-                    )
-                    .store();
+                    );
                 }
-                None => err = Some(mir_place.clone()),
+                None => err = Some(*mir_place),
             }
         }
     });
@@ -2272,7 +2240,7 @@ pub fn lower_to_mir_with_store<'db>(
     }
     let mut ctx = MirLowerCtx::new(db, owner, store, infer);
     // 0 is return local
-    ctx.result.locals.alloc(Local { ty: ctx.expr_ty_after_adjustments(root_expr).store() });
+    ctx.result.locals.alloc(Local { ty: ctx.expr_ty_after_adjustments(root_expr) });
     let expected_binding_owner =
         if matches!(owner, InferBodyId::DefWithBodyId(_)) { None } else { Some(root_expr) };
     let binding_picker = |b: BindingId| ctx.store.binding_owner(b) == expected_binding_owner;
