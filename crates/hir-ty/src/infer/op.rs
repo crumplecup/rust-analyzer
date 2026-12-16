@@ -214,7 +214,7 @@ impl<'db> InferenceContext<'db> {
                     let mutbl = AutoBorrowMutability::new(mutbl, AllowTwoPhase::Yes);
                     let autoref = Adjustment {
                         kind: Adjust::Borrow(AutoBorrow::Ref(mutbl)),
-                        target: method.sig.inputs_and_output.inputs()[0].store(),
+                        target: method.sig.inputs_and_output.inputs()[0],
                     };
                     self.write_expr_adj(lhs_expr, Box::new([autoref]));
                 }
@@ -228,7 +228,7 @@ impl<'db> InferenceContext<'db> {
 
                     let autoref = Adjustment {
                         kind: Adjust::Borrow(AutoBorrow::Ref(mutbl)),
-                        target: method.sig.inputs_and_output.inputs()[1].store(),
+                        target: method.sig.inputs_and_output.inputs()[1],
                     };
                     // HACK(eddyb) Bypass checks due to reborrows being in
                     // some cases applied on the RHS, on top of which we need

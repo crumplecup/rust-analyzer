@@ -65,7 +65,7 @@ impl<'db> InferenceContext<'db> {
                 oprnd_expr,
                 Box::new([Adjustment {
                     kind: Adjust::Borrow(AutoBorrow::Ref(AutoBorrowMutability::Not)),
-                    target: method.sig.inputs_and_output.inputs()[0].store(),
+                    target: method.sig.inputs_and_output.inputs()[0],
                 }]),
             );
         } else {
@@ -158,8 +158,7 @@ impl<'db> InferenceContext<'db> {
                 {
                     adjustments.push(Adjustment {
                         kind: Adjust::Borrow(AutoBorrow::Ref(AutoBorrowMutability::Not)),
-                        target: Ty::new_imm_ref(autoderef.ctx().interner(), region, adjusted_ty)
-                            .store(),
+                        target: Ty::new_imm_ref(autoderef.ctx().interner(), region, adjusted_ty),
                     });
                 } else {
                     panic!("input to index is not a ref?");
@@ -167,7 +166,7 @@ impl<'db> InferenceContext<'db> {
                 if unsize {
                     adjustments.push(Adjustment {
                         kind: Adjust::Pointer(PointerCast::Unsize),
-                        target: method.sig.inputs_and_output.inputs()[0].store(),
+                        target: method.sig.inputs_and_output.inputs()[0],
                     });
                 }
                 autoderef.ctx().write_expr_adj(base_expr, adjustments.into_boxed_slice());
@@ -318,9 +317,9 @@ impl<'db> InferenceContext<'db> {
                         allow_two_phase_borrow: AllowTwoPhase::No,
                     };
                     adjustment.kind = Adjust::Borrow(AutoBorrow::Ref(mutbl));
-                    adjustment.target = Ty::new_ref(interner, region, source, mutbl.into()).store();
+                    adjustment.target = Ty::new_ref(interner, region, source, mutbl.into());
                 }
-                source = adjustment.target.as_ref(interner);
+                source = adjustment.target;
             }
 
             // If we have an autoref followed by unsizing at the end, fix the unsize target.
@@ -330,7 +329,7 @@ impl<'db> InferenceContext<'db> {
                 Adjustment { kind: Adjust::Pointer(PointerCast::Unsize), ref mut target },
             ] = adjustments[..]
             {
-                *target = method.sig.inputs_and_output.inputs()[0].store();
+                *target = method.sig.inputs_and_output.inputs()[0];
             }
         }
     }

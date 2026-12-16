@@ -269,18 +269,6 @@ macro_rules! impl_stored_interned_slice {
         // names, nothing that goes stale.
         unsafe impl salsa::SalsaValue for $stored_name {}
 
-        impl $crate::next_solver::interner::AsRefIn for $stored_name {
-            type Of<'db> = $name<'db>;
-
-            /// What an inference result stored, as a value of the borrow of the database that the
-            /// result is of: a result is made with that borrow (`InferenceResult::new`), and holds what
-            /// it stored for as long, as the memo of a query does.
-            #[inline]
-            fn as_ref_in<'db>(&self, of: &$crate::infer::InferenceResult<'db>) -> $name<'db> {
-                $name { interned: self.interned.as_ref_alive(of) }
-            }
-        }
-
         impl std::fmt::Debug for $stored_name {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 self.borrow().fmt(f)
@@ -327,13 +315,6 @@ macro_rules! impl_foldable_for_interned_slice {
     };
 }
 pub(crate) use impl_foldable_for_interned_slice;
-
-/// A stored value as a value of the borrow of the database that an inference result is of.
-pub(crate) trait AsRefIn {
-    type Of<'db>;
-
-    fn as_ref_in<'db>(&self, of: &crate::infer::InferenceResult<'db>) -> Self::Of<'db>;
-}
 
 macro_rules! impl_foldable_for_stored_type {
     ($name:ident) => {
@@ -399,18 +380,6 @@ macro_rules! impl_stored_interned {
             #[inline]
             pub fn leak(self) -> $name<'static> {
                 $name { interned: self.interned.leak() }
-            }
-        }
-
-        impl $crate::next_solver::interner::AsRefIn for $stored_name {
-            type Of<'db> = $name<'db>;
-
-            /// What an inference result stored, as a value of the borrow of the database that the
-            /// result is of: a result is made with that borrow (`InferenceResult::new`), and holds what
-            /// it stored for as long, as the memo of a query does.
-            #[inline]
-            fn as_ref_in<'db>(&self, of: &$crate::infer::InferenceResult<'db>) -> $name<'db> {
-                $name { interned: self.interned.as_ref_alive(of) }
             }
         }
 

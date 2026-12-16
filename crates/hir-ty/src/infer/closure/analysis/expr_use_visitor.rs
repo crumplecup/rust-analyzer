@@ -843,12 +843,12 @@ impl<'a, 'db, D: Delegate<'db>> ExprUseVisitor<'a, 'db, D> {
         Ok(())
     }
 
-    fn expr_adjustments(&self, expr: ExprId) -> SmallVec<[Adjustment; 5]> {
+    fn expr_adjustments(&self, expr: ExprId) -> SmallVec<[Adjustment<'db>; 5]> {
         // Due to borrowck problems, we cannot borrow the adjustments, unfortunately.
         self.cx.result.expr_adjustment(expr).unwrap_or_default().into()
     }
 
-    fn pat_adjustments(&self, pat: PatId) -> SmallVec<[PatAdjustment; 5]> {
+    fn pat_adjustments(&self, pat: PatId) -> SmallVec<[PatAdjustment<'db>; 5]> {
         // Due to borrowck problems, we cannot borrow the adjustments, unfortunately.
         self.cx.result.pat_adjustment(pat).unwrap_or_default().into()
     }
@@ -1259,7 +1259,7 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         if let Some(vec) = self.cx.result.pat_adjustment(pat) {
             if let Some(first_adjust) = vec.first() {
                 debug!("pat_ty(pat={:?}) found adjustment `{:?}`", pat, first_adjust);
-                return Ok(first_adjust.source.as_ref(self.cx.infcx().interner));
+                return Ok(first_adjust.source);
             }
         } else if let Pat::Ref { pat: subpat, .. } = self.cx.store[pat]
             && self.cx.result.is_skipped_ref_pat(pat)
@@ -1310,7 +1310,11 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
 
     /// This recursion helper avoids going through *too many*
     /// adjustments, since *only* non-overloaded deref recurses.
-    fn cat_expr_(&mut self, expr: ExprId, adjustments: &[Adjustment]) -> Result<PlaceWithOrigin> {
+    fn cat_expr_(
+        &mut self,
+        expr: ExprId,
+        adjustments: &[Adjustment<'db>],
+    ) -> Result<PlaceWithOrigin> {
         match adjustments.split_last() {
             None => self.cat_expr_unadjusted(expr),
             Some((adjustment, previous)) => {
@@ -1323,7 +1327,7 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         &mut self,
         expr: ExprId,
         previous: PlaceWithOrigin,
-        adjustment: &Adjustment,
+        adjustment: &Adjustment<'db>,
     ) -> Result<PlaceWithOrigin> {
         self.cat_expr_adjusted_with(expr, |_this| Ok(previous), adjustment)
     }
@@ -1332,15 +1336,12 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
         &mut self,
         expr: ExprId,
         previous: F,
-        adjustment: &Adjustment,
+        adjustment: &Adjustment<'db>,
     ) -> Result<PlaceWithOrigin>
     where
         F: FnOnce(&mut Self) -> Result<PlaceWithOrigin>,
     {
-        let target = self
-            .cx
-            .infcx()
-            .resolve_vars_if_possible(adjustment.target.as_ref(self.cx.infcx().interner));
+        let target = self.cx.infcx().resolve_vars_if_possible(adjustment.target);
         match adjustment.kind {
             Adjust::Deref(overloaded) => {
                 // Equivalent to *expr or something similar.
@@ -1611,7 +1612,7 @@ impl<'db, D: Delegate<'db>> ExprUseVisitor<'_, 'db, D> {
                     // result of the deref.
                     op(self, place_with_id.clone(), CatPatternPat::DerefPat { inner: pat })?;
                     let target_ty = match adjusts.peek() {
-                        Some(next_adjust) => next_adjust.source.as_ref(self.cx.infcx().interner),
+                        Some(next_adjust) => next_adjust.source,
                         // At the end of the deref chain, we get `pat`'s scrutinee.
                         None => self.pat_ty_unadjusted(pat)?,
                     };

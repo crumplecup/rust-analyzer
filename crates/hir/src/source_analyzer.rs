@@ -437,7 +437,7 @@ impl<'db> SourceAnalyzer<'db> {
         if let Pat::Bind { id, .. } = self.store()?[pat_id.as_pat()?] { Some(id) } else { None }
     }
 
-    pub(crate) fn expr_adjustments(&self, expr: &ast::Expr) -> Option<&[Adjustment]> {
+    pub(crate) fn expr_adjustments(&self, expr: &ast::Expr) -> Option<&'db [Adjustment<'db>]> {
         // It is safe to omit destructuring assignments here because they have no adjustments (neither
         // expressions nor patterns).
         let expr_id = self.expr_id(expr.clone())?.as_expr()?;
@@ -540,38 +540,30 @@ impl<'db> SourceAnalyzer<'db> {
         }
     }
 
-    pub(crate) fn type_of_expr(
-        &self,
-        db: &'db dyn HirDatabase,
-        expr: &ast::Expr,
-    ) -> Option<(Type<'db>, Option<Type<'db>>)> {
+    pub(crate) fn type_of_expr(&self, expr: &ast::Expr) -> Option<(Type<'db>, Option<Type<'db>>)> {
         let expr_id = self.expr_id(expr.clone())?;
         let infer = self.infer()?;
         let coerced = expr_id
             .as_expr()
             .and_then(|expr_id| infer.expr_adjustment(expr_id))
-            .and_then(|adjusts| adjusts.last().map(|adjust| adjust.target.as_ref(db)));
+            .and_then(|adjusts| adjusts.last().map(|adjust| adjust.target));
         let ty = infer.expr_or_pat_ty(expr_id);
         let mk_ty = |ty: Ty<'db>| self.ty(ty);
         Some((mk_ty(ty), coerced.map(mk_ty)))
     }
 
-    pub(crate) fn type_of_pat(
-        &self,
-        db: &'db dyn HirDatabase,
-        pat: &ast::Pat,
-    ) -> Option<(Type<'db>, Option<Type<'db>>)> {
+    pub(crate) fn type_of_pat(&self, pat: &ast::Pat) -> Option<(Type<'db>, Option<Type<'db>>)> {
         let expr_or_pat_id = self.pat_id(pat)?;
         let infer = self.infer()?;
         let coerced = match expr_or_pat_id {
             ExprOrPatId::ExprId(idx) => infer
                 .expr_adjustment(idx)
                 .and_then(|adjusts| adjusts.last())
-                .map(|adjust| adjust.target.as_ref(db)),
+                .map(|adjust| adjust.target),
             ExprOrPatId::PatId(idx) => infer
                 .pat_adjustment(idx)
                 .and_then(|adjusts| adjusts.last())
-                .map(|adjust| adjust.source.as_ref(db)),
+                .map(|adjust| adjust.source),
         };
 
         let ty = infer.expr_or_pat_ty(expr_or_pat_id);
@@ -621,18 +613,14 @@ impl<'db> SourceAnalyzer<'db> {
             }
         })
     }
-    pub(crate) fn pattern_adjustments(
-        &self,
-        db: &'db dyn HirDatabase,
-        pat: &ast::Pat,
-    ) -> Option<SmallVec<[Type<'db>; 1]>> {
+    pub(crate) fn pattern_adjustments(&self, pat: &ast::Pat) -> Option<SmallVec<[Type<'db>; 1]>> {
         let pat_id = self.pat_id(pat)?;
         let infer = self.infer()?;
         Some(
             infer
                 .pat_adjustment(pat_id.as_pat()?)?
                 .iter()
-                .map(|adjust| self.ty(adjust.source.as_ref(db)))
+                .map(|adjust| self.ty(adjust.source))
                 .collect(),
         )
     }
@@ -692,7 +680,7 @@ impl<'db> SourceAnalyzer<'db> {
         db: &'db dyn HirDatabase,
         call: &ast::Expr,
     ) -> Option<Callable<'db>> {
-        let (orig, adjusted) = self.type_of_expr(db, &call.clone())?;
+        let (orig, adjusted) = self.type_of_expr(&call.clone())?;
         adjusted.unwrap_or(orig).as_callable(db)
     }
 

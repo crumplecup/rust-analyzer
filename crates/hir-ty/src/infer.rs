@@ -77,7 +77,6 @@ use span::Edition;
 use stdx::never;
 use thin_vec::ThinVec;
 
-use crate::next_solver::interner::AsRefIn as _;
 use crate::{
     HeldArenaMap, ImplTraitId, IncorrectGenericsLenKind, InferBodyId, PathLoweringDiagnostic, Span,
     TargetFeatures, ThinFxHashMap, ThinFxHashSet, ValueTyDefId,
@@ -612,23 +611,20 @@ pub enum ExplicitDropMethodUseKind {
 ///    At some point, of course, `Box` should move out of the compiler, in which
 ///    case this is analogous to transforming a struct. E.g., Box<[i32; 4]> ->
 ///    Box<[i32]> is an `Adjust::Unsize` with the target `Box<[i32]>`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct Adjustment {
+#[derive(
+    Clone, Debug, PartialEq, Eq, Hash, salsa::Retained, serde::Serialize, serde::Deserialize,
+)]
+pub struct Adjustment<'db> {
     pub kind: Adjust,
-    pub target: StoredTy,
+    pub target: Ty<'db>,
 }
 
-impl Adjustment {
-    pub fn borrow<'db>(
-        interner: DbInterner<'db>,
-        m: Mutability,
-        ty: Ty<'db>,
-        lt: Region<'db>,
-    ) -> Self {
+impl<'db> Adjustment<'db> {
+    pub fn borrow(interner: DbInterner<'db>, m: Mutability, ty: Ty<'db>, lt: Region<'db>) -> Self {
         let ty = Ty::new_ref(interner, lt, ty, m);
         Adjustment {
             kind: Adjust::Borrow(AutoBorrow::Ref(AutoBorrowMutability::new(m, AllowTwoPhase::No))),
-            target: ty.store(),
+            target: ty,
         }
     }
 }
@@ -653,7 +649,9 @@ pub enum AllowTwoPhase {
     No,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, SerializeIndexed, serde::Deserialize)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue, SerializeIndexed, serde::Deserialize,
+)]
 pub enum Adjust {
     /// Go from ! to any type.
     NeverToAny,
@@ -740,16 +738,18 @@ pub enum PointerCast {
 
 /// Represents an implicit coercion applied to the scrutinee of a match before testing a pattern
 /// against it. Currently, this is used only for implicit dereferences.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PatAdjustment {
+#[derive(Debug, Clone, PartialEq, Eq, salsa::Retained, serde::Serialize, serde::Deserialize)]
+pub struct PatAdjustment<'db> {
     pub kind: PatAdjust,
     /// The type of the scrutinee before the adjustment is applied, or the "adjusted type" of the
     /// pattern.
-    pub source: StoredTy,
+    pub source: Ty<'db>,
 }
 
 /// Represents implicit coercions of patterns' types, rather than values' types.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, SerializeIndexed, serde::Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Debug, salsa::SalsaValue, SerializeIndexed, serde::Deserialize,
+)]
 pub enum PatAdjust {
     /// An implicit dereference before matching, such as when matching the pattern `0` against a
     /// scrutinee of type `&u8` or `&mut u8`.
@@ -799,9 +799,9 @@ pub struct InferenceResult<'db> {
     // FIXME: Remove this, change it to be in `InferenceContext`:
     nodes_with_type_mismatches: ThinFxHashSet<ExprOrPatIdPacked>,
 
-    pub expr_adjustments: FxHashMap<ExprId, Box<[Adjustment]>>,
+    pub expr_adjustments: FxHashMap<ExprId, Box<[Adjustment<'db>]>>,
     /// Stores the types which were implicitly dereferenced in pattern binding modes.
-    pub pat_adjustments: ThinFxHashMap<PatId, Vec<PatAdjustment>>,
+    pub pat_adjustments: ThinFxHashMap<PatId, Vec<PatAdjustment<'db>>>,
     /// Stores the binding mode (`ref` in `let ref x = 2`) of bindings.
     ///
     /// This one is tied to the `PatId` instead of `BindingId`, because in some rare cases, a binding in an
@@ -827,11 +827,6 @@ pub struct InferenceResult<'db> {
 
     defined_anon_consts: ThinVec<AnonConstId<'db>>,
 }
-
-// SAFETY: A result is made with the borrow of the database that it is of (`InferenceResult::new`), and
-// holds what it stored for as long, as the memo of a query does: a collection of the interned values
-// needs `salsa::Exclusive`, which is a mutable borrow of the database, so none runs while it is alive.
-unsafe impl<'db> intern::Alive<'db> for InferenceResult<'db> {}
 
 #[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ClosureData {
@@ -1263,17 +1258,17 @@ impl<'db> InferenceResult<'db> {
                     Adjustment {
                         kind: Adjust::NeverToAny,
                         target,
-                    } if target.as_ref_in(self).is_never()
+                    } if target.is_never()
                 )
             })
         }) {
-            Some(adjustment) => Some(adjustment.target.as_ref_in(self)),
+            Some(adjustment) => Some(adjustment.target),
             None => self.type_of_expr.get(id).copied(),
         }
     }
     pub fn type_of_pat_with_adjust(&self, id: PatId) -> Ty<'db> {
         match self.pat_adjustments.get(&id).and_then(|adjustments| adjustments.last()) {
-            Some(adjusted) => adjusted.source.as_ref_in(self),
+            Some(adjusted) => adjusted.source,
             None => self.pat_ty(id),
         }
     }
@@ -1289,11 +1284,11 @@ impl<'db> InferenceResult<'db> {
         self.tuple_field_access_types[id.0 as usize]
     }
 
-    pub fn pat_adjustment(&self, id: PatId) -> Option<&[PatAdjustment]> {
+    pub fn pat_adjustment(&self, id: PatId) -> Option<&[PatAdjustment<'db>]> {
         self.pat_adjustments.get(&id).map(|it| &**it)
     }
 
-    pub fn expr_adjustment(&self, id: ExprId) -> Option<&[Adjustment]> {
+    pub fn expr_adjustment(&self, id: ExprId) -> Option<&[Adjustment<'db>]> {
         self.expr_adjustments.get(&id).map(|it| &**it)
     }
 
@@ -1934,7 +1929,7 @@ impl<'db> InferenceContext<'db> {
         self.result.type_of_expr.insert(expr, ty);
     }
 
-    pub(crate) fn write_expr_adj(&mut self, expr: ExprId, adjustments: Box<[Adjustment]>) {
+    pub(crate) fn write_expr_adj(&mut self, expr: ExprId, adjustments: Box<[Adjustment<'db>]>) {
         if adjustments.is_empty() {
             return;
         }
@@ -1947,7 +1942,7 @@ impl<'db> InferenceContext<'db> {
                     ) => {
                         // NeverToAny coercion can target any type, so instead of adding a new
                         // adjustment on top we can change the target.
-                        *target = new_target.clone();
+                        *target = *new_target;
                     }
                     _ => {
                         *entry.get_mut() = adjustments;
@@ -2305,7 +2300,7 @@ impl<'db> InferenceContext<'db> {
         if let Some(it) = self.result.expr_adjustments.get(&e)
             && let Some(it) = it.last()
         {
-            ty = Some(it.target.as_ref(self.interner()));
+            ty = Some(it.target);
         }
         ty.unwrap_or_else(|| self.expr_ty(e))
     }

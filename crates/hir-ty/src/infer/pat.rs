@@ -323,7 +323,7 @@ impl<'db> InferenceContext<'db> {
                 pat_id,
                 pat_id,
                 derefed_tys.iter().filter_map(|adjust| match adjust.kind {
-                    PatAdjust::OverloadedDeref => Some(adjust.source.as_ref(self.interner())),
+                    PatAdjust::OverloadedDeref => Some(adjust.source),
                     PatAdjust::BuiltinDeref => None,
                 }),
             );
@@ -411,10 +411,11 @@ impl<'db> InferenceContext<'db> {
 
                 debug!("current discriminant is Ref, inserting implicit deref");
                 // Preserve the reference type. We'll need it later during THIR lowering.
-                self.result.pat_adjustments.entry(pat).or_default().push(PatAdjustment {
-                    kind: PatAdjust::BuiltinDeref,
-                    source: expected.store(),
-                });
+                self.result
+                    .pat_adjustments
+                    .entry(pat)
+                    .or_default()
+                    .push(PatAdjustment { kind: PatAdjust::BuiltinDeref, source: expected });
 
                 // Use the old pat info to keep `current_depth` to its old value.
                 let new_pat_info = self.adjust_pat_info(inner_mutability, pat_info);
@@ -587,7 +588,7 @@ impl<'db> InferenceContext<'db> {
         // stable with lots of `&`s and a low recursion limit, if anyone's done that.
         if pat_adjustments.len() < self.resolver.top_level_def_map().recursion_limit() as usize {
             // Preserve the smart pointer type for THIR lowering and closure upvar analysis.
-            pat_adjustments.push(PatAdjustment { kind: pat_adjust_kind, source: expected.store() });
+            pat_adjustments.push(PatAdjustment { kind: pat_adjust_kind, source: expected });
         } else {
             // FIXME: Emit an error.
             inner_ty = self.types.types.error;

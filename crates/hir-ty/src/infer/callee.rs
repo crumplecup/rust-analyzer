@@ -263,7 +263,7 @@ impl<'db> InferenceContext<'db> {
         call_expr: ExprId,
         adjusted_ty: Ty<'db>,
         opt_arg_exprs: Option<&[ExprId]>,
-    ) -> Option<(Option<Adjustment>, MethodCallee<'db>)> {
+    ) -> Option<(Option<Adjustment<'db>>, MethodCallee<'db>)> {
         // HACK(async_closures): For async closures, prefer `AsyncFn*`
         // over `Fn*`, since all async closures implement `FnOnce`, but
         // choosing that over `AsyncFn`/`AsyncFnMut` would be more restrictive.
@@ -342,7 +342,7 @@ impl<'db> InferenceContext<'db> {
 
                     autoref = Some(Adjustment {
                         kind: Adjust::Borrow(AutoBorrow::Ref(mutbl)),
-                        target: method.sig.inputs_and_output.inputs()[0].store(),
+                        target: method.sig.inputs_and_output.inputs()[0],
                     });
                 }
 
@@ -536,7 +536,7 @@ pub(crate) struct DeferredCallResolution<'db> {
     call_expr: ExprId,
     callee_expr: ExprId,
     closure_ty: Ty<'db>,
-    adjustments: Vec<Adjustment>,
+    adjustments: Vec<Adjustment<'db>>,
     fn_sig: FnSig<'db>,
 }
 

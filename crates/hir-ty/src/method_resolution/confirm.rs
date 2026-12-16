@@ -46,7 +46,7 @@ struct ConfirmContext<'a, 'db> {
 pub(crate) struct ConfirmResult<'db> {
     pub(crate) callee: MethodCallee<'db>,
     pub(crate) illegal_sized_bound: bool,
-    pub(crate) adjustments: Box<[Adjustment]>,
+    pub(crate) adjustments: Box<[Adjustment<'db>]>,
 }
 
 impl<'db> InferenceContext<'db> {
@@ -179,7 +179,7 @@ impl<'a, 'db> ConfirmContext<'a, 'db> {
         &mut self,
         unadjusted_self_ty: Ty<'db>,
         pick: &probe::Pick<'db>,
-    ) -> (Ty<'db>, Box<[Adjustment]>) {
+    ) -> (Ty<'db>, Box<[Adjustment<'db>]>) {
         // Commit the autoderefs by calling `autoderef` again, but this
         // time writing the results into the various typeck results.
         let mut autoderef =
@@ -203,10 +203,8 @@ impl<'a, 'db> ConfirmContext<'a, 'db> {
                 // for two-phase borrows.
                 let mutbl = AutoBorrowMutability::new(mutbl, AllowTwoPhase::Yes);
 
-                adjustments.push(Adjustment {
-                    kind: Adjust::Borrow(AutoBorrow::Ref(mutbl)),
-                    target: target.store(),
-                });
+                adjustments
+                    .push(Adjustment { kind: Adjust::Borrow(AutoBorrow::Ref(mutbl)), target });
 
                 if unsize {
                     let unsized_ty = if let TyKind::Array(elem_ty, _) = base_ty.kind() {
@@ -218,10 +216,8 @@ impl<'a, 'db> ConfirmContext<'a, 'db> {
                         )
                     };
                     target = Ty::new_ref(self.interner(), region, unsized_ty, mutbl.into());
-                    adjustments.push(Adjustment {
-                        kind: Adjust::Pointer(PointerCast::Unsize),
-                        target: target.store(),
-                    });
+                    adjustments
+                        .push(Adjustment { kind: Adjust::Pointer(PointerCast::Unsize), target });
                 }
             }
             Some(probe::AutorefOrPtrAdjustment::ToConstPtr) => {
@@ -235,7 +231,7 @@ impl<'a, 'db> ConfirmContext<'a, 'db> {
 
                 adjustments.push(Adjustment {
                     kind: Adjust::Pointer(PointerCast::MutToConstPointer),
-                    target: target.store(),
+                    target,
                 });
             }
             None => {}

@@ -282,7 +282,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         expr_id: ExprId,
         place: Place<'db>,
         current: BasicBlockId,
-        adjustments: &[Adjustment],
+        adjustments: &[Adjustment<'db>],
     ) -> Result<'db, Option<BasicBlockId>> {
         match adjustments.split_last() {
             Some((last, rest)) => match &last.kind {
@@ -326,7 +326,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                         Rvalue::Cast(
                             CastKind::PointerCoercion(*cast),
                             Operand { kind: OperandKind::Copy(p.store()), span: None },
-                            last.target.clone(),
+                            last.target.store(),
                         ),
                         expr_id.into(),
                     );
@@ -342,7 +342,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         expr_id: ExprId,
         place: Place<'db>,
         current: BasicBlockId,
-        rest: &[Adjustment],
+        rest: &[Adjustment<'db>],
         m: Mutability,
     ) -> Result<'db, Option<BasicBlockId>> {
         let Some((p, current)) =
@@ -1529,7 +1529,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         if let Some(it) = self.infer.expr_adjustments.get(&e)
             && let Some(it) = it.last()
         {
-            ty = Some(it.target.as_ref(self.interner()));
+            ty = Some(it.target);
         }
         ty.unwrap_or_else(|| self.expr_ty_without_adjust(e))
     }

@@ -28,11 +28,11 @@ impl<'db> MirLowerCtx<'_, 'db> {
         &mut self,
         expr_id: ExprId,
         prev_block: BasicBlockId,
-        adjustments: &[Adjustment],
+        adjustments: &[Adjustment<'db>],
     ) -> Result<'db, Option<(Place<'db>, BasicBlockId)>> {
         let ty = adjustments
             .last()
-            .map(|it| it.target.as_ref(self.interner()))
+            .map(|it| it.target)
             .unwrap_or_else(|| self.expr_ty_without_adjust(expr_id));
         let place = self.temp(ty, prev_block, expr_id.into())?.into();
         let Some(current) =
@@ -48,7 +48,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         current: BasicBlockId,
         expr_id: ExprId,
         upgrade_rvalue: bool,
-        adjustments: &[Adjustment],
+        adjustments: &[Adjustment<'db>],
     ) -> Result<'db, Option<(Place<'db>, BasicBlockId)>> {
         let try_rvalue = |this: &mut MirLowerCtx<'_, 'db>| {
             if !upgrade_rvalue {
@@ -85,9 +85,9 @@ impl<'db> MirLowerCtx<'_, 'db> {
                         current,
                         r,
                         rest.last()
-                            .map(|it| it.target.as_ref(self.interner()))
+                            .map(|it| it.target)
                             .unwrap_or_else(|| self.expr_ty_without_adjust(expr_id)),
-                        last.target.as_ref(self.interner()),
+                        last.target,
                         expr_id.into(),
                         match od.0 {
                             Mutability::Mut => true,

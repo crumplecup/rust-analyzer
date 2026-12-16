@@ -1733,13 +1733,12 @@ impl<'db> SemanticsImpl<'db> {
 
         let analyzer = self.analyze(expr.syntax())?;
 
-        let (mut source_ty, _) = analyzer.type_of_expr(self.db, expr)?;
+        let (mut source_ty, _) = analyzer.type_of_expr(expr)?;
 
         analyzer.expr_adjustments(expr).map(|it| {
             it.iter()
                 .map(|adjust| {
-                    let target =
-                        analyzer.ty(adjust.target.as_ref(DbInterner::new_no_crate(self.db)));
+                    let target = analyzer.ty(adjust.target);
                     let kind = match adjust.kind {
                         hir_ide::Adjust::NeverToAny => Adjust::NeverToAny,
                         hir_ide::Adjust::Deref(Some(hir_ide::OverloadedDeref(m))) => {
@@ -1772,13 +1771,13 @@ impl<'db> SemanticsImpl<'db> {
 
     pub fn type_of_expr(&self, expr: &ast::Expr) -> Option<TypeInfo<'db>> {
         self.analyze(expr.syntax())?
-            .type_of_expr(self.db, expr)
+            .type_of_expr(expr)
             .map(|(ty, coerced)| TypeInfo { original: ty, adjusted: coerced })
     }
 
     pub fn type_of_pat(&self, pat: &ast::Pat) -> Option<TypeInfo<'db>> {
         self.analyze(pat.syntax())?
-            .type_of_pat(self.db, pat)
+            .type_of_pat(pat)
             .map(|(ty, coerced)| TypeInfo { original: ty, adjusted: coerced })
     }
 
@@ -1794,9 +1793,7 @@ impl<'db> SemanticsImpl<'db> {
     }
 
     pub fn pattern_adjustments(&self, pat: &ast::Pat) -> SmallVec<[Type<'db>; 1]> {
-        self.analyze(pat.syntax())
-            .and_then(|it| it.pattern_adjustments(self.db, pat))
-            .unwrap_or_default()
+        self.analyze(pat.syntax()).and_then(|it| it.pattern_adjustments(pat)).unwrap_or_default()
     }
 
     pub fn binding_mode_of_pat(&self, pat: &ast::IdentPat) -> Option<BindingMode> {

@@ -76,7 +76,7 @@ impl<'db> InferenceContext<'db> {
         if ty.is_never() {
             if let Some(adjustments) = self.result.expr_adjustments.get(&expr) {
                 return if let [Adjustment { kind: Adjust::NeverToAny, target }] = &**adjustments {
-                    target.as_ref(self.interner())
+                    *target
                 } else {
                     self.err_ty()
                 };
@@ -293,7 +293,7 @@ impl<'db> InferenceContext<'db> {
         if ty.is_never() {
             if let Some(adjustments) = self.result.expr_adjustments.get(&expr) {
                 return if let [Adjustment { kind: Adjust::NeverToAny, target }] = &**adjustments {
-                    target.as_ref(self.interner())
+                    *target
                 } else {
                     self.err_ty()
                 };
@@ -1589,7 +1589,7 @@ impl<'db> InferenceContext<'db> {
         field_expr: ExprId,
         receiver_ty: Ty<'db>,
         name: &Name,
-    ) -> Option<(Ty<'db>, Either<FieldId, TupleFieldId>, Vec<Adjustment>, bool)> {
+    ) -> Option<(Ty<'db>, Either<FieldId, TupleFieldId>, Vec<Adjustment<'db>>, bool)> {
         let interner = self.interner();
         let mut autoderef = self.table.autoderef_with_tracking(receiver_ty, field_expr.into());
         let mut private_field = None;
