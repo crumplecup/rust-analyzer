@@ -209,3 +209,48 @@ fn aliased_and_impl_types_that_only_a_memo_holds_are_kept_by_the_walk() {
     assert!(report.traced >= 2 * count, "the walk found {}", report.traced);
     assert_eq!(aliased(&db), before);
 }
+
+/// The signatures of functions and the traits that impls implement, which a memo holds as handles.
+fn signed(db: &TestDB) -> String {
+    use hir_ty::db::HirDatabase;
+    crate::attach_db(db, || {
+        let mut out = String::new();
+        for krate in all_crates(db).iter() {
+            let def_map = crate_def_map(db, *krate);
+            for (module_id, _) in def_map.modules() {
+                super::visit_module(db, def_map, module_id, &mut |def| {
+                    if let ModuleDefId::FunctionId(it) = def {
+                        out += &format!(
+                            "{it:?}: {:?}\n",
+                            db.callable_item_signature(hir_def::CallableDefId::FunctionId(it))
+                                .skip_binder()
+                        );
+                    }
+                });
+                for imp in def_map[module_id].scope.impls() {
+                    out += &format!("{imp:?}: {:?}\n", db.impl_trait_with_diagnostics(imp));
+                }
+            }
+        }
+        out
+    })
+}
+
+#[test]
+fn signatures_and_trait_refs_that_only_a_memo_holds_are_kept_by_the_walk() {
+    let count = 30;
+    let mut text =
+        String::from("//- /main.rs crate:main\npub trait T<const N: usize> {}\npub struct S;\n");
+    for n in 1..=count {
+        text += &format!("pub fn f{n}(x: [u8; {n}]) -> [u16; {n}] {{ loop {{}} }}\n");
+        text += &format!("impl T<{n}> for S {{}}\n");
+    }
+    let mut db = TestDB::with_files(&text);
+    let before = signed(&db);
+    assert_eq!(before.lines().count(), 2 * count);
+
+    let report = collect(&mut db);
+    assert!(report.collected, "this is the only database of its process (run under nextest)");
+    assert!(report.traced >= 2 * count, "the walk found {}", report.traced);
+    assert_eq!(signed(&db), before);
+}

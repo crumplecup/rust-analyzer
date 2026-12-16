@@ -72,10 +72,11 @@ use crate::{
         AliasTy, Binder, BoundConst, BoundExistentialPredicates, BoundTy, BoundVarKinds,
         BoundVariableKind, Clause, ClauseKind, Clauses, Const, ConstKind, DbInterner, DefaultAny,
         EarlyBinder, EarlyParamRegion, ErrorGuaranteed, FnSigKind, FxIndexMap, GenericArg,
-        GenericArgKind, GenericArgs, ParamConst, ParamEnv, PatList, Pattern, PolyFnSig, Predicate,
-        Region, RegionKind, StoredClauses, StoredConst, StoredEarlyBinder, StoredGenericArg,
-        StoredGenericArgs, StoredPolyFnSig, StoredTraitRef, StoredTy, TraitPredicate, TraitRef, Ty,
-        Tys, Unnormalized, abi::Safety, default_types, mk_param, util::BottomUpFolder,
+        GenericArgKind, GenericArgs, HeldPolyFnSig, HeldTraitRef, ParamConst, ParamEnv, PatList,
+        Pattern, PolyFnSig, Predicate, Region, RegionKind, StoredClauses, StoredConst,
+        StoredEarlyBinder, StoredGenericArg, StoredGenericArgs, StoredPolyFnSig, StoredTy,
+        TraitPredicate, TraitRef, Ty, Tys, Unnormalized, abi::Safety, default_types, mk_param,
+        util::BottomUpFolder,
     },
 };
 
@@ -1494,14 +1495,14 @@ pub(crate) fn impl_trait_query<'db>(
 ) -> Option<EarlyBinder<'db, TraitRef<'db>>> {
     impl_trait_with_diagnostics(db, impl_id)
         .as_ref()
-        .map(|it| it.value.get(DbInterner::new_no_crate(db)))
+        .map(|it| EarlyBinder::bind(it.value.get(DbInterner::new_no_crate(db))))
 }
 
 #[salsa::tracked(returns(ref), cycle_result = impl_trait_with_diagnostics_cycle_result)]
 pub(crate) fn impl_trait_with_diagnostics<'db>(
     db: &'db dyn HirDatabase,
     impl_id: ImplId,
-) -> Option<TyLoweringResult<'db, StoredEarlyBinder<StoredTraitRef>>> {
+) -> Option<TyLoweringResult<'db, HeldTraitRef<'db>>> {
     let impl_data = ImplSignature::of(db, impl_id);
     let resolver = impl_id.resolver(db);
     let generics = OnceCell::new();
@@ -1518,14 +1519,14 @@ pub(crate) fn impl_trait_with_diagnostics<'db>(
     let self_ty = db.impl_self_ty(impl_id).skip_binder();
     let target_trait = impl_data.target_trait?;
     let trait_ref = ctx.lower_trait_ref(target_trait, self_ty)?;
-    Some(TyLoweringResult::from_ctx(StoredEarlyBinder::bind(StoredTraitRef::new(trait_ref)), ctx))
+    Some(TyLoweringResult::from_ctx(HeldTraitRef::new(trait_ref), ctx))
 }
 
 pub(crate) fn impl_trait_with_diagnostics_cycle_result<'db>(
     _db: &'db dyn HirDatabase,
     _: salsa::Id,
     _impl_id: ImplId,
-) -> Option<TyLoweringResult<'db, StoredEarlyBinder<StoredTraitRef>>> {
+) -> Option<TyLoweringResult<'db, HeldTraitRef<'db>>> {
     None
 }
 
@@ -3083,7 +3084,7 @@ pub(crate) fn callable_item_signature<'db>(
     def: CallableDefId,
 ) -> EarlyBinder<'db, PolyFnSig<'db>> {
     match def {
-        CallableDefId::FunctionId(f) => fn_sig_for_fn(db, f).value.value.get(),
+        CallableDefId::FunctionId(f) => EarlyBinder::bind(fn_sig_for_fn(db, f).value.value.get()),
         CallableDefId::StructId(s) => fn_sig_for_struct_constructor(db, s).get(),
         CallableDefId::EnumVariantId(e) => fn_sig_for_enum_variant_constructor(db, e).get(),
     }
@@ -3093,7 +3094,7 @@ pub(crate) fn callable_item_signature<'db>(
 pub(crate) fn fn_sig_for_fn<'db>(
     db: &'db dyn HirDatabase,
     def: FunctionId,
-) -> TyLoweringResult<'db, WithDefinedOpaques<StoredEarlyBinder<StoredPolyFnSig>>> {
+) -> TyLoweringResult<'db, WithDefinedOpaques<HeldPolyFnSig<'db>>> {
     let data = FunctionSignature::of(db, def);
     let resolver = def.resolver(db);
     let interner = DbInterner::new_no_crate(db);
@@ -3132,7 +3133,7 @@ pub(crate) fn fn_sig_for_fn<'db>(
     ctx_params.defined_anon_consts.extend(ctx_ret.defined_anon_consts);
 
     let binder = TyLoweringContext::bound_vars(db, def.into(), &generics);
-    let result = StoredEarlyBinder::bind(StoredPolyFnSig::new(Binder::bind_with_vars(
+    let result = HeldPolyFnSig::new(Binder::bind_with_vars(
         FnSig {
             inputs_and_output,
             fn_sig_kind: FnSigKind::new(
@@ -3142,7 +3143,7 @@ pub(crate) fn fn_sig_for_fn<'db>(
             ),
         },
         binder,
-    )));
+    ));
     TyLoweringResult::from_ctx(WithDefinedOpaques { value: result, impl_traits }, ctx_params)
 }
 

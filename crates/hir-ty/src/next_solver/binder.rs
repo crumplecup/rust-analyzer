@@ -3,9 +3,9 @@ use macros::{TypeFoldable, TypeVisitable};
 use salsa::SalsaValue;
 
 use crate::next_solver::{
-    Binder, Clauses, DbInterner, EarlyBinder, FnSig, FnSigKind, GenericArg, PolyFnSig,
-    StoredBoundVarKinds, StoredClauses, StoredGenericArg, StoredGenericArgs, StoredTy, StoredTys,
-    TraitRef, Ty,
+    Binder, BoundVarKinds, Clauses, DbInterner, EarlyBinder, FnSig, FnSigKind, GenericArg,
+    GenericArgs, PolyFnSig, StoredBoundVarKinds, StoredClauses, StoredGenericArg,
+    StoredGenericArgs, StoredTy, StoredTys, TraitRef, Ty, Tys,
 };
 
 #[derive(
@@ -108,6 +108,34 @@ impl StoredPolyFnSig {
     }
 }
 
+/// A [`PolyFnSig`] that a memo holds as the handles it is made of, which the walk of the database keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SalsaValue)]
+pub struct HeldPolyFnSig<'db> {
+    bound_vars: BoundVarKinds<'db>,
+    inputs_and_output: Tys<'db>,
+    fn_sig_kind: FnSigKind<'static>,
+}
+
+impl<'db> HeldPolyFnSig<'db> {
+    #[inline]
+    pub fn new(sig: PolyFnSig<'db>) -> Self {
+        let kind = sig.skip_binder().fn_sig_kind;
+        Self {
+            bound_vars: sig.bound_vars(),
+            inputs_and_output: sig.skip_binder().inputs_and_output,
+            fn_sig_kind: FnSigKind::new(kind.abi(), kind.safety(), kind.c_variadic()),
+        }
+    }
+
+    #[inline]
+    pub fn get(&self) -> PolyFnSig<'db> {
+        Binder::bind_with_vars(
+            FnSig { inputs_and_output: self.inputs_and_output, fn_sig_kind: self.fn_sig_kind },
+            self.bound_vars,
+        )
+    }
+}
+
 #[derive(
     Debug,
     Clone,
@@ -142,6 +170,25 @@ impl StoredFnSig {
     #[inline]
     pub fn get(&self) -> FnSig<'_> {
         FnSig { inputs_and_output: self.inputs_and_output.borrow(), fn_sig_kind: self.fn_sig_kind }
+    }
+}
+
+/// A [`TraitRef`] that a memo holds as the handle it is made of, which the walk of the database keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SalsaValue)]
+pub struct HeldTraitRef<'db> {
+    def_id: TraitId,
+    args: GenericArgs<'db>,
+}
+
+impl<'db> HeldTraitRef<'db> {
+    #[inline]
+    pub fn new(trait_ref: TraitRef<'db>) -> Self {
+        Self { def_id: trait_ref.def_id.0, args: trait_ref.args }
+    }
+
+    #[inline]
+    pub fn get(&self, interner: DbInterner<'db>) -> TraitRef<'db> {
+        TraitRef::new_from_args(interner, self.def_id.into(), self.args)
     }
 }
 

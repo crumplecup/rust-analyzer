@@ -32,8 +32,8 @@ use crate::{
     },
     mir::{MirBody, MirLowerError},
     next_solver::{
-        Allocation, Clause, EarlyBinder, GenericArgs, ParamEnv, PolyFnSig, StoredEarlyBinder,
-        StoredGenericArgs, StoredPolyFnSig, StoredTraitRef, StoredTy, TraitRef, Ty, TypingEnv,
+        Allocation, Clause, EarlyBinder, GenericArgs, HeldPolyFnSig, HeldTraitRef, ParamEnv,
+        PolyFnSig, StoredEarlyBinder, StoredGenericArgs, StoredTy, TraitRef, Ty, TypingEnv,
         VariancesOf,
     },
     traits::{ParamEnvAndCrate, StoredParamEnvAndCrate},
@@ -234,7 +234,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn impl_trait_with_diagnostics<'db>(
         &'db self,
         def: ImplId,
-    ) -> &'db Option<TyLoweringResult<'db, StoredEarlyBinder<StoredTraitRef>>> {
+    ) -> &'db Option<TyLoweringResult<'db, HeldTraitRef<'db>>> {
         let db = self.as_dyn();
         crate::lower::impl_trait_with_diagnostics(db, def)
     }
@@ -268,7 +268,7 @@ pub trait HirDatabase: SourceDatabase + 'static {
     fn fn_sig_for_fn_with_diagnostics<'db>(
         &'db self,
         def: FunctionId,
-    ) -> &'db TyLoweringResult<'db, WithDefinedOpaques<StoredEarlyBinder<StoredPolyFnSig>>> {
+    ) -> &'db TyLoweringResult<'db, WithDefinedOpaques<HeldPolyFnSig<'db>>> {
         let db = self.as_dyn();
         crate::lower::fn_sig_for_fn(db, def)
     }
