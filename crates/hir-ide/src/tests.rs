@@ -21,7 +21,6 @@ mod patterns;
 mod persistence;
 mod regression;
 mod simple;
-mod stored_contention;
 mod trait_aliases;
 mod traits;
 mod variance;

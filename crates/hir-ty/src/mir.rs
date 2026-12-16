@@ -221,7 +221,7 @@ unsafe impl<W: crate::next_solver::WorldExposer> GenericTypeVisitable<W> for Pla
     fn generic_visit_with(&self, _: &mut W) {}
 }
 
-interned_slice!(ProjectionStorage, Projection, StoredProjection, projection, PlaceElem, PlaceElem);
+interned_slice!(ProjectionStorage, Projection, projection, PlaceElem, PlaceElem);
 
 impl<'db> Projection<'db> {
     pub fn project(self, projection: PlaceElem) -> Projection<'db> {

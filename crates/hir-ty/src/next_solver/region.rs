@@ -11,7 +11,7 @@ use rustc_type_ir::{
 };
 
 use crate::next_solver::{
-    GenericArg, OutlivesPredicate, impl_foldable_for_interned_slice, impl_stored_interned,
+    GenericArg, OutlivesPredicate, impl_foldable_for_interned_slice, impl_interned_handle,
     interned_slice,
 };
 
@@ -40,7 +40,7 @@ pub struct Region<'db> {
 pub(super) struct RegionInterned(RegionKind<'static>);
 
 impl_internable!(gc; RegionInterned);
-impl_stored_interned!(RegionInterned, Region, StoredRegion);
+impl_interned_handle!(RegionInterned, Region);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}
@@ -339,7 +339,6 @@ type GenericArgOutlivesPredicate<'db> = OutlivesPredicate<'db, GenericArg<'db>>;
 interned_slice!(
     RegionAssumptionsStorage,
     RegionAssumptions,
-    StoredRegionAssumptions,
     region_assumptions,
     GenericArgOutlivesPredicate<'db>,
     GenericArgOutlivesPredicate<'static>,

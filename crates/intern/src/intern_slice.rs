@@ -252,14 +252,13 @@ impl<'a, T: SliceInternable> InternedSliceRef<'a, T> {
         self.arc().as_ptr()
     }
 
-    /// **Available only on GC mode**.
-    ///
-    /// Changes the attached lifetime, as in GC mode, the lifetime is more kind of a lint to prevent misuse
-    /// than actual soundness check.
+    /// This value for as long as `evidence` says that interned values are alive, whatever lifetime it is of now.
+    /// The lifetime is not what keeps a value alive (a collection does not look at it), `evidence` is.
     #[inline]
-    pub fn change_lifetime<'b>(self) -> InternedSliceRef<'b, T> {
+    pub fn alive<'b>(self, _evidence: &impl crate::Alive<'b>) -> InternedSliceRef<'b, T> {
         const { assert!(T::USE_GC) };
-        // SAFETY: The lifetime on `InternedSliceRef` is essentially advisory only for GCed types.
+        // SAFETY: Only a collection frees an interned value of this kind, and `Alive<'b>` says that none runs
+        // for `'b`; the handle is a pointer that is the same for every lifetime.
         unsafe { std::mem::transmute::<InternedSliceRef<'a, T>, InternedSliceRef<'b, T>>(self) }
     }
 }

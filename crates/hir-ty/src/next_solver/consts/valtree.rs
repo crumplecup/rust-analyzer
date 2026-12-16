@@ -10,7 +10,7 @@ use crate::{
     MemoryMap, ParamEnvAndCrate, consteval,
     db::HirDatabase,
     mir::{IsSigned, pad16},
-    next_solver::{Const, Consts, ScalarInt, TyKind, WorldExposer, impl_stored_interned},
+    next_solver::{Const, Consts, ScalarInt, TyKind, WorldExposer, impl_interned_handle},
 };
 
 use super::{DbInterner, Ty};
@@ -318,7 +318,7 @@ impl<'db> TypeFoldable<DbInterner<'db>> for ValTree<'db> {
 pub(in super::super) struct ValTreeInterned(ValTreeKind<'static>);
 
 impl_internable!(gc; ValTreeInterned);
-impl_stored_interned!(ValTreeInterned, ValTree, StoredValTree);
+impl_interned_handle!(ValTreeInterned, ValTree);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}

@@ -17,7 +17,7 @@ use rustc_type_ir::{
 
 use crate::next_solver::{
     GenericArg, TraitIdWrapper, default_types, impl_foldable_for_interned_slice,
-    impl_stored_interned_slice, interned_slice,
+    impl_interned_slice_handle, interned_slice,
 };
 
 use super::relife::{Handle, SliceHandle};
@@ -78,7 +78,6 @@ fn stable_cmp_existential_predicate<'db>(
 interned_slice!(
     BoundExistentialPredicatesStorage,
     BoundExistentialPredicates,
-    StoredBoundExistentialPredicates,
     bound_existential_predicates,
     BoundExistentialPredicate<'db>,
     BoundExistentialPredicate<'static>,
@@ -256,7 +255,7 @@ impl<'db> std::fmt::Debug for Predicate<'db> {
 pub struct ClausesCachedTypeInfo(WithCachedTypeInfo<()>);
 
 impl_slice_internable!(gc; ClausesStorage, ClausesCachedTypeInfo, Clause<'static>);
-impl_stored_interned_slice!(ClausesStorage, Clauses, StoredClauses);
+impl_interned_slice_handle!(ClausesStorage, Clauses);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Clauses<'db> {

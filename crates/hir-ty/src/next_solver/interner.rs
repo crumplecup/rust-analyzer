@@ -67,7 +67,7 @@ use super::{
 };
 
 macro_rules! interned_slice {
-    ($storage:ident, $name:ident, $stored_name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty $(,)?) => {
+    ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty $(,)?) => {
         const _: () = {
             #[allow(unused_lifetimes)]
             fn _ensure_correct_types<'db: 'static>(v: $ty_db) -> $ty_static { v }
@@ -202,48 +202,13 @@ macro_rules! interned_slice {
             }
         }
 
-        $crate::next_solver::interner::impl_stored_interned_slice!($storage, $name, $stored_name);
+        $crate::next_solver::interner::impl_interned_slice_handle!($storage, $name);
     };
 }
 pub(crate) use interned_slice;
 
-macro_rules! impl_stored_interned_slice {
-    ( $storage:ident, $name:ident, $stored_name:ident $(,)? ) => {
-        #[derive(Clone, PartialEq, Eq, Hash)]
-        pub struct $stored_name {
-            interned: ::intern::InternedSlice<$storage>,
-        }
-
-        impl $stored_name {
-            #[inline]
-            fn new(it: $name<'_>) -> Self {
-                Self { interned: it.interned.to_owned() }
-            }
-
-            /// What is stored, as a value of the borrow of a database.
-            ///
-            /// An interned value is freed only by the collection that runs when a database is changed,
-            /// which needs it exclusively, so what is borrowed from one lives as long as it is borrowed,
-            /// whatever becomes of what stored it. `interner` is that borrow.
-            #[inline]
-            pub fn as_ref<'db>(&self, evidence: impl ::intern::Alive<'db>) -> $name<'db> {
-                $name { interned: self.interned.as_ref_alive(&evidence) }
-            }
-            /// What is stored, for as long as `self` is borrowed: it is kept alive by `self`, so it is not
-            /// given for longer, and no other evidence is needed.
-            #[inline]
-            pub fn borrow(&self) -> $name<'_> {
-                $name { interned: self.interned.as_ref() }
-            }
-
-            /// What is stored, kept for good: the count of what holds it is never lowered, so nothing frees
-            /// it and it is valid for any lifetime.
-            #[inline]
-            pub fn leak(self) -> $name<'static> {
-                $name { interned: self.interned.leak() }
-            }
-        }
-
+macro_rules! impl_interned_slice_handle {
+    ( $storage:ident, $name:ident $(,)? ) => {
         impl salsa::Handle for $name<'_> {
             #[inline]
             fn address(&self) -> usize {
@@ -251,39 +216,27 @@ macro_rules! impl_stored_interned_slice {
             }
         }
 
-        // A stored type is counted, and says where it is as well, so that the collection finds what a query
-        // holds without the count: until the count is gone, what is counted and not said is what is held elsewhere.
-        impl salsa::Handle for $stored_name {
-            #[inline]
-            fn address(&self) -> usize {
-                self.interned.as_ref().address()
-            }
-        }
-
         salsa::handle! {
             impl<'db> $name<'db>;
-            impl<> $stored_name;
-        }
-
-        // SAFETY: It is safe to store this type in queries (but not `$name`): it holds a count of what it
-        // names, nothing that goes stale.
-        unsafe impl salsa::SalsaValue for $stored_name {}
-
-        impl std::fmt::Debug for $stored_name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                self.borrow().fmt(f)
-            }
         }
 
         impl $name<'_> {
+            /// This value kept for good: it holds a count that is never lowered, so nothing frees it and it
+            /// is valid for any lifetime. It is for what lives in a static.
             #[inline]
-            pub fn store(self) -> $stored_name {
-                $stored_name::new(self)
+            pub fn leak(self) -> $name<'static> {
+                $name { interned: self.interned.to_owned().leak() }
+            }
+
+            /// This value for as long as `evidence` says that interned values are alive.
+            #[inline]
+            pub fn alive<'b>(self, evidence: &impl ::intern::Alive<'b>) -> $name<'b> {
+                $name { interned: self.interned.alive(evidence) }
             }
         }
     };
 }
-pub(crate) use impl_stored_interned_slice;
+pub(crate) use impl_interned_slice_handle;
 
 macro_rules! impl_foldable_for_interned_slice {
     ($name:ident) => {
@@ -316,73 +269,8 @@ macro_rules! impl_foldable_for_interned_slice {
 }
 pub(crate) use impl_foldable_for_interned_slice;
 
-macro_rules! impl_foldable_for_stored_type {
-    ($name:ident) => {
-        impl<'db> ::rustc_type_ir::TypeVisitable<DbInterner<'db>> for $name {
-            fn visit_with<V: rustc_type_ir::TypeVisitor<DbInterner<'db>>>(
-                &self,
-                visitor: &mut V,
-            ) -> V::Result {
-                // A visitor has no interner to give: see `DbInterner::for_visit`.
-                self.as_ref(DbInterner::for_visit()).visit_with(visitor)
-            }
-        }
-
-        impl<'db> rustc_type_ir::TypeFoldable<DbInterner<'db>> for $name {
-            fn try_fold_with<F: rustc_type_ir::FallibleTypeFolder<DbInterner<'db>>>(
-                self,
-                folder: &mut F,
-            ) -> Result<Self, F::Error> {
-                Ok(self.as_ref(folder.cx()).try_fold_with(folder)?.store())
-            }
-            fn fold_with<F: rustc_type_ir::TypeFolder<DbInterner<'db>>>(
-                self,
-                folder: &mut F,
-            ) -> Self {
-                self.as_ref(folder.cx()).fold_with(folder).store()
-            }
-        }
-    };
-}
-pub(crate) use impl_foldable_for_stored_type;
-
-macro_rules! impl_stored_interned {
-    ( $storage:ident, $name:ident, $stored_name:ident $(,)? ) => {
-        #[derive(Clone, PartialEq, Eq, Hash)]
-        pub struct $stored_name {
-            interned: ::intern::Interned<$storage>,
-        }
-
-        impl $stored_name {
-            #[inline]
-            fn new(it: $name<'_>) -> Self {
-                Self { interned: it.interned.to_owned() }
-            }
-
-            /// What is stored, as a value of the borrow of a database.
-            ///
-            /// An interned value is freed only by the collection that runs when a database is changed,
-            /// which needs it exclusively, so what is borrowed from one lives as long as it is borrowed,
-            /// whatever becomes of what stored it. `interner` is that borrow.
-            #[inline]
-            pub fn as_ref<'db>(&self, evidence: impl ::intern::Alive<'db>) -> $name<'db> {
-                $name { interned: self.interned.as_ref_alive(&evidence) }
-            }
-            /// What is stored, for as long as `self` is borrowed: it is kept alive by `self`, so it is not
-            /// given for longer, and no other evidence is needed.
-            #[inline]
-            pub fn borrow(&self) -> $name<'_> {
-                $name { interned: self.interned.as_ref() }
-            }
-
-            /// What is stored, kept for good: the count of what holds it is never lowered, so nothing frees
-            /// it and it is valid for any lifetime.
-            #[inline]
-            pub fn leak(self) -> $name<'static> {
-                $name { interned: self.interned.leak() }
-            }
-        }
-
+macro_rules! impl_interned_handle {
+    ( $storage:ident, $name:ident $(,)? ) => {
         impl salsa::Handle for $name<'_> {
             #[inline]
             fn address(&self) -> usize {
@@ -390,38 +278,27 @@ macro_rules! impl_stored_interned {
             }
         }
 
-        // A stored type is counted, and says where it is as well (see `impl_stored_interned_slice`).
-        impl salsa::Handle for $stored_name {
-            #[inline]
-            fn address(&self) -> usize {
-                self.interned.as_ref().address()
-            }
-        }
-
         salsa::handle! {
             impl<'db> $name<'db>;
-            impl<> $stored_name;
-        }
-
-        // SAFETY: It is safe to store this type in queries (but not `$name`): it holds a count of what it
-        // names, nothing that goes stale.
-        unsafe impl salsa::SalsaValue for $stored_name {}
-
-        impl std::fmt::Debug for $stored_name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                self.borrow().fmt(f)
-            }
         }
 
         impl $name<'_> {
+            /// This value kept for good: it holds a count that is never lowered, so nothing frees it and it
+            /// is valid for any lifetime. It is for what lives in a static.
             #[inline]
-            pub fn store(self) -> $stored_name {
-                $stored_name::new(self)
+            pub fn leak(self) -> $name<'static> {
+                $name { interned: self.interned.to_owned().leak() }
+            }
+
+            /// This value for as long as `evidence` says that interned values are alive.
+            #[inline]
+            pub fn alive<'b>(self, evidence: &impl ::intern::Alive<'b>) -> $name<'b> {
+                $name { interned: self.interned.alive(evidence) }
             }
         }
     };
 }
-pub(crate) use impl_stored_interned;
+pub(crate) use impl_interned_handle;
 
 /// This is a visitor trait that treats any interned thing specifically. Visitables are expected to call
 /// the trait's methods when encountering an interned. This is used to implement marking in GC.
@@ -455,23 +332,6 @@ pub struct DbInterner<'db> {
 }
 
 impl<'db> DbInterner<'db> {
-    /// An interner of the database that is attached to the thread, of the lifetime that a visitor is
-    /// of: the one use is the visit of a stored value, where `TypeVisitable::visit_with` gives no
-    /// interner and the visitor's `'db` is all that there is.
-    ///
-    /// What makes that sound is that interned values are freed only by `collect_ty_garbage`, which needs
-    /// `salsa::Exclusive`, so no value is freed while any borrow of the database is alive; a visitor that
-    /// keeps what it is given (as `Type::walk` does) is made with such a borrow, which is its `'db`.
-    /// Visiting a stored value with no database attached panics.
-    pub(in crate::next_solver) fn for_visit() -> DbInterner<'db> {
-        crate::with_attached_db(|db| DbInterner {
-            db: unsafe { std::mem::transmute::<&dyn HirDatabase, &'db dyn HirDatabase>(db) },
-            krate: None,
-            lang_items: None,
-            thread: std::marker::PhantomData,
-        })
-    }
-
     /// Creates a new interner without an active crate. Good only for interning things, not for trait solving etc..
     /// As a rule of thumb, when you create an `InferCtxt`, you need to provide the crate (and the block).
     ///
@@ -528,7 +388,6 @@ impl<'db> inherent::Span<DbInterner<'db>> for Span {
 interned_slice!(
     BoundVarKindsStorage,
     BoundVarKinds,
-    StoredBoundVarKinds,
     bound_var_kinds,
     BoundVariableKind<'db>,
     BoundVariableKind<'static>,
@@ -548,7 +407,6 @@ impl<'db> rustc_type_ir::inherent::BoundVarKinds<DbInterner<'db>> for BoundVarKi
 interned_slice!(
     CanonicalVarsStorage,
     CanonicalVarKinds,
-    StoredCanonicalVars,
     canonical_vars,
     CanonicalVarKind<'db>,
     CanonicalVarKind<'static>
@@ -562,7 +420,7 @@ pub struct Tracked<T: fmt::Debug + Clone>(T);
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct AllocId;
 
-interned_slice!(VariancesOfStorage, VariancesOf, StoredVariancesOf, variances, Variance, Variance);
+interned_slice!(VariancesOfStorage, VariancesOf, variances, Variance, Variance);
 
 bitflags::bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1013,7 +871,7 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for Pattern<'db> {
     }
 }
 
-interned_slice!(PatListStorage, PatList, StoredPatList, pat_list, Pattern<'db>, Pattern<'static>);
+interned_slice!(PatListStorage, PatList, pat_list, Pattern<'db>, Pattern<'static>);
 impl_foldable_for_interned_slice!(PatList);
 
 impl<'db> Interner for DbInterner<'db> {
@@ -1500,7 +1358,7 @@ impl<'db> Interner for DbInterner<'db> {
     ) -> EarlyBinder<Self, impl IntoIterator<Item = Self::Clause>> {
         let bounds = match impl_id {
             AnyImplId::ImplId(id) => {
-                impl_super_outlives(self.db, id).get().map_bound(|it| it.as_slice())
+                EarlyBinder::bind(impl_super_outlives(self.db, id)).map_bound(|it| it.as_slice())
             }
             AnyImplId::BuiltinDeriveImplId(id) => {
                 crate::builtin_derive::impl_super_outlives(self, id)

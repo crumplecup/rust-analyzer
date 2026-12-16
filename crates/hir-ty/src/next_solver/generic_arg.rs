@@ -21,8 +21,7 @@ use rustc_type_ir::{
 };
 
 use crate::next_solver::{
-    ConstInterned, RegionInterned, TyInterned, impl_foldable_for_interned_slice,
-    impl_foldable_for_stored_type, interned_slice,
+    ConstInterned, RegionInterned, TyInterned, impl_foldable_for_interned_slice, interned_slice,
 };
 
 use super::{
@@ -144,69 +143,6 @@ impl<'db> GenericArgImpl<'db> {
     }
 }
 
-#[derive(PartialEq, Eq, Hash)]
-pub struct StoredGenericArg {
-    ptr: GenericArgImpl<'static>,
-}
-
-impl Clone for StoredGenericArg {
-    #[inline]
-    fn clone(&self) -> Self {
-        match self.ptr.kind() {
-            GenericArgKind::Lifetime(it) => std::mem::forget(it.interned.to_owned()),
-            GenericArgKind::Type(it) => std::mem::forget(it.interned.to_owned()),
-            GenericArgKind::Const(it) => std::mem::forget(it.interned.to_owned()),
-        }
-        Self { ptr: self.ptr }
-    }
-}
-
-impl Drop for StoredGenericArg {
-    #[inline]
-    fn drop(&mut self) {
-        unsafe {
-            match self.ptr.kind() {
-                GenericArgKind::Lifetime(it) => it.interned.decrement_refcount(),
-                GenericArgKind::Type(it) => it.interned.decrement_refcount(),
-                GenericArgKind::Const(it) => it.interned.decrement_refcount(),
-            }
-        }
-    }
-}
-
-impl StoredGenericArg {
-    #[inline]
-    fn new(value: GenericArg<'_>) -> Self {
-        let result = Self { ptr: GenericArgImpl { ptr: value.ptr.ptr, _marker: PhantomData } };
-        // Increase refcount.
-        std::mem::forget(result.clone());
-        result
-    }
-
-    /// What is stored, as a value of the borrow of a database: an interned value is freed only by the
-    /// collection that runs when a database is changed, which needs it exclusively, so what is borrowed
-    /// from one lives as long as it is borrowed. `interner` is that borrow.
-    #[inline]
-    pub fn as_ref<'db>(&self, evidence: impl ::intern::Alive<'db>) -> GenericArg<'db> {
-        _ = evidence;
-        GenericArg { ptr: self.ptr }
-    }
-
-    /// What is stored, for as long as `self` is borrowed.
-    #[inline]
-    pub fn borrow(&self) -> GenericArg<'_> {
-        GenericArg { ptr: self.ptr }
-    }
-}
-
-impl std::fmt::Debug for StoredGenericArg {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.borrow().fmt(f)
-    }
-}
-
-impl_foldable_for_stored_type!(StoredGenericArg);
-
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 pub struct GenericArg<'db> {
     ptr: GenericArgImpl<'db>,
@@ -254,11 +190,6 @@ impl<'db> std::fmt::Debug for GenericArg<'db> {
 }
 
 impl<'db> GenericArg<'db> {
-    #[inline]
-    pub fn store(self) -> StoredGenericArg {
-        StoredGenericArg::new(self)
-    }
-
     #[inline]
     pub fn kind(self) -> GenericArgKind<'db> {
         self.ptr.kind()
@@ -321,67 +252,6 @@ impl<'db> From<Term<'db>> for GenericArg<'db> {
     }
 }
 
-#[derive(PartialEq, Eq, Hash)]
-pub struct StoredTerm {
-    ptr: GenericArgImpl<'static>,
-}
-
-impl Clone for StoredTerm {
-    #[inline]
-    fn clone(&self) -> Self {
-        match self.ptr.term_kind() {
-            TermKind::Ty(it) => std::mem::forget(it.interned.to_owned()),
-            TermKind::Const(it) => std::mem::forget(it.interned.to_owned()),
-        }
-        Self { ptr: self.ptr }
-    }
-}
-
-impl Drop for StoredTerm {
-    #[inline]
-    fn drop(&mut self) {
-        unsafe {
-            match self.ptr.term_kind() {
-                TermKind::Ty(it) => it.interned.decrement_refcount(),
-                TermKind::Const(it) => it.interned.decrement_refcount(),
-            }
-        }
-    }
-}
-
-impl StoredTerm {
-    #[inline]
-    fn new(value: Term<'_>) -> Self {
-        let result = Self { ptr: GenericArgImpl { ptr: value.ptr.ptr, _marker: PhantomData } };
-        // Increase refcount.
-        std::mem::forget(result.clone());
-        result
-    }
-
-    /// What is stored, as a value of the borrow of a database: an interned value is freed only by the
-    /// collection that runs when a database is changed, which needs it exclusively, so what is borrowed
-    /// from one lives as long as it is borrowed. `interner` is that borrow.
-    #[inline]
-    pub fn as_ref<'db>(&self, evidence: impl ::intern::Alive<'db>) -> Term<'db> {
-        _ = evidence;
-        Term { ptr: self.ptr }
-    }
-
-    /// What is stored, for as long as `self` is borrowed.
-    #[inline]
-    pub fn borrow(&self) -> Term<'_> {
-        Term { ptr: self.ptr }
-    }
-}
-
-impl std::fmt::Debug for StoredTerm {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.borrow().fmt(f)
-    }
-}
-
-impl_foldable_for_stored_type!(StoredTerm);
-
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 pub struct Term<'db> {
     ptr: GenericArgImpl<'db>,
@@ -397,11 +267,6 @@ impl<'db> std::fmt::Debug for Term<'db> {
 }
 
 impl<'db> Term<'db> {
-    #[inline]
-    pub fn store(self) -> StoredTerm {
-        StoredTerm::new(self)
-    }
-
     #[inline]
     pub fn kind(self) -> TermKind<'db> {
         self.ptr.term_kind()
@@ -562,13 +427,11 @@ impl<'db> Relate<DbInterner<'db>> for GenericArg<'db> {
 interned_slice!(
     GenericArgsStorage,
     GenericArgs,
-    StoredGenericArgs,
     generic_args,
     GenericArg<'db>,
     GenericArg<'static>,
 );
 impl_foldable_for_interned_slice!(GenericArgs);
-impl_foldable_for_stored_type!(StoredGenericArgs);
 
 impl<'db> rustc_type_ir::inherent::GenericArg<DbInterner<'db>> for GenericArg<'db> {}
 

@@ -37,10 +37,10 @@ use crate::{
         ExprConst, FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper, GenericArg,
         GenericArgKind, GenericArgs, InherentAssocTyId, LateParamRegion, Mutability,
         OpaqueTyIdWrapper, ParamConst, ParamTy, PatList, Pattern, PatternKind, PlaceholderConst,
-        PlaceholderRegion, PlaceholderType, Region, RegionKind, SavedAdtDef, ScalarInt,
-        StoredGenericArg, StoredGenericArgs, StoredTerm, StoredTy, StoredTys, Symbol, Term, TermId,
-        TermKind, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper, Ty, TyKind, TypeAliasIdWrapper,
-        Tys, UnevaluatedConst, ValTreeKind, ValueConst, abi::Safety, is_db_attached,
+        PlaceholderRegion, PlaceholderType, Region, RegionKind, SavedAdtDef, ScalarInt, Symbol,
+        Term, TermId, TermKind, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper, Ty, TyKind,
+        TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst, abi::Safety,
+        is_db_attached,
     },
 };
 
@@ -362,7 +362,7 @@ impl SavedTy {
     /// and what holds it is its number.
     pub(crate) fn of(ty: Ty<'_>) -> Option<Self> {
         let address = ty.interned.as_raw().addr();
-        match salsa::rows::known::<StoredTy>(address) {
+        match salsa::rows::known::<Ty<'static>>(address) {
             salsa::rows::Known::Row(row) => return Some(Self::Row(row.get())),
             salsa::rows::Known::Inline | salsa::rows::Known::NoRows => return Self::shallow(ty),
             salsa::rows::Known::Unknown => {}
@@ -372,7 +372,7 @@ impl SavedTy {
             .ok()
             .filter(|bytes| bytes.len() >= MIN_ROW_BYTES)
             .and_then(|bytes| salsa::rows::intern(&bytes));
-        salsa::rows::remember::<StoredTy>(address, row);
+        salsa::rows::remember::<Ty<'static>>(address, row);
         Some(row.map_or(saved, |row| Self::Row(row.get())))
     }
 
@@ -472,12 +472,13 @@ impl SavedTy {
     pub(crate) fn to<'db>(&self, i: RestoringInterner<'db>) -> Ty<'db> {
         if let Self::Row(row) = self {
             // Made once for the database: a type that a thousand values name is built the first time and is the same type after.
+            // What the table of rows keeps is outside what the walk finds, so it is kept for good: it is bounded by the rows of the file.
             let ty = salsa::rows::cached(salsa::rows::RowId::new(*row), |bytes| {
                 let saved: SavedTy = rmp_serde::from_slice(bytes).ok()?;
-                RestoringInterner::scope(|i| saved.to(i).store())
+                RestoringInterner::scope(|i| saved.to(i).leak())
             })
             .unwrap_or_else(|| panic!("row {row} of a saved type is not in the table of the file"));
-            return ty.as_ref(i.0);
+            return ty.alive(&i.0);
         }
         Ty::new_without_interner(match self {
             Self::Bool => TyKind::Bool,
@@ -943,102 +944,119 @@ impl SavedConst {
     }
 }
 
-impl Serialize for StoredTy {
+impl Serialize for Ty<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match SavedTy::of(self.borrow()) {
+        match SavedTy::of(*self) {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
-                "the type {:?} holds what the process numbered, and cannot be saved",
-                self.borrow()
+                "the type {self:?} holds what the process numbered, and cannot be saved"
             ))),
         }
     }
 }
 
-impl<'de> Deserialize<'de> for StoredTy {
+impl<'de, 'db> Deserialize<'de> for Ty<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let evidence = Restored::current()?;
         let saved = SavedTy::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| saved.to(i).store())
+        RestoringInterner::scope_or_error(|i| saved.to(i).alive(&evidence))
     }
 }
 
-impl Serialize for StoredGenericArgs {
+impl Serialize for GenericArgs<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match SavedArg::all(self.borrow()) {
+        match SavedArg::all(*self) {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
-                "the arguments {:?} hold what the process numbered, and cannot be saved",
-                self.borrow()
+                "the arguments {self:?} hold what the process numbered, and cannot be saved"
             ))),
         }
     }
 }
 
-impl<'de> Deserialize<'de> for StoredGenericArgs {
+impl<'de, 'db> Deserialize<'de> for GenericArgs<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let evidence = Restored::current()?;
         let saved = Vec::<SavedArg>::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| SavedArg::args(&saved, i).store())
+        RestoringInterner::scope_or_error(|i| SavedArg::args(&saved, i).alive(&evidence))
     }
 }
 
-impl Serialize for StoredTys {
+impl Serialize for Tys<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.borrow().iter().map(SavedTy::of).collect::<Option<Vec<_>>>() {
+        match self.iter().map(SavedTy::of).collect::<Option<Vec<_>>>() {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
-                "the types {:?} hold what the process numbered, and cannot be saved",
-                self.borrow()
+                "the types {self:?} hold what the process numbered, and cannot be saved"
             ))),
         }
     }
 }
 
-impl<'de> Deserialize<'de> for StoredTys {
+impl<'de, 'db> Deserialize<'de> for Tys<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let evidence = Restored::current()?;
         let saved = Vec::<SavedTy>::deserialize(deserializer)?;
         RestoringInterner::scope_or_error(|i| {
             let tys: Vec<Ty<'_>> = saved.iter().map(|ty| ty.to(i)).collect();
-            Tys::new_from_slice(&tys).store()
+            Tys::new_from_slice(&tys).alive(&evidence)
         })
     }
 }
 
-impl Serialize for StoredTerm {
+impl Serialize for Term<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match SavedTerm::of(self.borrow()) {
+        match SavedTerm::of(*self) {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
-                "the term {:?} holds what the process numbered, and cannot be saved",
-                self.borrow()
+                "the term {self:?} holds what the process numbered, and cannot be saved"
             ))),
         }
     }
 }
 
-impl<'de> Deserialize<'de> for StoredTerm {
+impl<'de, 'db> Deserialize<'de> for Term<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let evidence = Restored::current()?;
         let saved = SavedTerm::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| saved.to(i).store())
+        RestoringInterner::scope_or_error(|i| match saved.to(i).kind() {
+            TermKind::Ty(ty) => ty.alive(&evidence).into(),
+            TermKind::Const(ct) => ct.alive(&evidence).into(),
+        })
     }
 }
 
-impl Serialize for StoredGenericArg {
+impl Serialize for GenericArg<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match SavedArg::of(self.borrow()) {
+        match SavedArg::of(*self) {
             Some(saved) => saved.serialize(serializer),
             None => Err(serde::ser::Error::custom(format!(
-                "the argument {:?} holds what the process numbered, and cannot be saved",
-                self.borrow()
+                "the argument {self:?} holds what the process numbered, and cannot be saved"
             ))),
         }
     }
 }
 
-impl<'de> Deserialize<'de> for StoredGenericArg {
+impl<'de, 'db> Deserialize<'de> for GenericArg<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let evidence = Restored::current()?;
         let saved = SavedArg::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| saved.to(i).store())
+        RestoringInterner::scope_or_error(|i| match saved.to(i).kind() {
+            GenericArgKind::Type(ty) => ty.alive(&evidence).into(),
+            GenericArgKind::Lifetime(region) => region.alive(&evidence).into(),
+            GenericArgKind::Const(ct) => ct.alive(&evidence).into(),
+        })
     }
+}
+
+/// A type as it is read from what was written by serializing it, for the borrow of the database that `interner` is of.
+/// A memo's value is read with [`Deserialize`], which says it is one; this is for what is read where none is (a test).
+pub fn restore_ty<'db>(
+    bytes: &[u8],
+    interner: DbInterner<'db>,
+) -> Result<Ty<'db>, rmp_serde::decode::Error> {
+    let saved: SavedTy = rmp_serde::from_slice(bytes)?;
+    Ok(saved.to(RestoringInterner(interner)))
 }
 
 /// Evidence that what is decoded is the value of a memo.
@@ -1062,28 +1080,3 @@ impl Restored {
 // borrowed, and a collection needs it exclusively. What is decoded is held by the memo afterwards, and the
 // walk that is made before any collection says it, by the `Retained` of the memo's value.
 unsafe impl<'db> intern::Alive<'db> for Restored {}
-
-macro_rules! handle_serde {
-    ($($handle:ident => $stored:ident),+ $(,)?) => {$(
-        impl Serialize for $handle<'_> {
-            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-                self.store().serialize(serializer)
-            }
-        }
-
-        impl<'de, 'db> Deserialize<'de> for $handle<'db> {
-            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let evidence = Restored::current()?;
-                Ok($stored::deserialize(deserializer)?.as_ref(evidence))
-            }
-        }
-    )+};
-}
-
-handle_serde! {
-    Ty => StoredTy,
-    Tys => StoredTys,
-    GenericArgs => StoredGenericArgs,
-    Term => StoredTerm,
-    GenericArg => StoredGenericArg,
-}

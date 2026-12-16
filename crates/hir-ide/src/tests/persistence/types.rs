@@ -38,9 +38,9 @@ use crate::{
         FnHeader, FnSigKind, FreeTyAliasId, GeneralConstIdWrapper, GenericArg, GenericArgs,
         InherentAssocTyId, LateParamRegion, Mutability, OpaqueTyIdWrapper, PatList, Pattern,
         PatternKind, PlaceholderConst, PlaceholderRegion, PlaceholderType, Region, RegionKind,
-        ScalarInt, SolverDefId, StoredTy, TermId, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper,
-        Ty, TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst,
-        abi::Safety,
+        ScalarInt, SolverDefId, TermId, TraitAssocTermId, TraitAssocTyId, TraitIdWrapper, Ty,
+        TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind, ValueConst, abi::Safety,
+        restore_ty,
     },
     test_db::TestDB,
 };
@@ -115,11 +115,12 @@ fn args<'db>(args: &[GenericArg<'db>]) -> GenericArgs<'db> {
 }
 
 /// Written, and read as a restore reads: it is the same type.
-fn assert_round_trips(types: &[Ty<'_>]) {
+fn assert_round_trips(db: &TestDB, types: &[Ty<'_>]) {
+    let interner = DbInterner::new_no_crate(db);
     for &it in types {
-        let bytes = rmp_serde::to_vec(&it.store()).expect("a type can be saved");
-        let back: StoredTy = rmp_serde::from_slice(&bytes).expect("a type can be restored");
-        assert_eq!(back.borrow(), it, "{it:?} was not restored as it was saved");
+        let bytes = rmp_serde::to_vec(&it).expect("a type can be saved");
+        let back = restore_ty(&bytes, interner).expect("a type can be restored");
+        assert_eq!(back, it, "{it:?} was not restored as it was saved");
     }
 }
 
@@ -153,21 +154,24 @@ fn the_types_of_the_language_are_restored_as_they_were_saved() {
     let tuple = ty(TyKind::Tuple(Tys::new_from_slice(&[u8, i128, reference])));
     let error_len = Const::new_without_interner(ConstKind::Error(ErrorGuaranteed));
     restoring(&db, || {
-        assert_round_trips(&[
-            ty(TyKind::Bool),
-            ty(TyKind::Char),
-            ty(TyKind::Str),
-            ty(TyKind::Never),
-            ty(TyKind::Float(FloatTy::F128)),
-            i128,
-            reference,
-            ty(TyKind::Ref(region(RegionKind::ReErased), u8, Mutability::Mut)),
-            ty(TyKind::RawPtr(tuple, Mutability::Mut)),
-            ty(TyKind::Array(tuple, error_len)),
-            tuple,
-            ty(TyKind::Tuple(Tys::new_from_slice(&[]))),
-            ty(TyKind::Error(ErrorGuaranteed)),
-        ]);
+        assert_round_trips(
+            &db,
+            &[
+                ty(TyKind::Bool),
+                ty(TyKind::Char),
+                ty(TyKind::Str),
+                ty(TyKind::Never),
+                ty(TyKind::Float(FloatTy::F128)),
+                i128,
+                reference,
+                ty(TyKind::Ref(region(RegionKind::ReErased), u8, Mutability::Mut)),
+                ty(TyKind::RawPtr(tuple, Mutability::Mut)),
+                ty(TyKind::Array(tuple, error_len)),
+                tuple,
+                ty(TyKind::Tuple(Tys::new_from_slice(&[]))),
+                ty(TyKind::Error(ErrorGuaranteed)),
+            ],
+        );
     });
 }
 
@@ -201,7 +205,7 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
                 args(&[u8.into()]),
             ))));
         }
-        assert_round_trips(&types);
+        assert_round_trips(&db, &types);
 
         // What the signature said when the type was saved is what is restored, whatever it says
         // now: a packed struct is restored as one.
@@ -212,9 +216,9 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
             .map(|id| AdtDef::new(id, interner))
             .find(|def| def.is_packed())
             .expect("the packed struct");
-        let bytes = rmp_serde::to_vec(&ty(TyKind::Adt(packed, args(&[]))).store()).unwrap();
-        let back: StoredTy = rmp_serde::from_slice(&bytes).unwrap();
-        let TyKind::Adt(restored, _) = back.borrow().kind() else { panic!("an ADT") };
+        let bytes = rmp_serde::to_vec(&ty(TyKind::Adt(packed, args(&[])))).unwrap();
+        let back = restore_ty(&bytes, interner).unwrap();
+        let TyKind::Adt(restored, _) = back.kind() else { panic!("an ADT") };
         assert!(restored.is_packed());
     });
 }
@@ -269,22 +273,22 @@ fn bound_and_placeholder_types_and_regions_and_consts_are_restored_as_they_were_
         let u8 = ty(TyKind::Uint(UintTy::U8));
         types.extend(regions.map(|region| ty(TyKind::Ref(region, u8, Mutability::Not))));
         types.extend(consts.map(|kind| ty(TyKind::Array(u8, Const::new_without_interner(kind)))));
-        assert_round_trips(&types);
+        assert_round_trips(&db, &types);
     });
 }
 
 #[test]
 fn what_the_process_numbered_is_not_saved_and_saving_says_so() {
     let var = ty(TyKind::Infer(InferTy::TyVar(TyVid::from_u32(0))));
-    let error = rmp_serde::to_vec(&var.store()).expect_err("an inference variable is not saved");
+    let error = rmp_serde::to_vec(&var).expect_err("an inference variable is not saved");
     assert!(error.to_string().contains("cannot be saved"), "{error}");
 }
 
 #[test]
-fn a_type_is_not_restored_where_no_database_is_attached() {
-    let bytes = rmp_serde::to_vec(&ty(TyKind::Bool).store()).expect("a type can be saved");
-    let error = rmp_serde::from_slice::<StoredTy>(&bytes).expect_err("no database is attached");
-    assert!(error.to_string().contains("database attached"), "{error}");
+fn a_type_is_not_restored_where_no_memo_is_decoded() {
+    let bytes = rmp_serde::to_vec(&ty(TyKind::Bool)).expect("a type can be saved");
+    let error = rmp_serde::from_slice::<Ty<'_>>(&bytes).expect_err("no memo is being decoded");
+    assert!(error.to_string().contains("value of a memo"), "{error}");
 }
 
 /// Function pointers of every header, trait objects, patterns and an unsafe binder: the types that
@@ -357,7 +361,7 @@ fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
 fn function_pointers_trait_objects_patterns_and_unsafe_binders_are_restored_as_they_were_saved() {
     let db = TestDB::with_files(FIXTURE);
     let items = items(&db);
-    restoring(&db, || assert_round_trips(&marker_types(&db, &items)));
+    restoring(&db, || assert_round_trips(&db, &marker_types(&db, &items)));
 }
 
 /// The cost of restoring a stored type, which is what `RestoringInterner` is on the way of: the
@@ -373,24 +377,25 @@ fn benchmark_restore_stored_types() {
     let items = items(&db);
     let saved: Vec<Vec<u8>> = marker_types(&db, &items)
         .iter()
-        .map(|it| rmp_serde::to_vec(&it.store()).expect("a type can be saved"))
+        .map(|it| rmp_serde::to_vec(&it).expect("a type can be saved"))
         .collect();
     let rounds = std::env::var("RA_BENCH_ROUNDS").ok().and_then(|it| it.parse().ok()).unwrap_or(20);
     restoring(&db, || {
         let restored = {
             let _b = bench("restore stored types");
-            restore_all(&saved, rounds)
+            restore_all(&db, &saved, rounds)
         };
         assert_eq!(restored, saved.len() * rounds);
     });
 }
 
 #[inline(never)]
-fn restore_all(saved: &[Vec<u8>], rounds: usize) -> usize {
+fn restore_all(db: &TestDB, saved: &[Vec<u8>], rounds: usize) -> usize {
+    let interner = DbInterner::new_no_crate(db);
     let mut restored = 0;
     for _ in 0..rounds {
         for bytes in saved {
-            let back: StoredTy = rmp_serde::from_slice(bytes).expect("a type can be restored");
+            let back = restore_ty(bytes, interner).expect("a type can be restored");
             std::hint::black_box(&back);
             restored += 1;
         }
@@ -428,7 +433,7 @@ fn constants_with_values_and_unevaluated_ones_are_restored_as_they_were_saved() 
             ))),
         ];
         let types: Vec<_> = consts.iter().map(|&len| ty(TyKind::Array(u8, len))).collect();
-        assert_round_trips(&types);
+        assert_round_trips(&db, &types);
     });
 }
 
@@ -514,18 +519,21 @@ fn closures_coroutines_opaque_types_and_anonymous_constants_are_restored_as_they
                 GeneralConstIdWrapper(GeneralConstId::AnonConstId(ids.anon_const)),
                 one,
             )));
-        assert_round_trips(&[
-            ty(TyKind::Closure(ClosureIdWrapper(ids.closure), one)),
-            ty(TyKind::Coroutine(CoroutineIdWrapper(ids.coroutine), one)),
-            ty(TyKind::CoroutineWitness(CoroutineIdWrapper(ids.coroutine), one)),
-            ty(TyKind::CoroutineClosure(CoroutineClosureIdWrapper(ids.coroutine_closure), one)),
-            ty(TyKind::Alias(AliasTy::new_from_args(
-                DbInterner::new_no_crate(&db),
-                AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(ids.opaque) },
-                one,
-            ))),
-            ty(TyKind::Array(u8, unevaluated)),
-        ]);
+        assert_round_trips(
+            &db,
+            &[
+                ty(TyKind::Closure(ClosureIdWrapper(ids.closure), one)),
+                ty(TyKind::Coroutine(CoroutineIdWrapper(ids.coroutine), one)),
+                ty(TyKind::CoroutineWitness(CoroutineIdWrapper(ids.coroutine), one)),
+                ty(TyKind::CoroutineClosure(CoroutineClosureIdWrapper(ids.coroutine_closure), one)),
+                ty(TyKind::Alias(AliasTy::new_from_args(
+                    DbInterner::new_no_crate(&db),
+                    AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(ids.opaque) },
+                    one,
+                ))),
+                ty(TyKind::Array(u8, unevaluated)),
+            ],
+        );
     });
 }
 

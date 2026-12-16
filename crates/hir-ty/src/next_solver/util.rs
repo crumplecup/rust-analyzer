@@ -21,7 +21,7 @@ use crate::{
     db::{HirDatabase, InternedOpaqueTyId},
     next_solver::{
         BoundConst, Clauses, FxIndexMap, ParamEnv, PlaceholderConst, PlaceholderRegion,
-        PlaceholderType, PolyTraitRef, StoredClauses, StoredEarlyBinder,
+        PlaceholderType, PolyTraitRef,
         infer::{
             InferCtxt,
             traits::{Obligation, ObligationCause, PredicateObligation},
@@ -466,18 +466,18 @@ pub(crate) enum ItemWithBounds<'db> {
 }
 impl_from!(impl<'db> TypeAliasId, InternedOpaqueTyId<'db> for ItemWithBounds<'db>);
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct ItemBounds {
-    bounds: StoredEarlyBinder<StoredClauses>,
+#[derive(Debug, PartialEq, Eq, salsa::Retained)]
+pub(crate) struct ItemBounds<'db> {
+    bounds: Clauses<'db>,
     non_self_bounds_start: u32,
 }
 
-impl ItemBounds {
+impl<'db> ItemBounds<'db> {
     #[inline]
-    pub(crate) fn of_solver_def<'db>(
+    pub(crate) fn of_solver_def(
         db: &'db dyn HirDatabase,
         def_id: SolverDefId<'db>,
-    ) -> &'db ItemBounds {
+    ) -> &'db ItemBounds<'db> {
         let def_id = match def_id {
             SolverDefId::TypeAliasId(def_id) => def_id.into(),
             SolverDefId::InternedOpaqueTyId(def_id) => def_id.into(),
@@ -487,33 +487,31 @@ impl ItemBounds {
     }
 
     #[inline]
-    pub(crate) fn all_bounds(&self) -> EarlyBinder<'_, impl Iterator<Item = Clause<'_>>> {
-        self.bounds.get().map_bound(|it| it.iter())
+    pub(crate) fn all_bounds(&self) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
+        EarlyBinder::bind(self.bounds).map_bound(|it| it.iter())
     }
 
     #[inline]
-    pub(crate) fn self_bounds(&self) -> EarlyBinder<'_, impl Iterator<Item = Clause<'_>>> {
-        self.bounds
-            .get()
+    pub(crate) fn self_bounds(&self) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
+        EarlyBinder::bind(self.bounds)
             .map_bound(|it| it.as_slice()[..self.non_self_bounds_start as usize].iter().copied())
     }
 
     #[inline]
-    pub(crate) fn non_self_bounds(&self) -> EarlyBinder<'_, impl Iterator<Item = Clause<'_>>> {
-        self.bounds
-            .get()
+    pub(crate) fn non_self_bounds(&self) -> EarlyBinder<'db, impl Iterator<Item = Clause<'db>>> {
+        EarlyBinder::bind(self.bounds)
             .map_bound(|it| it.as_slice()[self.non_self_bounds_start as usize..].iter().copied())
     }
 }
 
 #[salsa::tracked]
-impl ItemBounds {
+impl<'db> ItemBounds<'db> {
     #[allow(
         clippy::drop_non_drop,
         reason = "this happens in a Salsa macro, not sure why only here"
     )]
     #[salsa::tracked]
-    fn of(db: &dyn HirDatabase, def_id: ItemWithBounds<'_>) -> ItemBounds {
+    fn of(db: &'db dyn HirDatabase, def_id: ItemWithBounds<'db>) -> ItemBounds<'db> {
         let (krate, explicit_bounds) = match def_id {
             ItemWithBounds::TypeAliasId(type_alias) => (
                 type_alias.krate(db),
@@ -540,19 +538,14 @@ impl ItemBounds {
         let non_self_bounds = all_bounds.filter(|bound| !self_bounds.contains(bound));
 
         let non_self_bounds_start = self_bounds.len() as u32;
-        let bounds = StoredEarlyBinder::bind(
-            Clauses::new_from_iter(self_bounds.iter().copied().chain(non_self_bounds)).store(),
-        );
+        let bounds = Clauses::new_from_iter(self_bounds.iter().copied().chain(non_self_bounds));
 
         ItemBounds { bounds, non_self_bounds_start }
     }
 }
 
 #[salsa::tracked]
-pub(crate) fn impl_super_outlives(
-    db: &dyn HirDatabase,
-    impl_: ImplId,
-) -> StoredEarlyBinder<StoredClauses> {
+pub(crate) fn impl_super_outlives<'db>(db: &'db dyn HirDatabase, impl_: ImplId) -> Clauses<'db> {
     let interner = DbInterner::new_with(db, impl_.krate(db));
     let trait_ref = db.impl_trait(impl_).expect("invalid impl passed to trait solver");
     let result = trait_ref.map_bound(|trait_ref| {
@@ -564,7 +557,7 @@ pub(crate) fn impl_super_outlives(
             )
         })
     });
-    StoredEarlyBinder::bind(Clauses::new_from_iter(result.skip_binder()).store())
+    Clauses::new_from_iter(result.skip_binder())
 }
 
 pub struct ContainsTypeErrors;

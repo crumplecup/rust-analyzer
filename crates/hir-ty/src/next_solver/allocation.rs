@@ -7,7 +7,7 @@ use rustc_type_ir::GenericTypeVisitable;
 use super::relife::Handle;
 use crate::{
     MemoryMap,
-    next_solver::{Ty, impl_stored_interned},
+    next_solver::{Ty, impl_interned_handle},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -79,4 +79,4 @@ impl<'db> Hash for AllocationData<'db> {
 }
 
 impl_internable!(gc; AllocationInterned);
-impl_stored_interned!(AllocationInterned, Allocation, StoredAllocation);
+impl_interned_handle!(AllocationInterned, Allocation);

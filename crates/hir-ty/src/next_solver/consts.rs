@@ -20,7 +20,7 @@ use crate::{
     ParamEnvAndCrate,
     next_solver::{
         AllocationData, ClauseKind, ParamEnv, impl_foldable_for_interned_slice,
-        impl_stored_interned, interned_slice,
+        impl_interned_handle, interned_slice,
     },
 };
 
@@ -42,7 +42,7 @@ pub struct Const<'db> {
 pub(super) struct ConstInterned(pub(super) WithCachedTypeInfo<ConstKind<'static>>);
 
 impl_internable!(gc; ConstInterned);
-impl_stored_interned!(ConstInterned, Const, StoredConst);
+impl_interned_handle!(ConstInterned, Const);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}
@@ -423,5 +423,5 @@ impl<'db> rustc_type_ir::inherent::ExprConst<DbInterner<'db>> for ExprConst {
     }
 }
 
-interned_slice!(ConstsStorage, Consts, StoredConsts, consts, Const<'db>, Const<'static>);
+interned_slice!(ConstsStorage, Consts, consts, Const<'db>, Const<'static>);
 impl_foldable_for_interned_slice!(Consts);

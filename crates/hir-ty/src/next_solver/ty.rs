@@ -35,8 +35,7 @@ use crate::{
         CoroutineClosureIdWrapper, CoroutineIdWrapper, FnSig, GenericArgKind, PolyFnSig, Predicate,
         Region, TraitRef, TypeAliasIdWrapper, Unnormalized,
         abi::Safety,
-        impl_foldable_for_interned_slice, impl_foldable_for_stored_type, impl_stored_interned,
-        interned_slice,
+        impl_foldable_for_interned_slice, impl_interned_handle, interned_slice,
         util::{CoroutineArgsExt, IntegerTypeExt},
     },
 };
@@ -64,8 +63,7 @@ pub struct Ty<'db> {
 pub(super) struct TyInterned(WithCachedTypeInfo<TyKind<'static>>);
 
 impl_internable!(gc; TyInterned);
-impl_stored_interned!(TyInterned, Ty, StoredTy);
-impl_foldable_for_stored_type!(StoredTy);
+impl_interned_handle!(TyInterned, Ty);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}
@@ -1405,9 +1403,8 @@ impl<'db> rustc_type_ir::inherent::Ty<DbInterner<'db>> for Ty<'db> {
     }
 }
 
-interned_slice!(TysStorage, Tys, StoredTys, tys, Ty<'db>, Ty<'static>);
+interned_slice!(TysStorage, Tys, tys, Ty<'db>, Ty<'static>);
 impl_foldable_for_interned_slice!(Tys);
-impl_foldable_for_stored_type!(StoredTys);
 
 impl<'db> Tys<'db> {
     #[inline]
