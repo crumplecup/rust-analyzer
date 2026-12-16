@@ -66,6 +66,14 @@ explained: the number of calls of every function of the solver is the same in bo
 those two binaries (`valgrind --toggle-collect='*cold_loop*'` on `benchmark_inference_results` and compare the calls). The
 MIR bench is measured in debug builds, which are not kept: its first release count is the one of the last binary above.
 
+The interner that is for a crate (`8e5a6f7d64`..`dad67a25db`, binaries `hir_ide-<commit>-salsa-52245c5e`) is neutral on lowering,
+inference and the hit of declared types, and `declared_type:cold` is 18,035 against 17,719 (+1.8%). All of the 39.9k extra
+instructions are in one call, the first construction of the table of default types, which is 45% of that count and is not per
+item; it does not use the interner, and `6311079305` (17,723) is flat, so it came in with one of the last two commits. It was
+accepted as it is. If it shows up as a cost, take the profiles of `hir_ide-6311079305-salsa-52245c5e` and
+`hir_ide-dad67a25db-salsa-52245c5e` under `--toggle-collect='*cold_loop*'` on `benchmark_declared_type` and compare the callees
+of `default_types::{closure#0}`; or make the bench build the default types before the loop, and count both binaries again.
+
 Two ways to measure that this checkpoint tells of not to use: counts of a debug build against a release build differ
 by a factor of twenty and mean nothing; and `ls -t` on `target/release/deps` picked a binary that did not have the bench
 that was being measured.
