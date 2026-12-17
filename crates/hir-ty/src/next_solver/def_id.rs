@@ -26,28 +26,28 @@ use crate::{
 
 use super::DbInterner;
 
-#[derive(Debug, PartialOrd, Ord, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, PartialOrd, Ord, Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub enum Ctor {
-    Struct(StructId),
-    Enum(EnumVariantId),
+    Struct(#[immutable(plain)] StructId),
+    Enum(#[immutable(plain)] EnumVariantId),
 }
 
-#[derive(PartialOrd, Ord, Clone, Copy, PartialEq, Eq, Hash, SalsaValue)]
+#[derive(PartialOrd, Ord, Clone, Copy, PartialEq, Eq, Hash, SalsaValue, salsa::Immutable)]
 pub enum SolverDefId<'db> {
-    AdtId(AdtId),
-    ConstId(ConstId),
-    FunctionId(FunctionId),
-    ImplId(ImplId),
-    BuiltinDeriveImplId(BuiltinDeriveImplId),
-    StaticId(StaticId),
+    AdtId(#[immutable(plain)] AdtId),
+    ConstId(#[immutable(plain)] ConstId),
+    FunctionId(#[immutable(plain)] FunctionId),
+    ImplId(#[immutable(plain)] ImplId),
+    BuiltinDeriveImplId(#[immutable(plain)] BuiltinDeriveImplId),
+    StaticId(#[immutable(plain)] StaticId),
     AnonConstId(AnonConstId<'db>),
-    TraitId(TraitId),
-    TypeAliasId(TypeAliasId),
+    TraitId(#[immutable(plain)] TraitId),
+    TypeAliasId(#[immutable(plain)] TypeAliasId),
     InternedClosureId(InternedClosureId<'db>),
     InternedCoroutineId(InternedCoroutineId<'db>),
     InternedCoroutineClosureId(InternedCoroutineClosureId<'db>),
     InternedOpaqueTyId(InternedOpaqueTyId<'db>),
-    EnumVariantId(EnumVariantId),
+    EnumVariantId(#[immutable(plain)] EnumVariantId),
     Ctor(Ctor),
 }
 

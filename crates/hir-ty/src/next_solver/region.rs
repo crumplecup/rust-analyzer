@@ -203,20 +203,23 @@ impl<'db> Region<'db> {
 
 pub type PlaceholderRegion<'db> = rustc_type_ir::PlaceholderRegion<DbInterner<'db>>;
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct EarlyParamRegion {
     // FIXME: See `ParamTy`.
+    #[immutable(plain)]
     pub id: LifetimeParamId,
+    #[immutable(plain)]
     pub index: u32,
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, GenericTypeVisitable)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, GenericTypeVisitable, salsa::Immutable)]
 /// Represents a liberated late-bound function lifetime parameter.
 ///
 /// This denotes some region at least as big as `scope`. It is similar to a placeholder region
 /// created when entering a binder, except it always lives in the root universe.
 pub struct LateParamRegion<'db> {
     pub scope: SolverDefId<'db>,
+    #[immutable(with = "BoundRegionDef::immutable_of")]
     pub bound_region: BoundRegion<'db>,
 }
 
@@ -365,3 +368,60 @@ interned_slice!(
     invariant,
 );
 impl_foldable_for_interned_slice!(RegionAssumptions);
+
+// The evidence that no kind of region can be written through a shared reference. The types of `rustc_type_ir` are
+// restated, and the match that each restatement makes on the real type is what the compiler checks.
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "RegionKind<'db>")]
+#[allow(dead_code)]
+pub(crate) enum RegionKindDef<'db> {
+    ReEarlyParam(EarlyParamRegion),
+    ReBound(
+        #[immutable(plain)] BoundVarIndexKind,
+        #[immutable(with = "BoundRegionDef::immutable_of")] BoundRegion<'db>,
+    ),
+    ReLateParam(LateParamRegion<'db>),
+    ReStatic,
+    ReVar(#[immutable(plain)] RegionVid),
+    RePlaceholder(#[immutable(with = "PlaceholderRegionDef::immutable_of")] PlaceholderRegion<'db>),
+    ReErased,
+    ReError(#[immutable(plain)] super::ErrorGuaranteed),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "BoundRegion<'db>")]
+#[allow(dead_code)]
+pub(crate) struct BoundRegionDef<'db> {
+    #[immutable(plain)]
+    var: rustc_type_ir::BoundVar,
+    #[immutable(with = "BoundRegionKindDef::immutable_of")]
+    kind: BoundRegionKind<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "BoundRegionKind<'db>")]
+#[allow(dead_code)]
+pub(crate) enum BoundRegionKindDef<'db> {
+    Anon,
+    NamedForPrinting(#[immutable(plain)] super::Symbol),
+    Named(SolverDefId<'db>),
+    ClosureEnv,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "PlaceholderRegion<'db>", rest)]
+#[allow(dead_code)]
+pub(crate) struct PlaceholderRegionDef<'db> {
+    #[immutable(plain)]
+    universe: rustc_type_ir::UniverseIndex,
+    #[immutable(with = "BoundRegionDef::immutable_of")]
+    bound: BoundRegion<'db>,
+}
+
+impl salsa::Frozen for RegionPayload {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<RegionKind<'a>> {
+        RegionKindDef::immutable_of()
+    }
+}
