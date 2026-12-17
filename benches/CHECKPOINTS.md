@@ -24,6 +24,32 @@ that were taken with a build of this fork (`rust-analyzer-*` in salsa's `checkpo
 | `2026-12-13/` | `workload-ra`, the copy of rust-analyzer that `cargo xtask bench-persist` is run on, and `ra-scripts/`, the callgrind and persist scripts of that day (they name files of a `target/` that is gone: a start for new ones) |
 | `2026-12-16/` | `hir_ide-*`, the hir-ide test binaries for `checkpoint_hir_ide.sh`: the checkpoint below |
 
+## 2026-12-17: interned slices on the thin pool
+
+Binaries in `checkpoint-bins/2026-12-17/` (all with symbols): `hir_ide-69719b6155-salsa-28989f29` (before: `InternedSlice`),
+`hir_ide-8e920635c1-salsa-347fb938` (the slice pool, first cut), `hir_ide+slice_cost-wip-insert_at` (the slice pool with `insert`
+taking the storage; the commit after `8e920635c1`), and `hir_ide+slice_cost-*` of the first two, which have the `slice_cost` bench
+(`benchmark_interned_slices`: `read_loop` and `intern_loop`, 20 slices of 0 to 4 types per round; count at 100 and 1100 rounds and
+divide the difference by 20,000). The counts are in `checkpoints/2026-12-17-hir_ide.tsv` (`before`, `after`, `after2`, and the
+`old`/`new` lines of the slice bench).
+
+| bench | before | slice pool | with `insert_at` |
+|---|---:|---:|---:|
+| slice read (per slice, with the loop) | 11.25 | 11.25 | 11.25 |
+| slice intern, already interned (per slice) | 107.15 | 113.75 | 111.95 |
+| declared type cold / hit | 17,733 / 288 | 17,692 / 288 | 17,694 / 288 |
+| lowering queries cold / hit | 17,151 / 318 | 17,154 / 324 | 17,149 / 324 |
+| inference results cold / hit | 545,365 / 882 | 558,070 / 882 | 548,519 / 882 |
+| MIR bodies cold / hit | 260,064 / 1,478 | 259,974 / 1,486 | 260,320 / 1,483 |
+
+Reading a slice costs the same. What is left of the intern is code generation: `insert` runs 100 instructions in both builds, and the
+new one has about four more around the same hash and probe (a zero-length test, an `lea`, a `jmp` pair). The first cut did the
+check that the table is made in the caller, at each call (seven more instructions and three argument moves), which `insert_at`
+puts back in the callee. `lowering:hit` (+6 per item) is `GenericPredicates::query_with_diagnostics` calling `attach_query` out of
+line: no slice is read there; look at `generic_defaults_with_diagnostics` and `attach_query` in the two binaries if it matters.
+Found with `valgrind --dump-instr=yes --toggle-collect='*intern_loop*'`, expanding the compressed addresses of the file and
+disassembling with `objdump` the instructions that run once per call.
+
 ## 2026-12-16: the cost benches, before and after the types hold borrowed handles
 
     CARGO_PROFILE_RELEASE_DEBUG=1 cargo test --release -p hir-ide --no-run --message-format=json

@@ -23,6 +23,7 @@ mod persistence;
 mod region_cost;
 mod regression;
 mod simple;
+mod slice_cost;
 mod trait_aliases;
 mod traits;
 mod variance;

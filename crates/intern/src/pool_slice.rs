@@ -165,8 +165,7 @@ impl<'db, F: PooledSlice> PoolSlice<'db, F> {
         slice: &[F::Elem<'db>],
         evidence: salsa::Uncollected<'db>,
     ) -> Self {
-        let map = F::storage().epoch(evidence);
-        let (addr, ()) = insert::<F, ()>(map, header, slice, |_| ());
+        let (addr, ()) = insert::<F, ()>(F::storage(), evidence, header, slice, |_| ());
         Self::of_entry(addr, Live::of_uncollected(evidence))
     }
 
@@ -176,7 +175,7 @@ impl<'db, F: PooledSlice> PoolSlice<'db, F> {
         let map = F::storage().at_rest();
         // The count is taken under the lock of the shard, where the entry is in the table, and is given up with its
         // holder: it is never lowered, so nothing frees the entry.
-        let (addr, pinned) = insert::<F, _>(map, header, slice, |arc| PoolSliceOwned::<F> {
+        let (addr, pinned) = insert_in::<F, _>(map, header, slice, |arc| PoolSliceOwned::<F> {
             pinned: salsa::Pinned::of_entry(arc),
         });
         PoolSlice::of_entry(addr, Live::forever(pinned))
@@ -347,7 +346,8 @@ impl<F: PooledSlice> Hash for PoolSliceOwned<F> {
 ///
 /// `under_lock` is run on the entry while the shard is locked, which is a time that it cannot be freed: it is how a
 /// count is taken of an entry that has no handle yet.
-fn insert<'db, F: PooledSlice, R>(
+#[inline(always)]
+fn insert_in<'db, F: PooledSlice, R>(
     map: &'db MapAt<'db, F>,
     header: F::Header,
     slice: &[F::Elem<'db>],
@@ -379,6 +379,19 @@ fn insert<'db, F: PooledSlice, R>(
     // SAFETY: The bucket was found or made just now, under the lock, so it is in the table.
     let arc: &ThinArc<F::Header, F::Elem<'db>> = unsafe { &bucket.as_ref().0 };
     (door::addr_of(arc), under_lock(arc))
+}
+
+/// [`insert_in`] for the table of a borrow of a database. It is not inlined, and takes the storage and not the table: the check
+/// that the table is made is made in it, where one call site and not each of them has it.
+#[inline(never)]
+fn insert<'db, F: PooledSlice, R>(
+    storage: &'static PoolSliceStorage<F>,
+    evidence: salsa::Uncollected<'db>,
+    header: F::Header,
+    slice: &[F::Elem<'db>],
+    under_lock: impl FnOnce(&ThinArc<F::Header, F::Elem<'db>>) -> R,
+) -> (NonNull<c_void>, R) {
+    insert_in::<F, R>(storage.epoch(evidence), header, slice, under_lock)
 }
 
 /// The only code of this module that changes a lifetime, or reads through an address.
