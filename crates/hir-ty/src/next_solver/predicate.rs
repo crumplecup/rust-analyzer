@@ -184,7 +184,7 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for BoundExistentialPre
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct Predicate<'db> {
     interned: InternedRef<'db, PredicateInterned>,
 }
@@ -270,7 +270,7 @@ pub struct ClausesCachedTypeInfo(WithCachedTypeInfo<()>);
 impl_slice_internable!(gc; ClausesStorage, ClausesCachedTypeInfo, Clause<'static>);
 impl_interned_slice_handle!(ClausesStorage, Clauses);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct Clauses<'db> {
     interned: InternedSliceRef<'db, ClausesStorage>,
 }

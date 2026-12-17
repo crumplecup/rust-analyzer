@@ -30,7 +30,7 @@ pub mod region_constraint {
         rustc_type_ir::region_constraint::RegionConstraint<DbInterner<'db>>;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct Region<'db> {
     pub(super) interned: InternedRef<'db, RegionInterned>,
 }

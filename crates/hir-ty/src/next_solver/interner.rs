@@ -126,7 +126,7 @@ macro_rules! interned_slice {
 
         ::intern::impl_slice_internable!(gc; $storage, (), $ty_static);
 
-        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
         pub struct $name<'db> {
             interned: ::intern::InternedSliceRef<'db, $storage>,
         }
@@ -833,7 +833,7 @@ impl std::ops::Deref for UnsizingParams {
 
 pub type PatternKind<'db> = rustc_type_ir::PatternKind<DbInterner<'db>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct Pattern<'db> {
     interned: InternedRef<'db, PatternInterned>,
 }

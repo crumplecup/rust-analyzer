@@ -32,7 +32,7 @@ pub use self::{int::*, valtree::*};
 pub type ConstKind<'db> = rustc_type_ir::ConstKind<DbInterner<'db>>;
 pub type UnevaluatedConst<'db> = rustc_type_ir::UnevaluatedConst<DbInterner<'db>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct Const<'db> {
     pub(super) interned: InternedRef<'db, ConstInterned>,
 }

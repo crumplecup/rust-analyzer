@@ -241,7 +241,9 @@ impl<T: Display + Internable> Display for Interned<T> {
     }
 }
 
-pub struct InternedRef<'a, T> {
+#[derive(salsa::Immutable)]
+pub struct InternedRef<'a, T: 'static> {
+    #[immutable(with = "salsa::frozen::arc_borrow")]
     arc: ArcBorrow<'a, T>,
     /// The evidence that the value is alive for `'a`, which is what the lifetime says: it has no size.
     held: salsa::Held<'a>,

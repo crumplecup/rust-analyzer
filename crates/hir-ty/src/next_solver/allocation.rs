@@ -10,7 +10,7 @@ use crate::{
     next_solver::{Ty, impl_interned_handle},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct Allocation<'db> {
     interned: InternedRef<'db, AllocationInterned>,
 }

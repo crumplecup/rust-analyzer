@@ -221,11 +221,13 @@ where
     }
 }
 
-pub struct InternedSliceRef<'a, T> {
+#[derive(salsa::Immutable)]
+pub struct InternedSliceRef<'a, T: 'static> {
     /// # Invariant
     ///
     /// There is no `ThinArcBorrow` unfortunately, so this is basically a `ManuallyDrop<ThinArc>`,
     /// except that can't be `Copy`, so we store a raw pointer instead.
+    #[immutable(plain)]
     ptr: NonNull<c_void>,
     _marker: PhantomData<&'a T>,
     /// The evidence that the value is alive for `'a`, which is what the lifetime says: it has no size.

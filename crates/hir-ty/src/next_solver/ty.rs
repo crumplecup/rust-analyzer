@@ -53,7 +53,7 @@ pub type AliasTyKind<'db> = rustc_type_ir::AliasTyKind<DbInterner<'db>>;
 pub type AliasTermKind<'db> = rustc_type_ir::AliasTermKind<DbInterner<'db>>;
 pub type FnSigKind<'db> = rustc_type_ir::FnSigKind<DbInterner<'db>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct Ty<'db> {
     pub(super) interned: InternedRef<'db, TyInterned>,
 }

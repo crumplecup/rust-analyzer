@@ -29,7 +29,7 @@ pub type ExternalConstraintsData<'db> =
 interned_slice!(SolverDefIdsStorage, SolverDefIds, def_ids, SolverDefId<'db>, SolverDefId<'static>,);
 impl_foldable_for_interned_slice!(SolverDefIds);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct ExternalConstraints<'db> {
     interned: InternedRef<'db, ExternalConstraintsInterned>,
 }
