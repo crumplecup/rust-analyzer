@@ -8,7 +8,7 @@ use std::{
 };
 
 use hir_def::{
-    HasModule, VariantId,
+    VariantId,
     expr_store::ExpressionStore,
     hir::BindingId,
     signatures::{ConstSignature, EnumSignature, FunctionSignature, StaticSignature},
@@ -353,9 +353,10 @@ impl<'a, 'db> MirPrettyCtx<'a, 'db> {
                     f(this, local, head);
 
                     // we need to get the base type to decide how to display the field / get the field name
-                    let infcx = DbInterner::new_with(this.db, this.body.owner.krate(this.db))
-                        .infer_ctxt()
-                        .build(rustc_type_ir::TypingMode::PostAnalysis);
+                    let infcx =
+                        DbInterner::for_definition(this.db, this.body.owner.generic_def(this.db))
+                            .infer_ctxt()
+                            .build(rustc_type_ir::TypingMode::PostAnalysis);
                     let env = this.db.trait_environment(this.body.owner.generic_def(this.db));
                     let place_ty = PlaceTy::from_ty(this.body.locals[local].ty)
                         .multi_projection_ty(&infcx, env, head);

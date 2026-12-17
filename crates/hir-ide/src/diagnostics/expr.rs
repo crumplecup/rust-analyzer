@@ -84,7 +84,7 @@ impl<'db> BodyValidationDiagnostic<'db> {
         let infer = InferenceResult::of(db, owner);
         let body = Body::of(db, owner);
         let env = db.trait_environment(owner.generic_def(db));
-        let interner = DbInterner::new_with(db, owner.krate(db));
+        let interner = DbInterner::for_definition(db, owner.generic_def(db));
         let infcx =
             interner.infer_ctxt().build(TypingMode::typeck_for_body(interner, owner.into()));
         let mut validator = ExprValidator {

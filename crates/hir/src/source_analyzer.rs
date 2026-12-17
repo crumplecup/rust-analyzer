@@ -107,6 +107,15 @@ pub(crate) enum BodyOrSig<'db> {
 }
 
 impl<'db> SourceAnalyzer<'db> {
+    /// An interner for what this analyzes: the lang items of its crate are read when they are asked, and not
+    /// before, for what only builds types.
+    fn interner(&self, db: &'db dyn HirDatabase) -> DbInterner<'db> {
+        match self.resolver.generic_def() {
+            Some(def) => DbInterner::for_definition(db, def),
+            None => DbInterner::new_with(db, self.resolver.krate()),
+        }
+    }
+
     pub(crate) fn new_for_body(
         db: &'db dyn HirDatabase,
         def: DefWithBodyId,
@@ -450,7 +459,7 @@ impl<'db> SourceAnalyzer<'db> {
         db: &'db dyn HirDatabase,
         ty: &ast::Type,
     ) -> Option<Type<'db>> {
-        let interner = DbInterner::new_with(db, self.resolver.krate());
+        let interner = self.interner(db);
 
         let type_ref = self.type_id(ty)?;
 
@@ -632,7 +641,7 @@ impl<'db> SourceAnalyzer<'db> {
     ) -> Option<Callable<'db>> {
         let expr_id = self.expr_id(call.clone().into())?.as_expr()?;
         let (func, args) = self.infer()?.method_resolution(expr_id)?;
-        let interner = DbInterner::new_with(db, self.resolver.krate());
+        let interner = self.interner(db);
         let ty = db.value_ty(func.into())?.instantiate(interner, args).skip_norm_wip();
         let ty = self.ty(ty);
         let mut res = ty.as_callable(db)?;
@@ -950,7 +959,7 @@ impl<'db> SourceAnalyzer<'db> {
         let record_expr = ast::RecordExpr::cast(field.syntax().parent().and_then(|p| p.parent())?)?;
         let expr = ast::Expr::from(record_expr);
         let expr_id = self.store_sm()?.node_expr(InFile::new(self.file_id, &expr))?;
-        let interner = DbInterner::new_with(db, self.resolver.krate());
+        let interner = self.interner(db);
 
         let ast_name = field.field_name()?;
         let local_name = ast_name.as_name();
@@ -996,7 +1005,7 @@ impl<'db> SourceAnalyzer<'db> {
         db: &'db dyn HirDatabase,
         field: &ast::RecordPatField,
     ) -> Option<(Field, Type<'db>, GenericSubstitution<'db>)> {
-        let interner = DbInterner::new_with(db, self.resolver.krate());
+        let interner = self.interner(db);
         let field_name = field.field_name()?.as_name();
         let record_pat = ast::RecordPat::cast(field.syntax().parent().and_then(|p| p.parent())?)?;
         let pat_id = self.pat_id(&record_pat.into())?;
@@ -1020,7 +1029,7 @@ impl<'db> SourceAnalyzer<'db> {
         db: &'db dyn HirDatabase,
         tuple_struct_pat: &ast::TupleStructPat,
     ) -> Option<Vec<(Field, Type<'db>)>> {
-        let interner = DbInterner::new_with(db, self.resolver.krate());
+        let interner = self.interner(db);
         let pat_id = self.pat_id(&tuple_struct_pat.clone().into())?;
         let variant_id = self.infer()?.variant_resolution_for_pat(pat_id.as_pat()?)?;
         let (_adt, substs) = self.infer()?.pat_ty(pat_id.as_pat()?).as_adt()?;
@@ -1577,7 +1586,7 @@ impl<'db> SourceAnalyzer<'db> {
         variant: VariantId,
         missing_fields: Vec<LocalFieldId>,
     ) -> Vec<(Field, Type<'db>)> {
-        let interner = DbInterner::new_with(db, self.resolver.krate());
+        let interner = self.interner(db);
         let field_types = db.field_types(variant);
 
         missing_fields
