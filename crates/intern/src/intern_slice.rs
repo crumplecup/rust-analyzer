@@ -267,15 +267,6 @@ impl<'a, T: SliceInternable> InternedSliceRef<'a, T> {
         unsafe { &*ptr::from_ref::<Pointee<T>>(&*self.arc()) }
     }
 
-    /// # Safety
-    ///
-    /// You have to make sure the data is not referenced after the refcount reaches zero; beware the interning
-    /// map also keeps a reference to the value.
-    #[inline]
-    pub unsafe fn decrement_refcount(self) {
-        drop(ManuallyDrop::into_inner(self.arc()));
-    }
-
     #[inline]
     pub(crate) fn is_pinned(self) -> bool {
         salsa::is_pinned(&*self.arc())

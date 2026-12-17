@@ -130,15 +130,6 @@ impl<T: Internable> Interned<T> {
         storage.hasher().hash_one(obj)
     }
 
-    /// # Safety
-    ///
-    /// The pointer should originate from an `Interned` or an `InternedRef`.
-    #[inline]
-    pub unsafe fn from_raw(ptr: *const T) -> Self {
-        // SAFETY: Our precondition.
-        Self { arc: unsafe { salsa::Pinned::from_raw(ptr) } }
-    }
-
     #[inline]
     pub fn as_ref(&self) -> InternedRef<'_, T> {
         InternedRef { arc: self.arc.arc().borrow_arc(), held: self.arc.held() }
@@ -301,16 +292,6 @@ impl<'a, T: Internable> InternedRef<'a, T> {
     #[inline]
     pub fn get(self) -> &'a T {
         self.arc.get()
-    }
-
-    /// # Safety
-    ///
-    /// You have to make sure the data is not referenced after the refcount reaches zero; beware the interning
-    /// map also keeps a reference to the value.
-    #[inline]
-    pub unsafe fn decrement_refcount(self) {
-        // SAFETY: Our precondition.
-        unsafe { drop(Arc::from_raw(self.as_raw())) }
     }
 
     #[inline]
