@@ -659,8 +659,8 @@ impl<'db> inherent::DefId<DbInterner<'db>> for GeneralConstIdWrapper<'db> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CallableIdWrapper(pub CallableDefId);
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+pub struct CallableIdWrapper(#[immutable(plain)] pub CallableDefId);
 
 impl std::fmt::Debug for CallableIdWrapper {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -104,3 +104,15 @@ impl<'db> HeldTraitRef<'db> {
         TraitRef::new_from_args(interner, self.def_id.into(), self.args)
     }
 }
+
+/// The evidence of a `Binder<T>` from that of `T`: the fields of a binder are private, so it is the value that it holds and
+/// the bound variables that it names, and that it is no larger than the two.
+pub(super) fn binder_evidence<'db, T>(
+    value: salsa::NoInteriorMutability<T>,
+) -> salsa::NoInteriorMutability<Binder<'db, T>> {
+    salsa::frozen::of_parts(
+        value,
+        <BoundVarKinds<'db> as salsa::frozen::Immutable>::immutable(),
+        salsa::same_size!(Binder<'db, T>, (T, BoundVarKinds<'db>)),
+    )
+}

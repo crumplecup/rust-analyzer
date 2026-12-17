@@ -20,6 +20,7 @@ use crate::next_solver::{
     impl_interned_slice_handle, interned_slice,
 };
 
+use super::binder::binder_evidence;
 use super::relife::{Handle, SliceHandle};
 use super::{Binder, BoundVarKinds, Const, DbInterner, GenericArgs, Region, Term, Ty, Uncollects};
 
@@ -973,18 +974,6 @@ impl<'db> rustc_type_ir::inherent::Clause<DbInterner<'db>> for Clause<'db> {
             ty::Binder::bind_with_vars(PredicateKind::Clause(new), bound_vars).upcast(cx);
         predicate.expect_clause()
     }
-}
-
-/// The evidence of a `Binder<T>` from that of `T`: the fields of a binder are private, so it is the value that it holds and
-/// the bound variables that it names, and that it is no larger than the two.
-fn binder_evidence<'db, T>(
-    value: salsa::NoInteriorMutability<T>,
-) -> salsa::NoInteriorMutability<Binder<'db, T>> {
-    salsa::frozen::of_parts(
-        value,
-        <BoundVarKinds<'db> as salsa::frozen::Immutable>::immutable(),
-        salsa::same_size!(Binder<'db, T>, (T, BoundVarKinds<'db>)),
-    )
 }
 
 fn predicate_binder<'db>() -> salsa::NoInteriorMutability<Binder<'db, PredicateKind<'db>>> {

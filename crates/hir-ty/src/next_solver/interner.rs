@@ -543,14 +543,29 @@ bitflags::bitflags! {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 enum AdtDefInner {
-    Struct { id: StructId, flags: AdtFlags },
-    Union { id: UnionId, flags: AdtFlags },
-    Enum { id: EnumId, flags: AdtFlags },
+    Struct {
+        #[immutable(plain)]
+        id: StructId,
+        #[immutable(plain)]
+        flags: AdtFlags,
+    },
+    Union {
+        #[immutable(plain)]
+        id: UnionId,
+        #[immutable(plain)]
+        flags: AdtFlags,
+    },
+    Enum {
+        #[immutable(plain)]
+        id: EnumId,
+        #[immutable(plain)]
+        flags: AdtFlags,
+    },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct AdtDef(AdtDefInner);
 
 /// An [`AdtDef`] as a saved database holds it. Its parts are private: the only one that is made

@@ -1435,12 +1435,14 @@ impl<'db> rustc_type_ir::inherent::Tys<DbInterner<'db>> for Tys<'db> {
 
 pub type PlaceholderType<'db> = rustc_type_ir::PlaceholderType<DbInterner<'db>>;
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct ParamTy {
     // FIXME: I'm not pleased with this. Ideally a `Param` should only know its index - the defining item
     // is known from the `EarlyBinder`. This should also be beneficial for memory usage. But code currently
     // assumes it can get the definition from `Param` alone - so that's what we got.
+    #[immutable(plain)]
     pub id: TypeParamId,
+    #[immutable(plain)]
     pub index: u32,
 }
 
@@ -1506,5 +1508,150 @@ impl<'db> DbInterner<'db> {
             // Ignore splatting, it is unsupported on closures.
             self.mk_fn_sig(params, s.output(), s.c_variadic(), safety, ExternAbi::Rust)
         })
+    }
+}
+
+// The evidence that no kind of type can be written through a shared reference: the types of `rustc_type_ir` are restated,
+// and the match that each restatement makes on the real type is what the compiler checks.
+
+fn fn_sig_tys_binder<'db>() -> salsa::NoInteriorMutability<Binder<'db, FnSigTys<'db>>> {
+    super::binder::binder_evidence(FnSigTysDef::immutable_of())
+}
+
+fn unsafe_binder_inner<'db>() -> salsa::NoInteriorMutability<UnsafeBinderInner<'db>> {
+    // One private field, a binder of a type.
+    salsa::frozen::of_part(
+        super::binder::binder_evidence(<Ty<'db> as salsa::frozen::Immutable>::immutable()),
+        salsa::same_size!(UnsafeBinderInner<'db>, Binder<'db, Ty<'db>>),
+    )
+}
+
+fn fn_sig_kind_evidence<'db>() -> salsa::NoInteriorMutability<FnSigKind<'db>> {
+    // One private field of flags, and a marker with no size.
+    salsa::frozen::of_part(salsa::frozen::plain::<u8>(), salsa::same_size!(FnSigKind<'db>, u8))
+}
+
+type FnSigTys<'db> = rustc_type_ir::FnSigTys<DbInterner<'db>>;
+type UnsafeBinderInner<'db> = rustc_type_ir::UnsafeBinderInner<DbInterner<'db>>;
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "TyKind<'db>")]
+#[allow(dead_code)]
+enum TyKindDef<'db> {
+    Bool,
+    Char,
+    Int(#[immutable(plain)] rustc_type_ir::IntTy),
+    Uint(#[immutable(plain)] rustc_type_ir::UintTy),
+    Float(#[immutable(plain)] rustc_type_ir::FloatTy),
+    Adt(super::AdtDef, GenericArgs<'db>),
+    Foreign(super::TypeAliasIdWrapper),
+    Str,
+    Array(Ty<'db>, Const<'db>),
+    Pat(Ty<'db>, super::Pattern<'db>),
+    Slice(Ty<'db>),
+    RawPtr(Ty<'db>, #[immutable(plain)] rustc_type_ir::Mutability),
+    Ref(Region<'db>, Ty<'db>, #[immutable(plain)] rustc_type_ir::Mutability),
+    FnDef(super::CallableIdWrapper, GenericArgs<'db>),
+    FnPtr(
+        #[immutable(with = "fn_sig_tys_binder")] Binder<'db, FnSigTys<'db>>,
+        #[immutable(with = "FnHeaderDef::immutable_of")] FnHeader<'db>,
+    ),
+    UnsafeBinder(#[immutable(with = "unsafe_binder_inner")] UnsafeBinderInner<'db>),
+    Dynamic(super::BoundExistentialPredicates<'db>, Region<'db>),
+    Closure(super::ClosureIdWrapper<'db>, GenericArgs<'db>),
+    CoroutineClosure(super::CoroutineClosureIdWrapper<'db>, GenericArgs<'db>),
+    Coroutine(super::CoroutineIdWrapper<'db>, GenericArgs<'db>),
+    CoroutineWitness(super::CoroutineIdWrapper<'db>, GenericArgs<'db>),
+    Never,
+    Tuple(Tys<'db>),
+    Alias(#[immutable(with = "AliasTyDef::immutable_of")] rustc_type_ir::AliasTy<DbInterner<'db>>),
+    Param(ParamTy),
+    Bound(
+        #[immutable(plain)] rustc_type_ir::BoundVarIndexKind,
+        #[immutable(with = "BoundTyDef::immutable_of")] BoundTy<'db>,
+    ),
+    Placeholder(#[immutable(with = "PlaceholderTypeDef::immutable_of")] PlaceholderType<'db>),
+    Infer(#[immutable(plain)] rustc_type_ir::InferTy),
+    Error(#[immutable(plain)] ErrorGuaranteed),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "FnSigTys<'db>")]
+#[allow(dead_code)]
+struct FnSigTysDef<'db> {
+    inputs_and_output: Tys<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "FnHeader<'db>")]
+#[allow(dead_code)]
+struct FnHeaderDef<'db> {
+    #[immutable(with = "fn_sig_kind_evidence")]
+    fn_sig_kind: FnSigKind<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "rustc_type_ir::AliasTy<DbInterner<'db>>", rest)]
+#[allow(dead_code)]
+struct AliasTyDef<'db> {
+    args: GenericArgs<'db>,
+    #[immutable(with = "AliasTyKindDef::immutable_of")]
+    kind: AliasTyKind<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "AliasTyKind<'db>")]
+#[allow(dead_code)]
+enum AliasTyKindDef<'db> {
+    Projection { def_id: super::TraitAssocTyId },
+    Inherent { def_id: super::InherentAssocTyId },
+    Opaque { def_id: super::OpaqueTyIdWrapper<'db> },
+    Free { def_id: super::FreeTyAliasId },
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "BoundTy<'db>")]
+#[allow(dead_code)]
+struct BoundTyDef<'db> {
+    #[immutable(plain)]
+    var: rustc_type_ir::BoundVar,
+    #[immutable(with = "BoundTyKindDef::immutable_of")]
+    kind: BoundTyKind<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "BoundTyKind<'db>")]
+#[allow(dead_code)]
+enum BoundTyKindDef<'db> {
+    Anon,
+    Param(SolverDefId<'db>),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "PlaceholderType<'db>", rest)]
+#[allow(dead_code)]
+struct PlaceholderTypeDef<'db> {
+    #[immutable(plain)]
+    universe: rustc_type_ir::UniverseIndex,
+    #[immutable(with = "BoundTyDef::immutable_of")]
+    bound: BoundTy<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "WithCachedTypeInfo<TyKind<'db>>")]
+#[allow(dead_code)]
+struct TyWithInfoDef<'db> {
+    #[immutable(with = "TyKindDef::immutable_of")]
+    internee: TyKind<'db>,
+    #[immutable(plain)]
+    flags: rustc_type_ir::TypeFlags,
+    #[immutable(plain)]
+    outer_exclusive_binder: rustc_type_ir::DebruijnIndex,
+}
+
+impl salsa::Frozen for TyPayload {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<WithCachedTypeInfo<TyKind<'a>>> {
+        TyWithInfoDef::immutable_of()
     }
 }
