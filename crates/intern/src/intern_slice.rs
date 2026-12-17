@@ -344,6 +344,8 @@ where
 
 pub struct InternSliceStorage<T: SliceInternable> {
     map: OnceLock<InternMap<T>>,
+    /// As [`crate::InternStorage`]'s.
+    on_init: Option<fn()>,
 }
 
 #[allow(
@@ -352,13 +354,21 @@ pub struct InternSliceStorage<T: SliceInternable> {
 )]
 impl<T: SliceInternable> InternSliceStorage<T> {
     pub const fn new() -> Self {
-        Self { map: OnceLock::new() }
+        Self { map: OnceLock::new(), on_init: None }
+    }
+
+    /// A storage that makes the collector know of it when it is first used.
+    pub const fn registering(register: fn()) -> Self {
+        Self { map: OnceLock::new(), on_init: Some(register) }
     }
 }
 
 impl<T: SliceInternable> InternSliceStorage<T> {
     pub(crate) fn get(&self) -> &InternMap<T> {
         self.map.get_or_init(|| {
+            if let Some(register) = self.on_init {
+                register();
+            }
             DashMap::with_capacity_and_hasher(
                 (64 * 1024) / std::mem::size_of::<T::SliceType>(),
                 Default::default(),
@@ -387,7 +397,7 @@ macro_rules! _impl_slice_internable {
             type SliceType = $t;
             fn storage() -> &'static $crate::InternSliceStorage<Self> {
                 static STORAGE: $crate::InternSliceStorage<$tag> =
-                    $crate::InternSliceStorage::new();
+                    $crate::InternSliceStorage::registering($crate::register_slice_storage::<$tag>);
                 &STORAGE
             }
         }

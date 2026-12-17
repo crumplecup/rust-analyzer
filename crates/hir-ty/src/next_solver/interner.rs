@@ -2508,29 +2508,6 @@ pub struct GcReport {
 pub fn collect_ty_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
     let mut gc = intern::GarbageCollector::default();
 
-    gc.add_storage::<super::consts::ConstInterned>();
-    gc.add_storage::<super::consts::ValTreeInterned>();
-    gc.add_storage::<super::allocation::AllocationInterned>();
-    gc.add_storage::<PatternInterned>();
-    gc.add_storage::<super::opaques::ExternalConstraintsInterned>();
-    gc.add_storage::<super::predicate::PredicateInterned>();
-    gc.add_storage::<super::region::RegionInterned>();
-    gc.add_storage::<super::ty::TyInterned>();
-
-    gc.add_slice_storage::<super::consts::ConstsStorage>();
-    gc.add_slice_storage::<super::predicate::ClausesStorage>();
-    gc.add_slice_storage::<super::generic_arg::GenericArgsStorage>();
-    gc.add_slice_storage::<BoundVarKindsStorage>();
-    gc.add_slice_storage::<VariancesOfStorage>();
-    gc.add_slice_storage::<CanonicalVarsStorage>();
-    gc.add_slice_storage::<PatListStorage>();
-    gc.add_slice_storage::<super::opaques::PredefinedOpaquesStorage>();
-    gc.add_slice_storage::<super::opaques::SolverDefIdsStorage>();
-    gc.add_slice_storage::<super::predicate::BoundExistentialPredicatesStorage>();
-    gc.add_slice_storage::<super::region::RegionAssumptionsStorage>();
-    gc.add_slice_storage::<super::ty::TysStorage>();
-    gc.add_slice_storage::<crate::mir::ProjectionStorage>();
-
     // What the database keeps is told to the collector before anything can change it: the walk is made through
     // `exclusive`, and nothing else uses the database until `gc` is done.
     let walk_started = std::time::Instant::now();
@@ -2551,7 +2528,7 @@ pub fn collect_ty_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
     // SAFETY:
     //  - By `_sole`, there are no unrecorded types: no database but the exclusively borrowed one exists.
     //  - We implement `GcInternedVisit` and `GcInternedSliceVisit` correctly for all types.
-    //  - We added all storages (FIXME: it's too easy to forget to add a new storage here).
+    //  - Every storage that holds a value is registered with the collector when it is first used.
     //  - What the database keeps is counted or told to `gc` by the walk, so it is a root.
     let collect_started = std::time::Instant::now();
     unsafe { gc.collect() };

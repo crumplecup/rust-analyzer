@@ -4,7 +4,12 @@
 //! GC visits them, and each live value they refer, recursively, then removes
 //! those not marked. The sweep phase is done in parallel.
 
-use std::{hash::Hash, marker::PhantomData, ops::ControlFlow};
+use std::{
+    hash::Hash,
+    marker::PhantomData,
+    ops::ControlFlow,
+    sync::{Mutex, PoisonError},
+};
 
 use dashmap::DashMap;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
@@ -119,12 +124,44 @@ pub trait GcInternedSliceVisit: SliceInternable {
     fn visit_slice(slice: &[Self::SliceType], gc: &mut GarbageCollector);
 }
 
-#[derive(Default)]
+/// Every storage of a collected type that has been used, which is every storage that holds a value: a storage
+/// registers itself when it is first used, which is before it can hold one. So the collector knows of every
+/// value there is, and a value that a visitor reaches is in one of them.
+static STORAGES: Mutex<Vec<&'static (dyn Storage + Send + Sync)>> = Mutex::new(Vec::new());
+
+#[doc(hidden)]
+pub fn register_storage<T: Internable + GcInternedVisit>() {
+    const { assert!(T::USE_GC) };
+
+    STORAGES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(&InternedStorage::<T>(PhantomData));
+}
+
+#[doc(hidden)]
+pub fn register_slice_storage<T: SliceInternable + GcInternedSliceVisit>() {
+    const { assert!(T::USE_GC) };
+
+    STORAGES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(&InternedSliceStorage::<T>(PhantomData));
+}
+
+/// A collector of the storages that are registered when it is made.
 pub struct GarbageCollector {
     alive: FxHashSet<usize>,
     /// The addresses of the values that a walk of what is kept said, which are kept as the counted are.
     traced: FxHashSet<usize>,
     storages: Vec<&'static (dyn Storage + Send + Sync)>,
+}
+
+impl Default for GarbageCollector {
+    fn default() -> Self {
+        let storages = STORAGES.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        Self { alive: FxHashSet::default(), traced: FxHashSet::default(), storages }
+    }
 }
 
 impl GarbageCollector {
@@ -146,25 +183,11 @@ impl GarbageCollector {
         self.traced.len()
     }
 
-    pub fn add_storage<T: Internable + GcInternedVisit>(&mut self) {
-        const { assert!(T::USE_GC) };
-
-        self.storages.push(&InternedStorage::<T>(PhantomData));
-    }
-
-    pub fn add_slice_storage<T: SliceInternable + GcInternedSliceVisit>(&mut self) {
-        const { assert!(T::USE_GC) };
-
-        self.storages.push(&InternedSliceStorage::<T>(PhantomData));
-    }
-
     /// Collects unreachable GC-managed interned values.
     ///
     /// # Safety
     ///
     ///  - This cannot be called if there are some not-yet-recorded type values.
-    ///  - All storages that can contain live GC-managed values must have been added, and those
-    ///    storages must be closed over the GC-managed values reachable from them.
     ///  - [`GcInternedVisit`] and [`GcInternedSliceVisit`] must mark all values reachable from the node.
     pub unsafe fn collect(mut self) {
         if cfg!(feature = "prevent-gc") {
@@ -309,9 +332,7 @@ mod tests {
             (a, d.to_owned())
         };
 
-        let mut gc = GarbageCollector::default();
-        gc.add_slice_storage::<StringSlice>();
-        gc.add_storage::<GcString>();
+        let gc = GarbageCollector::default();
         unsafe { gc.collect() };
 
         if !cfg!(feature = "prevent-gc") {
@@ -326,9 +347,7 @@ mod tests {
         drop(a);
         drop(d);
 
-        let mut gc = GarbageCollector::default();
-        gc.add_slice_storage::<StringSlice>();
-        gc.add_storage::<GcString>();
+        let gc = GarbageCollector::default();
         unsafe { gc.collect() };
 
         if !cfg!(feature = "prevent-gc") {
@@ -369,9 +388,7 @@ mod tests {
             Interned::new_gc(GcInterned(inner), evidence).to_owned()
         };
 
-        let mut gc = GarbageCollector::default();
-        gc.add_slice_storage::<StringSlice>();
-        gc.add_storage::<GcInterned>();
+        let gc = GarbageCollector::default();
         unsafe { gc.collect() };
 
         if !cfg!(feature = "prevent-gc") {
@@ -383,9 +400,7 @@ mod tests {
 
         drop(outer);
 
-        let mut gc = GarbageCollector::default();
-        gc.add_slice_storage::<StringSlice>();
-        gc.add_storage::<GcInterned>();
+        let gc = GarbageCollector::default();
         unsafe { gc.collect() };
 
         if !cfg!(feature = "prevent-gc") {

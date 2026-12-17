@@ -380,6 +380,9 @@ impl<T: Display> Display for InternedRef<'_, T> {
 
 pub struct InternStorage<T: ?Sized> {
     map: OnceLock<InternMap<T>>,
+    /// Run when the storage is first used, which is before it holds a value: a collected type makes the
+    /// collector know of the storage then (see [`crate::gc`]).
+    on_init: Option<fn()>,
 }
 
 #[allow(
@@ -388,13 +391,23 @@ pub struct InternStorage<T: ?Sized> {
 )]
 impl<T: ?Sized> InternStorage<T> {
     pub const fn new() -> Self {
-        Self { map: OnceLock::new() }
+        Self { map: OnceLock::new(), on_init: None }
+    }
+
+    /// A storage that makes the collector know of it when it is first used.
+    pub const fn registering(register: fn()) -> Self {
+        Self { map: OnceLock::new(), on_init: Some(register) }
     }
 }
 
 impl<T: Internable + ?Sized> InternStorage<T> {
     pub(crate) fn get(&self) -> &InternMap<T> {
-        self.map.get_or_init(|| DashMap::with_capacity_and_hasher(1024, Default::default()))
+        self.map.get_or_init(|| {
+            if let Some(register) = self.on_init {
+                register();
+            }
+            DashMap::with_capacity_and_hasher(1024, Default::default())
+        })
     }
 }
 
@@ -413,7 +426,8 @@ macro_rules! _impl_internable {
             const USE_GC: bool = true;
 
             fn storage() -> &'static $crate::InternStorage<Self> {
-                static STORAGE: $crate::InternStorage<$t> = $crate::InternStorage::new();
+                static STORAGE: $crate::InternStorage<$t> =
+                    $crate::InternStorage::registering($crate::register_storage::<$t>);
                 &STORAGE
             }
         }
