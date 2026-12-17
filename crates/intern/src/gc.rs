@@ -27,7 +27,7 @@ trait Storage {
     /// How many values are held by a count that no one has traced: held by something that is not found.
     fn counted_untraced(&self, gc: &GarbageCollector) -> usize;
 
-    fn sweep(&self, gc: &GarbageCollector);
+    fn sweep(&self, gc: &GarbageCollector, sole: &salsa::Sole<'_>);
 }
 
 struct InternedStorage<T>(PhantomData<fn() -> T>);
@@ -59,9 +59,9 @@ impl<T: Collected> Storage for InternedStorage<T> {
             .count()
     }
 
-    fn sweep(&self, gc: &GarbageCollector) {
+    fn sweep(&self, gc: &GarbageCollector, sole: &salsa::Sole<'_>) {
         let storage = T::storage().get();
-        gc.sweep_storage(storage);
+        gc.sweep_storage(storage, sole);
     }
 }
 
@@ -95,9 +95,9 @@ impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
             .count()
     }
 
-    fn sweep(&self, gc: &GarbageCollector) {
+    fn sweep(&self, gc: &GarbageCollector, sole: &salsa::Sole<'_>) {
         let storage = T::storage().get();
-        gc.sweep_storage(storage);
+        gc.sweep_storage(storage, sole);
     }
 }
 
@@ -189,7 +189,7 @@ impl GarbageCollector {
     ///  - What a value reaches is walked, because a [`Collected`] type is [`GenericTypeVisitable`].
     ///  - What the database keeps was told to `self` by the walk made in [`collect_garbage`], which is the only
     ///    way to have `self` and `_sole` of one database.
-    fn collect(mut self, _sole: &salsa::Sole<'_>) {
+    fn collect(mut self, sole: &salsa::Sole<'_>) {
         if cfg!(feature = "prevent-gc") {
             return;
         }
@@ -206,9 +206,9 @@ impl GarbageCollector {
 
         // Miri doesn't support rayon.
         if cfg!(miri) {
-            storages.iter().for_each(|storage| storage.sweep(&self));
+            storages.iter().for_each(|storage| storage.sweep(&self, sole));
         } else {
-            storages.par_iter().for_each(|storage| storage.sweep(&self));
+            storages.par_iter().for_each(|storage| storage.sweep(&self, sole));
         }
     }
 
@@ -241,11 +241,12 @@ impl GarbageCollector {
     fn sweep_storage<T: salsa::Shared + Hash + Eq + Send + Sync>(
         &self,
         storage: &DashMap<T, (), FxBuildHasher>,
+        sole: &salsa::Sole<'_>,
     ) {
         // The storages are swept in parallel with each other, so this is serial within one. An entry that a holder
         // pins is kept by `retain_entry`, whatever the walk says.
         storage.retain(|item, ()| {
-            salsa::retain_entry(item, |unheld| self.alive.contains(&unheld.address()))
+            salsa::retain_entry(item, sole, |unheld| self.alive.contains(&unheld.address()))
         });
     }
 }
