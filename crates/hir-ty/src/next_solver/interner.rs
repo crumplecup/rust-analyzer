@@ -86,13 +86,23 @@ macro_rules! interned_slice {
             }
         }
 
-        // SAFETY: The elements hold only other interned values and data that they own.
-        unsafe impl<'db> $crate::next_solver::relife::SliceHandle<'db, $ty_db, $ty_static> for $name<'db> {
-            #[inline]
-            fn stored(self) -> &'db [$ty_static] {
-                &self.interned.get().slice
+        const _: () = {
+            $crate::next_solver::relife::payload!(ElementOf<'db> = $ty_db);
+
+            impl<'db> $crate::next_solver::relife::SliceHandle<'db> for $name<'db> {
+                type Element = ElementOf;
+
+                #[inline]
+                fn stored(self) -> &'db [$ty_static] {
+                    &self.interned.get().slice
+                }
+
+                #[inline]
+                fn held(self) -> salsa::Held<'db> {
+                    self.interned.held()
+                }
             }
-        }
+        };
 
         impl<'db> $name<'db> {
             #[inline]
@@ -114,7 +124,7 @@ macro_rules! interned_slice {
             /// needs to intern the global slice as well.
             #[inline]
             pub(crate) fn new_from_slice_no_empty_check(interner: impl $crate::next_solver::Uncollects<'db>, slice: &[$ty_db]) -> Self {
-                let slice = <Self as $crate::next_solver::relife::SliceHandle<'db, $ty_db, $ty_static>>::erase(slice);
+                let slice = <Self as $crate::next_solver::relife::SliceHandle<'db>>::erase(slice);
                 Self {
                     interned: ::intern::InternedSlice::from_header_and_slice(
                         (),
@@ -144,7 +154,7 @@ macro_rules! interned_slice {
 
             #[inline]
             pub fn as_slice(self) -> &'db [$ty_db] {
-                $crate::next_solver::relife::SliceHandle::<'db, $ty_db, $ty_static>::elements(self)
+                $crate::next_solver::relife::SliceHandle::<'db>::elements(self)
             }
 
             #[inline]
@@ -801,9 +811,15 @@ const _: () = {
     is_copy::<Pattern<'static>>();
 };
 
-// SAFETY: The payload holds only other interned values and data that it owns.
-unsafe impl<'db> Handle<'db> for Pattern<'db> {
-    type Payload<'a> = PatternKind<'a>;
+crate::next_solver::relife::payload!(PatternPayload<'a> = PatternKind<'a>);
+
+impl<'db> Handle<'db> for Pattern<'db> {
+    type Payload = PatternPayload;
+
+    #[inline]
+    fn held(&self) -> salsa::Held<'db> {
+        self.interned.held()
+    }
 
     #[inline]
     fn stored(&self) -> &PatternKind<'static> {

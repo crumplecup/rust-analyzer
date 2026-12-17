@@ -43,9 +43,15 @@ const _: () = {
     is_copy::<ExternalConstraints<'static>>();
 };
 
-// SAFETY: The payload holds only other interned values and data that it owns.
-unsafe impl<'db> Handle<'db> for ExternalConstraints<'db> {
-    type Payload<'a> = ExternalConstraintsData<'a>;
+crate::next_solver::relife::payload!(ExternalConstraintsPayload<'a> = ExternalConstraintsData<'a>);
+
+impl<'db> Handle<'db> for ExternalConstraints<'db> {
+    type Payload = ExternalConstraintsPayload;
+
+    #[inline]
+    fn held(&self) -> salsa::Held<'db> {
+        self.interned.held()
+    }
 
     #[inline]
     fn stored(&self) -> &ExternalConstraintsData<'static> {

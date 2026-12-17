@@ -49,9 +49,15 @@ const _: () = {
     is_copy::<Const<'static>>();
 };
 
-// SAFETY: The payload holds only other interned values and data that it owns.
-unsafe impl<'db> Handle<'db> for Const<'db> {
-    type Payload<'a> = WithCachedTypeInfo<ConstKind<'a>>;
+crate::next_solver::relife::payload!(ConstPayload<'a> = WithCachedTypeInfo<ConstKind<'a>>);
+
+impl<'db> Handle<'db> for Const<'db> {
+    type Payload = ConstPayload;
+
+    #[inline]
+    fn held(&self) -> salsa::Held<'db> {
+        self.interned.held()
+    }
 
     #[inline]
     fn stored(&self) -> &WithCachedTypeInfo<ConstKind<'static>> {

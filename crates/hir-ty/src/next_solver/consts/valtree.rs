@@ -336,9 +336,15 @@ impl<'db> IntoKind for ValTree<'db> {
     }
 }
 
-// SAFETY: The payload holds only other interned values and data that it owns.
-unsafe impl<'db> Handle<'db> for ValTree<'db> {
-    type Payload<'a> = ValTreeKind<'a>;
+crate::next_solver::relife::payload!(ValTreePayload<'a> = ValTreeKind<'a>);
+
+impl<'db> Handle<'db> for ValTree<'db> {
+    type Payload = ValTreePayload;
+
+    #[inline]
+    fn held(&self) -> salsa::Held<'db> {
+        self.interned.held()
+    }
 
     #[inline]
     fn stored(&self) -> &ValTreeKind<'static> {

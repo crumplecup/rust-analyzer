@@ -70,9 +70,15 @@ const _: () = {
     is_copy::<Ty<'static>>();
 };
 
-// SAFETY: The payload is the interned `TyKind` and its flags, which hold only other interned values.
-unsafe impl<'db> Handle<'db> for Ty<'db> {
-    type Payload<'a> = WithCachedTypeInfo<TyKind<'a>>;
+crate::next_solver::relife::payload!(TyPayload<'a> = WithCachedTypeInfo<TyKind<'a>>);
+
+impl<'db> Handle<'db> for Ty<'db> {
+    type Payload = TyPayload;
+
+    #[inline]
+    fn held(&self) -> salsa::Held<'db> {
+        self.interned.held()
+    }
 
     #[inline]
     fn stored(&self) -> &WithCachedTypeInfo<TyKind<'static>> {

@@ -47,9 +47,15 @@ const _: () = {
     is_copy::<Region<'static>>();
 };
 
-// SAFETY: The payload holds only other interned values and data that it owns.
-unsafe impl<'db> Handle<'db> for Region<'db> {
-    type Payload<'a> = RegionKind<'a>;
+crate::next_solver::relife::payload!(RegionPayload<'a> = RegionKind<'a>);
+
+impl<'db> Handle<'db> for Region<'db> {
+    type Payload = RegionPayload;
+
+    #[inline]
+    fn held(&self) -> salsa::Held<'db> {
+        self.interned.held()
+    }
 
     #[inline]
     fn stored(&self) -> &RegionKind<'static> {

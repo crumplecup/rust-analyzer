@@ -15,9 +15,15 @@ pub struct Allocation<'db> {
     interned: InternedRef<'db, AllocationInterned>,
 }
 
-// SAFETY: The payload holds only other interned values and data that it owns.
-unsafe impl<'db> Handle<'db> for Allocation<'db> {
-    type Payload<'a> = AllocationData<'a>;
+crate::next_solver::relife::payload!(AllocationPayload<'a> = AllocationData<'a>);
+
+impl<'db> Handle<'db> for Allocation<'db> {
+    type Payload = AllocationPayload;
+
+    #[inline]
+    fn held(&self) -> salsa::Held<'db> {
+        self.interned.held()
+    }
 
     #[inline]
     fn stored(&self) -> &AllocationData<'static> {

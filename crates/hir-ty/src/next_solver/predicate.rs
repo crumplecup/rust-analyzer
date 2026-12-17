@@ -198,9 +198,15 @@ const _: () = {
     is_copy::<Predicate<'static>>();
 };
 
-// SAFETY: The payload holds only other interned values and data that it owns.
-unsafe impl<'db> Handle<'db> for Predicate<'db> {
-    type Payload<'a> = WithCachedTypeInfo<Binder<'a, PredicateKind<'a>>>;
+crate::next_solver::relife::payload!(PredicatePayload<'a> = WithCachedTypeInfo<Binder<'a, PredicateKind<'a>>>);
+
+impl<'db> Handle<'db> for Predicate<'db> {
+    type Payload = PredicatePayload;
+
+    #[inline]
+    fn held(&self) -> salsa::Held<'db> {
+        self.interned.held()
+    }
 
     #[inline]
     fn stored(&self) -> &WithCachedTypeInfo<Binder<'static, PredicateKind<'static>>> {
@@ -274,11 +280,19 @@ impl<'db> std::fmt::Debug for Clauses<'db> {
     }
 }
 
-// SAFETY: The elements hold only other interned values.
-unsafe impl<'db> SliceHandle<'db, Clause<'db>, Clause<'static>> for Clauses<'db> {
+super::relife::payload!(ClauseElement<'db> = Clause<'db>);
+
+impl<'db> SliceHandle<'db> for Clauses<'db> {
+    type Element = ClauseElement;
+
     #[inline]
     fn stored(self) -> &'db [Clause<'static>] {
         &self.interned.get().slice
+    }
+
+    #[inline]
+    fn held(self) -> salsa::Held<'db> {
+        self.interned.held()
     }
 }
 
@@ -312,7 +326,7 @@ impl<'db> Clauses<'db> {
     }
 
     fn stored_of<'s>(slice: &'s [Clause<'db>]) -> (ClausesCachedTypeInfo, &'s [Clause<'static>]) {
-        let slice = <Self as SliceHandle<'db, Clause<'db>, Clause<'static>>>::erase(slice);
+        let slice = <Self as SliceHandle<'db>>::erase(slice);
         let flags = FlagComputation::<DbInterner<'db>>::for_clauses(slice);
         let flags = ClausesCachedTypeInfo(WithCachedTypeInfo {
             internee: (),
@@ -343,7 +357,7 @@ impl<'db> Clauses<'db> {
 
     #[inline]
     pub fn as_slice(self) -> &'db [Clause<'db>] {
-        SliceHandle::<'db, Clause<'db>, Clause<'static>>::elements(self)
+        SliceHandle::<'db>::elements(self)
     }
 
     #[inline]
