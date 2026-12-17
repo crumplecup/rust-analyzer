@@ -68,37 +68,6 @@ macro_rules! element {
 }
 pub(crate) use element;
 
-/// A handle to an interned value, of the borrow `'db`, whose payload is stored with no lifetime.
-pub(crate) trait Handle<'db>: Sized + 'db
-where
-    for<'a> <Self::Payload as Family>::At<'a>: GenericTypeVisitable<salsa::Marker> + 'a,
-{
-    /// The payload, as a family of the lifetime that the interner's values are named with.
-    type Payload: Family + salsa::Frozen;
-
-    /// The payload as it is stored.
-    fn stored(&self) -> &<Self::Payload as Family>::At<'static>;
-
-    /// The evidence that the value is alive for `'db`, which the handle carries.
-    fn held(&self) -> salsa::Held<'db>;
-
-    /// The payload, named with the borrow that this handle is of: the handle is the proof that what it
-    /// holds is alive for it.
-    #[inline]
-    fn payload(&self) -> &<Self::Payload as Family>::At<'db> {
-        Erasure::<Self::Payload>::walked().restore_held(self.stored(), self.held())
-    }
-
-    /// A payload to be stored: with no lifetime, as the store keeps it. What it holds is alive for as
-    /// long as the store keeps it, which is until the interner's values are freed.
-    #[inline]
-    fn erase(
-        payload: <Self::Payload as Family>::At<'db>,
-    ) -> <Self::Payload as Family>::At<'static> {
-        Erasure::<Self::Payload>::walked().erase(payload)
-    }
-}
-
 /// A handle to an interned slice, of the borrow `'db`, whose elements are stored with no lifetime.
 pub(crate) trait SliceHandle<'db>: Copy + 'db
 where

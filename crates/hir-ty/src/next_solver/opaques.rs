@@ -1,13 +1,12 @@
 //! Things related to opaques in the next-trait-solver.
 
-use intern::{Interned, InternedRef, impl_internable};
+use intern::{PoolRef, impl_pooled};
 use macros::GenericTypeVisitable;
 use rustc_ast_ir::try_visit;
 use rustc_type_ir::inherent::SliceLike;
 
-use crate::next_solver::{impl_foldable_for_interned_slice, interned_slice};
+use crate::next_solver::{impl_foldable_for_interned_slice, impl_pooled_handle, interned_slice};
 
-use super::relife::Handle;
 use super::{DbInterner, SolverDefId, Ty};
 
 pub type OpaqueTypeKey<'db> = rustc_type_ir::OpaqueTypeKey<DbInterner<'db>>;
@@ -29,22 +28,26 @@ pub type ExternalConstraintsData<'db> =
 interned_slice!(SolverDefIdsStorage, SolverDefIds, def_ids, SolverDefId<'db>, SolverDefId<'static>,);
 impl_foldable_for_interned_slice!(SolverDefIds);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable, GenericTypeVisitable)]
 pub struct ExternalConstraints<'db> {
-    interned: InternedRef<'db, ExternalConstraintsInterned>,
+    interned: PoolRef<'db, ExternalConstraintsPool>,
 }
 
-#[derive(PartialEq, Eq, Hash, GenericTypeVisitable)]
-pub(super) struct ExternalConstraintsInterned(ExternalConstraintsData<'static>);
+#[derive(PartialEq, Eq, Hash, GenericTypeVisitable, salsa::Immutable)]
+pub(super) struct ExternalConstraintsInterned<'db>(
+    #[immutable(with = "ExternalConstraintsDataDef::immutable_of")] ExternalConstraintsData<'db>,
+);
 
-impl_internable!(gc; ExternalConstraintsInterned);
+/// The values of external constraints, which a collection frees.
+pub(super) struct ExternalConstraintsPool;
+
+impl_pooled!(ExternalConstraintsPool, ExternalConstraintsInterned);
+impl_pooled_handle!(ExternalConstraints);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}
     is_copy::<ExternalConstraints<'static>>();
 };
-
-crate::next_solver::relife::payload!(ExternalConstraintsPayload<'a> = ExternalConstraintsData<'a>);
 
 type Goal<'db> = rustc_type_ir::solve::Goal<DbInterner<'db>, super::Predicate<'db>>;
 type OldRegionConstraint<'db> = rustc_type_ir::RegionConstraint<DbInterner<'db>>;
@@ -170,41 +173,15 @@ struct NestedNormalizationGoalsDef<'db>(
     #[immutable(with = "nested_goals_evidence")] Vec<(rustc_type_ir::solve::GoalSource, Goal<'db>)>,
 );
 
-impl salsa::Frozen for ExternalConstraintsPayload {
-    #[inline]
-    fn frozen<'a>() -> salsa::NoInteriorMutability<ExternalConstraintsData<'a>> {
-        ExternalConstraintsDataDef::immutable_of()
-    }
-}
-
-impl<'db> Handle<'db> for ExternalConstraints<'db> {
-    type Payload = ExternalConstraintsPayload;
-
-    #[inline]
-    fn held(&self) -> salsa::Held<'db> {
-        self.interned.held()
-    }
-
-    #[inline]
-    fn stored(&self) -> &ExternalConstraintsData<'static> {
-        &self.interned.0
-    }
-}
-
 impl<'db> ExternalConstraints<'db> {
     #[inline]
     pub fn new(interner: DbInterner<'db>, data: ExternalConstraintsData<'db>) -> Self {
-        Self {
-            interned: Interned::new_gc(
-                ExternalConstraintsInterned(<Self as Handle<'db>>::erase(data)),
-                interner.uncollected(),
-            ),
-        }
+        Self { interned: PoolRef::new(ExternalConstraintsInterned(data), interner.uncollected()) }
     }
 
     #[inline]
     pub fn inner(&self) -> &ExternalConstraintsData<'db> {
-        Handle::payload(self)
+        &self.interned.get().0
     }
 }
 

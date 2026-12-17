@@ -3,7 +3,7 @@
 use std::{fmt, ops::ControlFlow};
 
 use either::Either;
-use intern::{Interned, InternedRef, InternedSliceRef, impl_internable};
+use intern::{InternedRef, InternedSliceRef, PoolRef, impl_pooled};
 use macros::GenericTypeVisitable;
 use rustc_abi::ReprOptions;
 use rustc_ast_ir::{FloatTy, IntTy, UintTy};
@@ -54,7 +54,6 @@ use crate::{
     },
 };
 
-use super::relife::Handle;
 use super::{
     Binder, BoundExistentialPredicates, BoundTy, BoundTyKind, Clause, ClauseKind, Clauses, Const,
     ErrorGuaranteed, ExprConst, ExternalConstraints, GenericArg, GenericArgs, ParamConst, ParamEnv,
@@ -336,37 +335,6 @@ macro_rules! impl_foldable_for_interned_slice {
     };
 }
 pub(crate) use impl_foldable_for_interned_slice;
-
-macro_rules! impl_interned_handle {
-    ( $storage:ident, $name:ident $(,)? ) => {
-        impl salsa::Handle for $name<'_> {
-            #[inline]
-            fn address(&self) -> usize {
-                self.interned.address()
-            }
-        }
-
-        salsa::handle! {
-            impl<'db> $name<'db>;
-        }
-
-        impl $name<'_> {
-            /// This value kept for good: it holds a count that is never lowered, so nothing frees it and it
-            /// is valid for any lifetime. It is for what lives in a static.
-            #[inline]
-            pub fn leak(self) -> $name<'static> {
-                $name { interned: self.interned.to_owned().leak() }
-            }
-
-            /// This value for as long as `evidence` says that interned values are alive.
-            #[inline]
-            pub fn alive<'b>(self, evidence: salsa::Uncollected<'b>) -> $name<'b> {
-                $name { interned: self.interned.alive(evidence) }
-            }
-        }
-    };
-}
-pub(crate) use impl_interned_handle;
 
 /// What a handle to a value of a pool says of itself: where it is, and how it is kept.
 macro_rules! impl_pooled_handle {
@@ -898,22 +866,24 @@ impl std::ops::Deref for UnsizingParams {
 
 pub type PatternKind<'db> = rustc_type_ir::PatternKind<DbInterner<'db>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable, GenericTypeVisitable)]
 pub struct Pattern<'db> {
-    interned: InternedRef<'db, PatternInterned>,
+    interned: PoolRef<'db, PatternPool>,
 }
 
-#[derive(PartialEq, Eq, Hash, GenericTypeVisitable)]
-struct PatternInterned(PatternKind<'static>);
+#[derive(PartialEq, Eq, Hash, GenericTypeVisitable, salsa::Immutable)]
+struct PatternInterned<'db>(#[immutable(with = "PatternKindDef::immutable_of")] PatternKind<'db>);
 
-impl_internable!(gc; PatternInterned);
+/// The values of patterns, which a collection frees.
+struct PatternPool;
+
+impl_pooled!(PatternPool, PatternInterned);
+impl_pooled_handle!(Pattern);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}
     is_copy::<Pattern<'static>>();
 };
-
-crate::next_solver::relife::payload!(PatternPayload<'a> = PatternKind<'a>);
 
 #[derive(salsa::Immutable)]
 #[immutable(remote = "PatternKind<'db>")]
@@ -924,48 +894,18 @@ enum PatternKindDef<'db> {
     NotNull,
 }
 
-impl salsa::Frozen for PatternPayload {
-    #[inline]
-    fn frozen<'a>() -> salsa::NoInteriorMutability<PatternKind<'a>> {
-        PatternKindDef::immutable_of()
-    }
-}
-
-impl<'db> Handle<'db> for Pattern<'db> {
-    type Payload = PatternPayload;
-
-    #[inline]
-    fn held(&self) -> salsa::Held<'db> {
-        self.interned.held()
-    }
-
-    #[inline]
-    fn stored(&self) -> &PatternKind<'static> {
-        &self.interned.0
-    }
-}
-
 impl<'db> Pattern<'db> {
     pub fn new(evidence: salsa::Uncollected<'db>, kind: PatternKind<'db>) -> Self {
-        Self {
-            interned: Interned::new_gc(
-                PatternInterned(<Self as Handle<'db>>::erase(kind)),
-                evidence,
-            ),
-        }
+        Self { interned: PoolRef::new(PatternInterned(kind), evidence) }
     }
 
     /// A value that is kept for good, for what lives in a static.
     pub fn new_leaked(kind: PatternKind<'static>) -> Pattern<'static> {
-        Pattern {
-            interned: Interned::new_leaked(PatternInterned(<Pattern<'static> as Handle<
-                'static,
-            >>::erase(kind))),
-        }
+        Pattern { interned: PoolRef::new_leaked(PatternInterned(kind)) }
     }
 
     pub fn inner(&self) -> &PatternKind<'db> {
-        Handle::payload(self)
+        &self.interned.get().0
     }
 }
 
@@ -1026,15 +966,6 @@ impl<'db> rustc_type_ir::TypeVisitable<DbInterner<'db>> for Pattern<'db> {
     }
 }
 
-// SAFETY: manual impl is required in order to handle interned type
-unsafe impl<'db, V: WorldExposer> rustc_type_ir::GenericTypeVisitable<V> for Pattern<'db> {
-    fn generic_visit_with(&self, visitor: &mut V) {
-        if visitor.on_interned(self.interned).is_continue() {
-            self.kind().generic_visit_with(visitor);
-        }
-    }
-}
-
 impl<'db> rustc_type_ir::TypeFoldable<DbInterner<'db>> for Pattern<'db> {
     fn try_fold_with<F: rustc_type_ir::FallibleTypeFolder<DbInterner<'db>>>(
         self,
@@ -1083,7 +1014,18 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for Pattern<'db> {
     }
 }
 
-interned_slice!(PatListStorage, PatList, pat_list, Pattern<'db>, Pattern<'static>);
+interned_slice!(
+    PatListStorage,
+    PatList,
+    pat_list,
+    Pattern<'db>,
+    Pattern<'static>,
+    invariant(pattern_evidence),
+);
+
+fn pattern_evidence<'a>() -> salsa::NoInteriorMutability<Pattern<'a>> {
+    <Pattern<'a> as salsa::frozen::Immutable>::immutable()
+}
 impl_foldable_for_interned_slice!(PatList);
 
 impl<'db> Interner for DbInterner<'db> {

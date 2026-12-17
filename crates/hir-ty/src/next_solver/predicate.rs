@@ -2,14 +2,12 @@
 
 use std::cmp::Ordering;
 
-use intern::{
-    Interned, InternedRef, InternedSlice, InternedSliceRef, impl_internable, impl_slice_internable,
-};
+use intern::{InternedSlice, InternedSliceRef, PoolRef, impl_pooled, impl_slice_internable};
 use macros::{GenericTypeVisitable, TypeFoldable, TypeVisitable};
 use rustc_type_ir::{
-    self as ty, CollectAndApply, EarlyBinder, FlagComputation, Flags, GenericTypeVisitable,
-    PredicatePolarity, TypeFoldable, TypeSuperFoldable, TypeSuperVisitable, TypeVisitable, Upcast,
-    UpcastFrom, WithCachedTypeInfo,
+    self as ty, CollectAndApply, EarlyBinder, FlagComputation, Flags, PredicatePolarity,
+    TypeFoldable, TypeSuperFoldable, TypeSuperVisitable, TypeVisitable, Upcast, UpcastFrom,
+    WithCachedTypeInfo,
     elaborate::Elaboratable,
     error::{ExpectedFound, TypeError},
     inherent::{IntoKind, SliceLike},
@@ -17,11 +15,11 @@ use rustc_type_ir::{
 
 use crate::next_solver::{
     GenericArg, TraitIdWrapper, default_types, impl_foldable_for_interned_slice,
-    impl_interned_slice_handle, interned_slice,
+    impl_interned_slice_handle, impl_pooled_handle, interned_slice,
 };
 
 use super::binder::binder_evidence;
-use super::relife::{Handle, SliceHandle};
+use super::relife::SliceHandle;
 use super::{Binder, BoundVarKinds, Const, DbInterner, GenericArgs, Region, Term, Ty, Uncollects};
 
 pub type BoundExistentialPredicate<'db> = Binder<'db, ExistentialPredicate<'db>>;
@@ -185,36 +183,27 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for BoundExistentialPre
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable, GenericTypeVisitable)]
 pub struct Predicate<'db> {
-    interned: InternedRef<'db, PredicateInterned>,
+    interned: PoolRef<'db, PredicatePool>,
 }
 
-#[derive(PartialEq, Eq, Hash, GenericTypeVisitable)]
-pub(super) struct PredicateInterned(WithCachedTypeInfo<Binder<'static, PredicateKind<'static>>>);
+#[derive(PartialEq, Eq, Hash, GenericTypeVisitable, salsa::Immutable)]
+pub(super) struct PredicateInterned<'db>(
+    #[immutable(with = "PredicateWithInfoDef::immutable_of")]
+    WithCachedTypeInfo<Binder<'db, PredicateKind<'db>>>,
+);
 
-impl_internable!(gc; PredicateInterned);
+/// The values of predicates, which a collection frees.
+pub(super) struct PredicatePool;
+
+impl_pooled!(PredicatePool, PredicateInterned);
+impl_pooled_handle!(Predicate);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}
     is_copy::<Predicate<'static>>();
 };
-
-crate::next_solver::relife::payload!(PredicatePayload<'a> = WithCachedTypeInfo<Binder<'a, PredicateKind<'a>>>);
-
-impl<'db> Handle<'db> for Predicate<'db> {
-    type Payload = PredicatePayload;
-
-    #[inline]
-    fn held(&self) -> salsa::Held<'db> {
-        self.interned.held()
-    }
-
-    #[inline]
-    fn stored(&self) -> &WithCachedTypeInfo<Binder<'static, PredicateKind<'static>>> {
-        &self.interned.0
-    }
-}
 
 impl<'db> Predicate<'db> {
     pub fn new(interner: DbInterner<'db>, kind: Binder<'db, PredicateKind<'db>>) -> Self {
@@ -224,16 +213,11 @@ impl<'db> Predicate<'db> {
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         };
-        Self {
-            interned: Interned::new_gc(
-                PredicateInterned(<Self as Handle<'db>>::erase(cached)),
-                interner.uncollected(),
-            ),
-        }
+        Self { interned: PoolRef::new(PredicateInterned(cached), interner.uncollected()) }
     }
 
     pub fn inner(&self) -> &WithCachedTypeInfo<Binder<'db, PredicateKind<'db>>> {
-        Handle::payload(self)
+        &self.interned.get().0
     }
 
     /// Flips the polarity of a Predicate.
@@ -282,20 +266,10 @@ impl<'db> std::fmt::Debug for Clauses<'db> {
     }
 }
 
-super::relife::element!(ClauseElement<'db> = Clause<'db>);
+super::interner::slice_handle!(invariant(clause_evidence); Clauses, Clause<'db>, Clause<'static>);
 
-impl<'db> SliceHandle<'db> for Clauses<'db> {
-    type Element = ClauseElement;
-
-    #[inline]
-    fn stored(self) -> &'db [Clause<'static>] {
-        &self.interned.get().slice
-    }
-
-    #[inline]
-    fn elements(self) -> &'db [Clause<'db>] {
-        <ClauseElement as salsa::Covariant>::shrink_slice(self.stored())
-    }
+fn clause_evidence<'a>() -> salsa::NoInteriorMutability<Clause<'a>> {
+    <Clause<'a> as salsa::frozen::Immutable>::immutable()
 }
 
 impl<'db> Clauses<'db> {
@@ -328,14 +302,13 @@ impl<'db> Clauses<'db> {
     }
 
     fn stored_of<'s>(slice: &'s [Clause<'db>]) -> (ClausesCachedTypeInfo, &'s [Clause<'static>]) {
-        let slice = <Self as SliceHandle<'db>>::erase(slice);
         let flags = FlagComputation::<DbInterner<'db>>::for_clauses(slice);
         let flags = ClausesCachedTypeInfo(WithCachedTypeInfo {
             internee: (),
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         });
-        (flags, slice)
+        (flags, <Self as SliceHandle<'db>>::erase(slice))
     }
 
     /// A value that is kept for good, for what lives in a static.
@@ -546,15 +519,6 @@ impl<'db> TypeVisitable<DbInterner<'db>> for Predicate<'db> {
         visitor: &mut V,
     ) -> V::Result {
         visitor.visit_predicate(*self)
-    }
-}
-
-// SAFETY: manual impl is required in order to handle interned type
-unsafe impl<'db, V: super::WorldExposer> GenericTypeVisitable<V> for Predicate<'db> {
-    fn generic_visit_with(&self, visitor: &mut V) {
-        if visitor.on_interned(self.interned).is_continue() {
-            self.kind().generic_visit_with(visitor);
-        }
     }
 }
 
@@ -991,14 +955,6 @@ struct PredicateWithInfoDef<'db> {
     flags: rustc_type_ir::TypeFlags,
     #[immutable(plain)]
     outer_exclusive_binder: rustc_type_ir::DebruijnIndex,
-}
-
-impl salsa::Frozen for PredicatePayload {
-    #[inline]
-    fn frozen<'a>() -> salsa::NoInteriorMutability<WithCachedTypeInfo<Binder<'a, PredicateKind<'a>>>>
-    {
-        PredicateWithInfoDef::immutable_of()
-    }
 }
 
 #[derive(salsa::Immutable)]

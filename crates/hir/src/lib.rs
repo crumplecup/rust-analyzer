@@ -2202,7 +2202,7 @@ pub struct EvaluatedConst<'db> {
 }
 
 impl<'db> EvaluatedConst<'db> {
-    pub fn render(&self, db: &dyn HirDatabase, display_target: DisplayTarget) -> String {
+    pub fn render(&self, db: &'db dyn HirDatabase, display_target: DisplayTarget) -> String {
         format!("{}", self.allocation.display(db, display_target))
     }
 

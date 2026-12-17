@@ -1,20 +1,19 @@
 use std::hash::Hash;
 
-use intern::{Interned, InternedRef, impl_internable};
+use intern::{PoolRef, impl_pooled};
 use macros::{GenericTypeVisitable, TypeFoldable, TypeVisitable};
 use rustc_abi::{Size, TargetDataLayout};
-use rustc_type_ir::{GenericTypeVisitable, TypeFoldable, TypeVisitable, inherent::IntoKind};
+use rustc_type_ir::{TypeFoldable, TypeVisitable, inherent::IntoKind};
 use stdx::never;
 
 use crate::{
     MemoryMap, ParamEnvAndCrate, consteval,
     db::HirDatabase,
     mir::{IsSigned, pad16},
-    next_solver::{Const, Consts, ScalarInt, TyKind, WorldExposer, impl_interned_handle},
+    next_solver::{Const, Consts, ScalarInt, TyKind, impl_pooled_handle},
 };
 
 use super::{DbInterner, Ty};
-use crate::next_solver::relife::Handle;
 
 pub type ValTreeKind<'db> = rustc_type_ir::ValTreeKind<DbInterner<'db>>;
 
@@ -288,18 +287,9 @@ impl<'db> rustc_type_ir::inherent::ValueConst<DbInterner<'db>> for ValueConst<'d
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable, GenericTypeVisitable)]
 pub struct ValTree<'db> {
-    interned: InternedRef<'db, ValTreeInterned>,
-}
-
-// SAFETY: manual impl is required in order to handle interned type
-unsafe impl<'db, V: WorldExposer> GenericTypeVisitable<V> for ValTree<'db> {
-    fn generic_visit_with(&self, visitor: &mut V) {
-        if visitor.on_interned(self.interned).is_continue() {
-            self.inner().generic_visit_with(visitor);
-        }
-    }
+    interned: PoolRef<'db, ValTreePool>,
 }
 
 impl<'db> TypeVisitable<DbInterner<'db>> for ValTree<'db> {
@@ -326,11 +316,16 @@ impl<'db> TypeFoldable<DbInterner<'db>> for ValTree<'db> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Hash, GenericTypeVisitable)]
-pub(in super::super) struct ValTreeInterned(ValTreeKind<'static>);
+#[derive(Debug, PartialEq, Eq, Hash, GenericTypeVisitable, salsa::Immutable)]
+pub(in super::super) struct ValTreeInterned<'db>(
+    #[immutable(with = "ValTreeKindDef::immutable_of")] ValTreeKind<'db>,
+);
 
-impl_internable!(gc; ValTreeInterned);
-impl_interned_handle!(ValTreeInterned, ValTree);
+/// The values of value trees, which a collection frees.
+pub(in super::super) struct ValTreePool;
+
+impl_pooled!(ValTreePool, ValTreeInterned);
+impl_pooled_handle!(ValTree);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}
@@ -345,8 +340,6 @@ impl<'db> IntoKind for ValTree<'db> {
     }
 }
 
-crate::next_solver::relife::payload!(ValTreePayload<'a> = ValTreeKind<'a>);
-
 #[derive(salsa::Immutable)]
 #[immutable(remote = "ValTreeKind<'db>")]
 #[allow(dead_code)]
@@ -355,46 +348,16 @@ enum ValTreeKindDef<'db> {
     Branch(Consts<'db>),
 }
 
-impl salsa::Frozen for ValTreePayload {
-    #[inline]
-    fn frozen<'a>() -> salsa::NoInteriorMutability<ValTreeKind<'a>> {
-        ValTreeKindDef::immutable_of()
-    }
-}
-
-impl<'db> Handle<'db> for ValTree<'db> {
-    type Payload = ValTreePayload;
-
-    #[inline]
-    fn held(&self) -> salsa::Held<'db> {
-        self.interned.held()
-    }
-
-    #[inline]
-    fn stored(&self) -> &ValTreeKind<'static> {
-        &self.interned.0
-    }
-}
-
 impl<'db> ValTree<'db> {
     #[inline]
     // TODO: make this take `interner`, similarly to `Ty::new`?
     pub fn new(evidence: salsa::Uncollected<'db>, kind: ValTreeKind<'db>) -> Self {
-        Self {
-            interned: Interned::new_gc(
-                ValTreeInterned(<Self as Handle<'db>>::erase(kind)),
-                evidence,
-            ),
-        }
+        Self { interned: PoolRef::new(ValTreeInterned(kind), evidence) }
     }
 
     /// A value that is kept for good, for what lives in a static.
     pub fn new_leaked(kind: ValTreeKind<'static>) -> ValTree<'static> {
-        ValTree {
-            interned: Interned::new_leaked(ValTreeInterned(<ValTree<'static> as Handle<
-                'static,
-            >>::erase(kind))),
-        }
+        ValTree { interned: PoolRef::new_leaked(ValTreeInterned(kind)) }
     }
 
     /// Returns the zero-sized valtree: `Branch([])`.
@@ -408,7 +371,7 @@ impl<'db> ValTree<'db> {
 
     #[inline]
     pub fn inner(&self) -> &ValTreeKind<'db> {
-        Handle::payload(self)
+        &self.interned.get().0
     }
 
     pub fn from_scalar_int(interner: DbInterner<'db>, i: ScalarInt) -> Self {
@@ -418,6 +381,6 @@ impl<'db> ValTree<'db> {
 
 impl std::fmt::Debug for ValTree<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.interned.fmt(f)
+        self.inner().fmt(f)
     }
 }
