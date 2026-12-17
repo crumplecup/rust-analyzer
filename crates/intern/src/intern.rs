@@ -72,8 +72,22 @@ impl<T: Internable> Interned<T> {
         unsafe { Self { arc: bucket.as_ref().0.clone() } }
     }
 
+    /// A value that is kept for good: the count that it is given is never lowered, so nothing frees it.
     #[inline]
-    pub fn new_gc<'a>(obj: T) -> InternedRef<'a, T> {
+    pub fn new_leaked(obj: T) -> InternedRef<'static, T> {
+        // SAFETY: The count that `leak` takes is taken before this returns, and is never lowered, so it is held
+        // for as long as the evidence is.
+        let evidence = unsafe { salsa::Held::counted() };
+        Self::insert_gc(obj, evidence).to_owned().leak()
+    }
+
+    #[inline]
+    pub fn new_gc<'a>(obj: T, evidence: salsa::Uncollected<'a>) -> InternedRef<'a, T> {
+        Self::insert_gc(obj, salsa::Held::of(evidence))
+    }
+
+    #[inline]
+    fn insert_gc<'a>(obj: T, held: salsa::Held<'a>) -> InternedRef<'a, T> {
         const { assert!(T::USE_GC) };
 
         let storage = T::storage().get();
@@ -96,7 +110,7 @@ impl<T: Internable> Interned<T> {
             },
         };
         // SAFETY: We just retrieved/inserted this bucket.
-        unsafe { InternedRef { arc: Arc::borrow_arc(&bucket.as_ref().0) } }
+        unsafe { InternedRef { arc: Arc::borrow_arc(&bucket.as_ref().0), held } }
     }
 
     #[inline]
@@ -123,7 +137,12 @@ impl<T: Internable> Interned<T> {
 
     #[inline]
     pub fn as_ref(&self) -> InternedRef<'_, T> {
-        InternedRef { arc: self.arc.borrow_arc() }
+        InternedRef {
+            arc: self.arc.borrow_arc(),
+            // SAFETY: `self` holds a count of the value for as long as it is borrowed, which only a collection
+            // lowers, and a collection keeps what a counted value reaches.
+            held: unsafe { salsa::Held::counted() },
+        }
     }
 
     /// This value for as long as `evidence` says that interned values are alive, which can be longer than
@@ -134,7 +153,7 @@ impl<T: Internable> Interned<T> {
         let arc: *const Arc<T> = &self.arc;
         // SAFETY: `self` holds a count of the value, so only a collection frees it, and `Uncollected<'db>` says
         // that none runs for `'db`. The `Arc` is read through the pointer only to borrow what it points to.
-        InternedRef { arc: unsafe { &*arc }.borrow_arc() }
+        InternedRef { arc: unsafe { &*arc }.borrow_arc(), held: salsa::Held::of(_evidence) }
     }
 
     /// This value for good: the count that `self` holds is never lowered, so nothing frees it.
@@ -144,7 +163,12 @@ impl<T: Internable> Interned<T> {
         let arc: *const Arc<T> = &kept.arc;
         // SAFETY: `kept` is never dropped, so the count it holds is not lowered and the value is alive for
         // the rest of the program; its `Arc` is never freed either, so the pointer stays valid.
-        InternedRef { arc: unsafe { &*arc }.borrow_arc() }
+        InternedRef {
+            arc: unsafe { &*arc }.borrow_arc(),
+            // SAFETY: The count that `kept` holds is never lowered, and a collection keeps what a counted value
+            // reaches.
+            held: unsafe { salsa::Held::counted() },
+        }
     }
 }
 
@@ -235,9 +259,10 @@ impl<T: Display + Internable> Display for Interned<T> {
     }
 }
 
-#[repr(transparent)]
 pub struct InternedRef<'a, T> {
     arc: ArcBorrow<'a, T>,
+    /// The evidence that the value is alive for `'a`, which is what the lifetime says: it has no size.
+    held: salsa::Held<'a>,
 }
 
 impl<'a, T: Internable> InternedRef<'a, T> {
@@ -261,13 +286,20 @@ impl<'a, T: Internable> InternedRef<'a, T> {
         unsafe { std::ptr::NonNull::new_unchecked(self.as_raw().cast_mut()) }
     }
 
+    /// The evidence that the value is alive for `'a`.
+    #[inline]
+    pub fn held(self) -> salsa::Held<'a> {
+        self.held
+    }
+
     /// # Safety
     ///
-    /// The pointer needs to originate from `Interned` or `InternedRef`.
+    /// The pointer needs to originate from `Interned` or `InternedRef`, and `held` must be the evidence of the
+    /// value that it points to.
     #[inline]
-    pub unsafe fn from_raw(ptr: *const T) -> Self {
+    pub unsafe fn from_raw(ptr: *const T, held: salsa::Held<'a>) -> Self {
         // SAFETY: Our precondition.
-        Self { arc: unsafe { ArcBorrow::from_ptr(ptr) } }
+        Self { arc: unsafe { ArcBorrow::from_ptr(ptr) }, held }
     }
 
     #[inline]
@@ -298,11 +330,11 @@ impl<'a, T: Internable> InternedRef<'a, T> {
     /// This value for as long as `evidence` says that interned values are alive, whatever lifetime it is of now.
     /// The lifetime is not what keeps a value alive (a collection does not look at it), `evidence` is.
     #[inline]
-    pub fn alive<'b>(self, _evidence: salsa::Uncollected<'b>) -> InternedRef<'b, T> {
+    pub fn alive<'b>(self, evidence: salsa::Uncollected<'b>) -> InternedRef<'b, T> {
         const { assert!(T::USE_GC) };
-        // SAFETY: Only a collection frees an interned value of this kind, and `Uncollected<'b>` says that none runs
-        // for `'b`; the handle is a pointer that is the same for every lifetime.
-        unsafe { std::mem::transmute::<InternedRef<'a, T>, InternedRef<'b, T>>(self) }
+        // SAFETY: The pointer is of this handle, and `Uncollected<'b>` says that no collection frees an interned
+        // value of this kind for `'b`, which is the evidence of any value.
+        unsafe { InternedRef::from_raw(self.as_raw(), salsa::Held::of(evidence)) }
     }
 }
 
@@ -314,6 +346,9 @@ impl<T> Clone for InternedRef<'_, T> {
 }
 
 impl<T> Copy for InternedRef<'_, T> {}
+
+// The evidence has no size: a handle is the one pointer that it is a borrow of.
+const _: () = assert!(size_of::<InternedRef<'static, ()>>() == size_of::<usize>());
 
 impl<T: Hash> Hash for InternedRef<'_, T> {
     #[inline]

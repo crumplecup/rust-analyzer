@@ -60,12 +60,26 @@ unsafe impl<'db> Handle<'db> for Region<'db> {
 impl<'db> Region<'db> {
     /// You should avoid using this if you can, since we want `Region` to be defined in `rustc_type_ir` and then this method
     /// will become more difficult to use.
-    pub fn new_without_interner(kind: RegionKind<'db>) -> Self {
-        Self { interned: Interned::new_gc(RegionInterned(<Self as Handle<'db>>::erase(kind))) }
+    pub fn new_uncollected(evidence: salsa::Uncollected<'db>, kind: RegionKind<'db>) -> Self {
+        Self {
+            interned: Interned::new_gc(
+                RegionInterned(<Self as Handle<'db>>::erase(kind)),
+                evidence,
+            ),
+        }
     }
 
-    pub fn new(_interner: DbInterner<'db>, kind: RegionKind<'db>) -> Self {
-        Self::new_without_interner(kind)
+    /// A value that is kept for good, for what lives in a static.
+    pub fn new_leaked(kind: RegionKind<'static>) -> Region<'static> {
+        Region {
+            interned: Interned::new_leaked(RegionInterned(
+                <Region<'static> as Handle<'static>>::erase(kind),
+            )),
+        }
+    }
+
+    pub fn new(interner: DbInterner<'db>, kind: RegionKind<'db>) -> Self {
+        Self::new_uncollected(interner.uncollected(), kind)
     }
 
     pub fn inner(&self) -> &RegionKind<'db> {

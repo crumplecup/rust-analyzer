@@ -291,9 +291,11 @@ mod tests {
             fn visit_slice(_slice: &[Self::SliceType], _gc: &mut GarbageCollector) {}
         }
 
+        let database = salsa::DatabaseImpl::new();
+        let evidence = salsa::Uncollected::of_database(&database);
         let (a, d) = {
-            let a = Interned::new_gc(GcString("abc".to_owned())).to_owned();
-            let b = Interned::new_gc(GcString("abc".to_owned())).to_owned();
+            let a = Interned::new_gc(GcString("abc".to_owned()), evidence).to_owned();
+            let b = Interned::new_gc(GcString("abc".to_owned()), evidence).to_owned();
             assert_eq!(a, b);
             assert_eq!(a.as_ref(), b.as_ref());
             assert_eq!(a.as_ref(), a.as_ref());
@@ -303,7 +305,7 @@ mod tests {
             assert_eq!(a.0, "abc");
             assert_eq!(b.0, "abc");
             assert_eq!(b.as_ref().to_owned(), a);
-            let c = Interned::new_gc(GcString("def".to_owned())).to_owned();
+            let c = Interned::new_gc(GcString("def".to_owned()), evidence).to_owned();
             assert_ne!(a, c);
             assert_ne!(b, c);
             assert_ne!(b.as_ref(), c.as_ref());
@@ -369,9 +371,11 @@ mod tests {
             fn visit_slice(_slice: &[Self::SliceType], _gc: &mut GarbageCollector) {}
         }
 
+        let database = salsa::DatabaseImpl::new();
+        let evidence = salsa::Uncollected::of_database(&database);
         let outer = {
             let inner = InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456, 789]);
-            Interned::new_gc(GcInterned(inner)).to_owned()
+            Interned::new_gc(GcInterned(inner), evidence).to_owned()
         };
 
         let mut gc = GarbageCollector::default();

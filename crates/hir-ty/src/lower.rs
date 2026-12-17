@@ -769,7 +769,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
                 return None;
             }
         };
-        Some(Pattern::new(pat_kind))
+        Some(Pattern::new(self.interner.uncollected(), pat_kind))
     }
 
     fn lower_fn_ptr(&mut self, fn_: &FnType) -> Ty<'db> {

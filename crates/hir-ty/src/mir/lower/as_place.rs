@@ -276,11 +276,14 @@ impl<'db> MirLowerCtx<'_, 'db> {
         let result_ref =
             Ty::new_ref(self.interner(), Region::error(self.interner()), result_ty, mutability);
         let mut result = self.temp(result_ref, current, span)?.into();
-        let index_fn_op = Operand::const_zst(Ty::new_fn_def(
+        let index_fn_op = Operand::const_zst(
             self.interner(),
-            CallableDefId::FunctionId(index_fn.0).into(),
-            index_fn.1,
-        ));
+            Ty::new_fn_def(
+                self.interner(),
+                CallableDefId::FunctionId(index_fn.0).into(),
+                index_fn.1,
+            ),
+        );
         let Some(current) = self.lower_call(
             index_fn_op,
             Box::new([Operand { kind: OperandKind::Copy(place), span: None }, index_operand]),
@@ -321,11 +324,14 @@ impl<'db> MirLowerCtx<'_, 'db> {
         let ref_place = self.temp(ty_ref, current, span)?.into();
         self.push_assignment(current, ref_place, Rvalue::Ref(borrow_kind, place), span);
         let deref_fn = deref_fn.ok_or(MirLowerError::LangItemNotFound)?;
-        let deref_fn_op = Operand::const_zst(Ty::new_fn_def(
+        let deref_fn_op = Operand::const_zst(
             self.interner(),
-            CallableDefId::FunctionId(deref_fn).into(),
-            GenericArgs::new_from_slice(&[source_ty.into()]),
-        ));
+            Ty::new_fn_def(
+                self.interner(),
+                CallableDefId::FunctionId(deref_fn).into(),
+                GenericArgs::new_from_slice(&[source_ty.into()]),
+            ),
+        );
         let mut result = self.temp(target_ty_ref, current, span)?.into();
         let Some(current) = self.lower_call(
             deref_fn_op,

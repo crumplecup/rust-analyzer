@@ -55,11 +55,12 @@ unsafe impl<'db> Handle<'db> for ExternalConstraints<'db> {
 
 impl<'db> ExternalConstraints<'db> {
     #[inline]
-    pub fn new(_interner: DbInterner<'db>, data: ExternalConstraintsData<'db>) -> Self {
+    pub fn new(interner: DbInterner<'db>, data: ExternalConstraintsData<'db>) -> Self {
         Self {
-            interned: Interned::new_gc(ExternalConstraintsInterned(<Self as Handle<'db>>::erase(
-                data,
-            ))),
+            interned: Interned::new_gc(
+                ExternalConstraintsInterned(<Self as Handle<'db>>::erase(data)),
+                interner.uncollected(),
+            ),
         }
     }
 

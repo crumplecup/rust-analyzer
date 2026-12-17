@@ -84,19 +84,28 @@ impl<'db> Ty<'db> {
     /// You should avoid using this if you can, since we want `Const` to be defined in `rustc_type_ir` and then this method
     /// will become more difficult to use.
     #[inline]
-    pub fn new_without_interner(kind: TyKind<'db>) -> Self {
+    pub fn new_uncollected(evidence: salsa::Uncollected<'db>, kind: TyKind<'db>) -> Self {
+        Self { interned: Interned::new_gc(Self::stored_of(kind), evidence) }
+    }
+
+    fn stored_of(kind: TyKind<'db>) -> TyInterned {
         let flags = FlagComputation::for_kind(&kind);
         let cached = WithCachedTypeInfo {
             internee: kind,
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         };
-        Self { interned: Interned::new_gc(TyInterned(<Self as Handle<'db>>::erase(cached))) }
+        TyInterned(<Self as Handle<'db>>::erase(cached))
+    }
+
+    /// A value that is kept for good, for what lives in a static.
+    pub fn new_leaked(kind: TyKind<'static>) -> Ty<'static> {
+        Ty { interned: Interned::new_leaked(Ty::<'static>::stored_of(kind)) }
     }
 
     #[inline]
-    pub fn new(_interner: DbInterner<'db>, kind: TyKind<'db>) -> Self {
-        Self::new_without_interner(kind)
+    pub fn new(interner: DbInterner<'db>, kind: TyKind<'db>) -> Self {
+        Self::new_uncollected(interner.uncollected(), kind)
     }
 
     #[inline]

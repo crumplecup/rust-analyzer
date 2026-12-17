@@ -289,6 +289,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                             );
                         } else {
                             let c = Operand::from_concrete_const(
+                                self.interner(),
                                 pattern_len.to_le_bytes().into(),
                                 MemoryMap::default(),
                                 Ty::new_usize(self.interner()),

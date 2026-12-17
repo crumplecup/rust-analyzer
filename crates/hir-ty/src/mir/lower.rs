@@ -578,7 +578,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                         CallableDefId::FunctionId(func_id).into(),
                         generic_args,
                     );
-                    let func = Operand::from_bytes(Box::default(), ty);
+                    let func = Operand::from_bytes(self.interner(), Box::default(), ty);
                     return self.lower_call_and_args(
                         func,
                         iter::once(*callee).chain(args.iter().copied()),
@@ -591,7 +591,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                 let callee_ty = self.expr_ty_after_adjustments(*callee);
                 match callee_ty.kind() {
                     TyKind::FnDef(..) => {
-                        let func = Operand::from_bytes(Box::default(), callee_ty);
+                        let func = Operand::from_bytes(self.interner(), Box::default(), callee_ty);
                         self.lower_call_and_args(
                             func,
                             args.iter().copied(),
@@ -1320,7 +1320,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                 data[..USIZE_SIZE].copy_from_slice(&0usize.to_le_bytes());
                 data[USIZE_SIZE..].copy_from_slice(&b.len().to_le_bytes());
                 let mm = MemoryMap::simple(b.as_bytes().into());
-                return Ok(Operand::from_concrete_const(Box::new(data), mm, ty));
+                return Ok(Operand::from_concrete_const(self.interner(), Box::new(data), mm, ty));
             }
             hir_def::hir::Literal::CString(b) => {
                 let bytes = b.iter().copied().chain(iter::once(0)).collect::<Box<_>>();
@@ -1329,14 +1329,14 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                 data[..USIZE_SIZE].copy_from_slice(&0usize.to_le_bytes());
                 data[USIZE_SIZE..].copy_from_slice(&bytes.len().to_le_bytes());
                 let mm = MemoryMap::simple(bytes);
-                return Ok(Operand::from_concrete_const(Box::new(data), mm, ty));
+                return Ok(Operand::from_concrete_const(self.interner(), Box::new(data), mm, ty));
             }
             hir_def::hir::Literal::ByteString(b) => {
                 let mut data = [0; { 2 * USIZE_SIZE }];
                 data[..USIZE_SIZE].copy_from_slice(&0usize.to_le_bytes());
                 data[USIZE_SIZE..].copy_from_slice(&b.len().to_le_bytes());
                 let mm = MemoryMap::simple(b.clone());
-                return Ok(Operand::from_concrete_const(Box::new(data), mm, ty));
+                return Ok(Operand::from_concrete_const(self.interner(), Box::new(data), mm, ty));
             }
             hir_def::hir::Literal::Char(c) => Box::new(u32::from(*c).to_le_bytes()),
             hir_def::hir::Literal::Bool(b) => Box::new([*b as u8]),
@@ -1354,7 +1354,7 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                 }
             },
         };
-        Ok(Operand::from_concrete_const(bytes, MemoryMap::default(), ty))
+        Ok(Operand::from_concrete_const(self.interner(), bytes, MemoryMap::default(), ty))
     }
 
     fn new_basic_block(&mut self) -> BasicBlockId {
@@ -1402,7 +1402,12 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
         ty: Ty<'db>,
         span: MirSpan,
     ) -> Result<'db, ()> {
-        self.push_assignment(prev_block, place, Operand::from_bytes(cv, ty).into(), span);
+        self.push_assignment(
+            prev_block,
+            place,
+            Operand::from_bytes(self.interner(), cv, ty).into(),
+            span,
+        );
         Ok(())
     }
 
@@ -1435,7 +1440,8 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
     ) -> Result<'db, (Operand<'db>, Ty<'db>, BasicBlockId)> {
         let discriminant = self.const_eval_discriminant(variant_id)?;
         let discr_ty = Ty::new_int(self.interner(), rustc_type_ir::IntTy::I128);
-        let operand = Operand::from_bytes(Box::new(discriminant.to_le_bytes()), discr_ty);
+        let operand =
+            Operand::from_bytes(self.interner(), Box::new(discriminant.to_le_bytes()), discr_ty);
         Ok((operand, discr_ty, current))
     }
 

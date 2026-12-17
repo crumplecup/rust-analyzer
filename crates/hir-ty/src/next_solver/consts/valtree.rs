@@ -30,8 +30,8 @@ pub struct ValueConst<'db> {
 }
 
 impl<'db> ValueConst<'db> {
-    pub fn new(ty: Ty<'db>, kind: ValTreeKind<'db>) -> Self {
-        let value = ValTree::new(kind);
+    pub fn new(evidence: salsa::Uncollected<'db>, ty: Ty<'db>, kind: ValTreeKind<'db>) -> Self {
+        let value = ValTree::new(evidence, kind);
         ValueConst { ty, value }
     }
 
@@ -306,11 +306,13 @@ impl<'db> TypeFoldable<DbInterner<'db>> for ValTree<'db> {
         self,
         folder: &mut F,
     ) -> Result<Self, F::Error> {
-        self.inner().try_fold_with(folder).map(ValTree::new)
+        let evidence = folder.cx().uncollected();
+        self.inner().try_fold_with(folder).map(|kind| ValTree::new(evidence, kind))
     }
 
     fn fold_with<F: rustc_type_ir::TypeFolder<DbInterner<'db>>>(self, folder: &mut F) -> Self {
-        ValTree::new(self.inner().fold_with(folder))
+        let evidence = folder.cx().uncollected();
+        ValTree::new(evidence, self.inner().fold_with(folder))
     }
 }
 
@@ -346,8 +348,22 @@ unsafe impl<'db> Handle<'db> for ValTree<'db> {
 impl<'db> ValTree<'db> {
     #[inline]
     // TODO: make this take `interner`, similarly to `Ty::new`?
-    pub fn new(kind: ValTreeKind<'db>) -> Self {
-        Self { interned: Interned::new_gc(ValTreeInterned(<Self as Handle<'db>>::erase(kind))) }
+    pub fn new(evidence: salsa::Uncollected<'db>, kind: ValTreeKind<'db>) -> Self {
+        Self {
+            interned: Interned::new_gc(
+                ValTreeInterned(<Self as Handle<'db>>::erase(kind)),
+                evidence,
+            ),
+        }
+    }
+
+    /// A value that is kept for good, for what lives in a static.
+    pub fn new_leaked(kind: ValTreeKind<'static>) -> ValTree<'static> {
+        ValTree {
+            interned: Interned::new_leaked(ValTreeInterned(<ValTree<'static> as Handle<
+                'static,
+            >>::erase(kind))),
+        }
     }
 
     /// Returns the zero-sized valtree: `Branch([])`.
@@ -364,8 +380,8 @@ impl<'db> ValTree<'db> {
         Handle::payload(self)
     }
 
-    pub fn from_scalar_int(_interner: DbInterner<'db>, i: ScalarInt) -> Self {
-        ValTree::new(ValTreeKind::Leaf(i))
+    pub fn from_scalar_int(interner: DbInterner<'db>, i: ScalarInt) -> Self {
+        ValTree::new(interner.uncollected(), ValTreeKind::Leaf(i))
     }
 }
 

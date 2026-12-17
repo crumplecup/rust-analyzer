@@ -39,8 +39,8 @@ use crate::{
         InherentAssocTyId, LateParamRegion, Mutability, OpaqueTyIdWrapper, PatList, Pattern,
         PatternKind, PlaceholderConst, PlaceholderRegion, PlaceholderType, Region, RegionKind,
         RestoreError, ScalarInt, SolverDefId, TermId, TraitAssocTermId, TraitAssocTyId,
-        TraitIdWrapper, Ty, TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTreeKind,
-        ValueConst, abi::Safety, restore_ty, saved_row_ty,
+        TraitIdWrapper, Ty, TyKind, TypeAliasIdWrapper, Tys, UnevaluatedConst, ValTree,
+        ValTreeKind, ValueConst, abi::Safety, restore_ty, saved_row_ty,
     },
     test_db::TestDB,
 };
@@ -102,12 +102,12 @@ fn items(db: &TestDB) -> Items {
     }
 }
 
-fn ty(kind: TyKind<'_>) -> Ty<'_> {
-    Ty::new_without_interner(kind)
+fn ty<'db>(evidence: salsa::Uncollected<'db>, kind: TyKind<'db>) -> Ty<'db> {
+    Ty::new_uncollected(evidence, kind)
 }
 
-fn region(kind: RegionKind<'_>) -> Region<'_> {
-    Region::new_without_interner(kind)
+fn region<'db>(evidence: salsa::Uncollected<'db>, kind: RegionKind<'db>) -> Region<'db> {
+    Region::new_uncollected(evidence, kind)
 }
 
 fn args<'db>(args: &[GenericArg<'db>]) -> GenericArgs<'db> {
@@ -128,15 +128,19 @@ fn sig<'db>(tys: &[Ty<'db>]) -> FnSigTys<DbInterner<'db>> {
 }
 
 fn object<'db>(
+    ev: salsa::Uncollected<'db>,
     predicates: &[ExistentialPredicate<DbInterner<'db>>],
     vars: BoundVarKinds<'db>,
 ) -> Ty<'db> {
     let predicates: Vec<_> =
         predicates.iter().map(|&it| Binder::bind_with_vars(it, vars)).collect();
-    ty(TyKind::Dynamic(
-        BoundExistentialPredicates::new_from_slice(&predicates),
-        region(RegionKind::ReStatic),
-    ))
+    ty(
+        ev,
+        TyKind::Dynamic(
+            BoundExistentialPredicates::new_from_slice(&predicates),
+            region(ev, RegionKind::ReStatic),
+        ),
+    )
 }
 
 fn restoring(db: &TestDB, op: impl FnOnce()) {
@@ -146,29 +150,30 @@ fn restoring(db: &TestDB, op: impl FnOnce()) {
 #[test]
 fn the_types_of_the_language_are_restored_as_they_were_saved() {
     let db = TestDB::default();
-    let u8 = ty(TyKind::Uint(UintTy::U8));
-    let i128 = ty(TyKind::Int(IntTy::I128));
-    let slice = ty(TyKind::Slice(u8));
-    let reference = ty(TyKind::Ref(region(RegionKind::ReStatic), slice, Mutability::Not));
-    let tuple = ty(TyKind::Tuple(Tys::new_from_slice(&[u8, i128, reference])));
-    let error_len = Const::new_without_interner(ConstKind::Error(ErrorGuaranteed));
+    let ev = salsa::Uncollected::of_database(&db);
+    let u8 = ty(ev, TyKind::Uint(UintTy::U8));
+    let i128 = ty(ev, TyKind::Int(IntTy::I128));
+    let slice = ty(ev, TyKind::Slice(u8));
+    let reference = ty(ev, TyKind::Ref(region(ev, RegionKind::ReStatic), slice, Mutability::Not));
+    let tuple = ty(ev, TyKind::Tuple(Tys::new_from_slice(&[u8, i128, reference])));
+    let error_len = Const::new_uncollected(ev, ConstKind::Error(ErrorGuaranteed));
     restoring(&db, || {
         assert_round_trips(
             &db,
             &[
-                ty(TyKind::Bool),
-                ty(TyKind::Char),
-                ty(TyKind::Str),
-                ty(TyKind::Never),
-                ty(TyKind::Float(FloatTy::F128)),
+                ty(ev, TyKind::Bool),
+                ty(ev, TyKind::Char),
+                ty(ev, TyKind::Str),
+                ty(ev, TyKind::Never),
+                ty(ev, TyKind::Float(FloatTy::F128)),
                 i128,
                 reference,
-                ty(TyKind::Ref(region(RegionKind::ReErased), u8, Mutability::Mut)),
-                ty(TyKind::RawPtr(tuple, Mutability::Mut)),
-                ty(TyKind::Array(tuple, error_len)),
+                ty(ev, TyKind::Ref(region(ev, RegionKind::ReErased), u8, Mutability::Mut)),
+                ty(ev, TyKind::RawPtr(tuple, Mutability::Mut)),
+                ty(ev, TyKind::Array(tuple, error_len)),
                 tuple,
-                ty(TyKind::Tuple(Tys::new_from_slice(&[]))),
-                ty(TyKind::Error(ErrorGuaranteed)),
+                ty(ev, TyKind::Tuple(Tys::new_from_slice(&[]))),
+                ty(ev, TyKind::Error(ErrorGuaranteed)),
             ],
         );
     });
@@ -177,32 +182,32 @@ fn the_types_of_the_language_are_restored_as_they_were_saved() {
 #[test]
 fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() {
     let db = TestDB::with_files(FIXTURE);
+    let ev = salsa::Uncollected::of_database(&db);
     let items = items(&db);
     restoring(&db, || {
         let interner = crate::tests::test_interner(&db);
-        let u8 = ty(TyKind::Uint(UintTy::U8));
+        let u8 = ty(ev, TyKind::Uint(UintTy::U8));
         let mut types = Vec::new();
         for &id in &items.adts {
             let def = AdtDef::new(id, interner);
-            types.push(ty(TyKind::Adt(def, args(&[]))));
-            types.push(ty(TyKind::Adt(
-                def,
-                args(&[u8.into(), region(RegionKind::ReStatic).into()]),
-            )));
+            types.push(ty(ev, TyKind::Adt(def, args(&[]))));
+            types.push(ty(
+                ev,
+                TyKind::Adt(def, args(&[u8.into(), region(ev, RegionKind::ReStatic).into()])),
+            ));
         }
         let function = CallableIdWrapper(CallableDefId::FunctionId(items.function));
-        types.push(ty(TyKind::FnDef(function, args(&[u8.into()]))));
-        types.push(ty(TyKind::Foreign(TypeAliasIdWrapper(items.alias))));
+        types.push(ty(ev, TyKind::FnDef(function, args(&[u8.into()]))));
+        types.push(ty(ev, TyKind::Foreign(TypeAliasIdWrapper(items.alias))));
         for kind in [
             AliasTyKind::Projection { def_id: TraitAssocTyId(items.alias) },
             AliasTyKind::Inherent { def_id: InherentAssocTyId(items.alias) },
             AliasTyKind::Free { def_id: FreeTyAliasId(items.alias) },
         ] {
-            types.push(ty(TyKind::Alias(AliasTy::new_from_args(
-                interner,
-                kind,
-                args(&[u8.into()]),
-            ))));
+            types.push(ty(
+                ev,
+                TyKind::Alias(AliasTy::new_from_args(interner, kind, args(&[u8.into()]))),
+            ));
         }
         assert_round_trips(&db, &types);
 
@@ -215,7 +220,7 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
             .map(|id| AdtDef::new(id, interner))
             .find(|def| def.is_packed())
             .expect("the packed struct");
-        let bytes = rmp_serde::to_vec(&ty(TyKind::Adt(packed, args(&[])))).unwrap();
+        let bytes = rmp_serde::to_vec(&ty(ev, TyKind::Adt(packed, args(&[])))).unwrap();
         let back = restore_ty(&bytes, &db).unwrap();
         let TyKind::Adt(restored, _) = back.kind() else { panic!("an ADT") };
         assert!(restored.is_packed());
@@ -225,6 +230,7 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
 #[test]
 fn bound_and_placeholder_types_and_regions_and_consts_are_restored_as_they_were_saved() {
     let db = TestDB::with_files(FIXTURE);
+    let ev = salsa::Uncollected::of_database(&db);
     let items = items(&db);
     restoring(&db, || {
         let param_of = SolverDefId::TraitId(items.tr);
@@ -232,23 +238,32 @@ fn bound_and_placeholder_types_and_regions_and_consts_are_restored_as_they_were_
         let bound_region = |var, kind| BoundRegion { var: BoundVar::from_u32(var), kind };
         let innermost = BoundVarIndexKind::Bound(DebruijnIndex::from_u32(1));
         let regions = [
-            region(RegionKind::ReBound(innermost, bound_region(0, BoundRegionKind::Anon))),
-            region(RegionKind::ReBound(
-                BoundVarIndexKind::Canonical,
-                bound_region(3, BoundRegionKind::ClosureEnv),
-            )),
-            region(RegionKind::ReBound(
-                innermost,
-                bound_region(1, BoundRegionKind::Named(param_of)),
-            )),
-            region(RegionKind::ReLateParam(LateParamRegion {
-                scope: SolverDefId::FunctionId(items.function),
-                bound_region: bound_region(2, BoundRegionKind::Anon),
-            })),
-            region(RegionKind::RePlaceholder(PlaceholderRegion::new(
-                UniverseIndex::from_u32(2),
-                bound_region(0, BoundRegionKind::Anon),
-            ))),
+            region(ev, RegionKind::ReBound(innermost, bound_region(0, BoundRegionKind::Anon))),
+            region(
+                ev,
+                RegionKind::ReBound(
+                    BoundVarIndexKind::Canonical,
+                    bound_region(3, BoundRegionKind::ClosureEnv),
+                ),
+            ),
+            region(
+                ev,
+                RegionKind::ReBound(innermost, bound_region(1, BoundRegionKind::Named(param_of))),
+            ),
+            region(
+                ev,
+                RegionKind::ReLateParam(LateParamRegion {
+                    scope: SolverDefId::FunctionId(items.function),
+                    bound_region: bound_region(2, BoundRegionKind::Anon),
+                }),
+            ),
+            region(
+                ev,
+                RegionKind::RePlaceholder(PlaceholderRegion::new(
+                    UniverseIndex::from_u32(2),
+                    bound_region(0, BoundRegionKind::Anon),
+                )),
+            ),
         ];
         let consts = [
             ConstKind::Bound(innermost, BoundConst::new(BoundVar::from_u32(4))),
@@ -259,33 +274,44 @@ fn bound_and_placeholder_types_and_regions_and_consts_are_restored_as_they_were_
             ConstKind::Expr(ExprConst),
         ];
         let mut types = vec![
-            ty(TyKind::Bound(innermost, bound_ty(0, BoundTyKind::Anon))),
-            ty(TyKind::Bound(
-                BoundVarIndexKind::Canonical,
-                bound_ty(1, BoundTyKind::Param(param_of)),
-            )),
-            ty(TyKind::Placeholder(PlaceholderType::new(
-                UniverseIndex::from_u32(3),
-                bound_ty(2, BoundTyKind::Anon),
-            ))),
+            ty(ev, TyKind::Bound(innermost, bound_ty(0, BoundTyKind::Anon))),
+            ty(
+                ev,
+                TyKind::Bound(
+                    BoundVarIndexKind::Canonical,
+                    bound_ty(1, BoundTyKind::Param(param_of)),
+                ),
+            ),
+            ty(
+                ev,
+                TyKind::Placeholder(PlaceholderType::new(
+                    UniverseIndex::from_u32(3),
+                    bound_ty(2, BoundTyKind::Anon),
+                )),
+            ),
         ];
-        let u8 = ty(TyKind::Uint(UintTy::U8));
-        types.extend(regions.map(|region| ty(TyKind::Ref(region, u8, Mutability::Not))));
-        types.extend(consts.map(|kind| ty(TyKind::Array(u8, Const::new_without_interner(kind)))));
+        let u8 = ty(ev, TyKind::Uint(UintTy::U8));
+        types.extend(regions.map(|region| ty(ev, TyKind::Ref(region, u8, Mutability::Not))));
+        types
+            .extend(consts.map(|kind| ty(ev, TyKind::Array(u8, Const::new_uncollected(ev, kind)))));
         assert_round_trips(&db, &types);
     });
 }
 
 #[test]
 fn what_the_process_numbered_is_not_saved_and_saving_says_so() {
-    let var = ty(TyKind::Infer(InferTy::TyVar(TyVid::from_u32(0))));
+    let db = TestDB::default();
+    let ev = salsa::Uncollected::of_database(&db);
+    let var = ty(ev, TyKind::Infer(InferTy::TyVar(TyVid::from_u32(0))));
     let error = rmp_serde::to_vec(&var).expect_err("an inference variable is not saved");
     assert!(error.to_string().contains("cannot be saved"), "{error}");
 }
 
 #[test]
 fn a_type_is_not_restored_where_no_memo_is_decoded() {
-    let bytes = rmp_serde::to_vec(&ty(TyKind::Bool)).expect("a type can be saved");
+    let db = TestDB::default();
+    let ev = salsa::Uncollected::of_database(&db);
+    let bytes = rmp_serde::to_vec(&ty(ev, TyKind::Bool)).expect("a type can be saved");
     let error = rmp_serde::from_slice::<Ty<'_>>(&bytes).expect_err("no memo is being decoded");
     assert!(error.to_string().contains("value of a memo"), "{error}");
 }
@@ -293,9 +319,10 @@ fn a_type_is_not_restored_where_no_memo_is_decoded() {
 /// Function pointers of every header, trait objects, patterns and an unsafe binder: the types that
 /// carry a marker field, which restoring them needs an interner for.
 fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
+    let ev = salsa::Uncollected::of_database(db);
     let interner = crate::tests::test_interner(db);
-    let u8 = ty(TyKind::Uint(UintTy::U8));
-    let never = ty(TyKind::Never);
+    let u8 = ty(ev, TyKind::Uint(UintTy::U8));
+    let never = ty(ev, TyKind::Never);
     let vars = BoundVarKinds::new_from_slice(&[
         BoundVariableKind::Region(BoundRegionKind::Anon),
         BoundVariableKind::Ty(BoundTyKind::Anon),
@@ -309,17 +336,23 @@ fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
     for abi in [ExternAbi::Rust, ExternAbi::C { unwind: false }, ExternAbi::C { unwind: true }] {
         for safety in [Safety::Safe, Safety::Unsafe] {
             for variadic in [false, true] {
-                types.push(ty(TyKind::FnPtr(
-                    Binder::bind_with_vars(sig(&[u8, never]), vars),
-                    header(abi, safety, variadic),
-                )));
+                types.push(ty(
+                    ev,
+                    TyKind::FnPtr(
+                        Binder::bind_with_vars(sig(&[u8, never]), vars),
+                        header(abi, safety, variadic),
+                    ),
+                ));
             }
         }
     }
-    types.push(ty(TyKind::FnPtr(
-        Binder::bind_with_vars(sig(&[]), BoundVarKinds::new_from_slice(&[])),
-        header(ExternAbi::Rust, Safety::Safe, false),
-    )));
+    types.push(ty(
+        ev,
+        TyKind::FnPtr(
+            Binder::bind_with_vars(sig(&[]), BoundVarKinds::new_from_slice(&[])),
+            header(ExternAbi::Rust, Safety::Safe, false),
+        ),
+    ));
 
     let trait_ref =
         ExistentialTraitRef::new_from_args(interner, TraitIdWrapper(items.tr), args(&[u8.into()]));
@@ -329,8 +362,9 @@ fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
         args(&[]),
         u8.into(),
     );
-    types.push(object(&[ExistentialPredicate::Trait(trait_ref)], vars));
+    types.push(object(ev, &[ExistentialPredicate::Trait(trait_ref)], vars));
     types.push(object(
+        ev,
         &[
             ExistentialPredicate::Trait(trait_ref),
             ExistentialPredicate::Projection(projection),
@@ -339,20 +373,26 @@ fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
         vars,
     ));
 
-    let five = Const::new_without_interner(ConstKind::Value(ValueConst::new(
-        u8,
-        ValTreeKind::Leaf(ScalarInt::try_from_uint(5u8, Size::from_bytes(1)).unwrap()),
-    )));
+    let five = Const::new_uncollected(
+        ev,
+        ConstKind::Value(ValueConst {
+            ty: u8,
+            value: ValTree::new(
+                ev,
+                ValTreeKind::Leaf(ScalarInt::try_from_uint(5u8, Size::from_bytes(1)).unwrap()),
+            ),
+        }),
+    );
     let patterns = [
         PatternKind::NotNull,
         PatternKind::Range { start: five, end: five },
         PatternKind::Or(PatList::new_from_slice(&[
-            Pattern::new(PatternKind::NotNull),
-            Pattern::new(PatternKind::Range { start: five, end: five }),
+            Pattern::new(ev, PatternKind::NotNull),
+            Pattern::new(ev, PatternKind::Range { start: five, end: five }),
         ])),
     ];
-    types.extend(patterns.map(|kind| ty(TyKind::Pat(u8, Pattern::new(kind)))));
-    types.push(ty(TyKind::UnsafeBinder(Binder::bind_with_vars(u8, vars).into())));
+    types.extend(patterns.map(|kind| ty(ev, TyKind::Pat(u8, Pattern::new(ev, kind)))));
+    types.push(ty(ev, TyKind::UnsafeBinder(Binder::bind_with_vars(u8, vars).into())));
     types
 }
 
@@ -404,15 +444,20 @@ fn restore_all(db: &TestDB, saved: &[Vec<u8>], rounds: usize) -> usize {
 #[test]
 fn constants_with_values_and_unevaluated_ones_are_restored_as_they_were_saved() {
     let db = TestDB::with_files(FIXTURE);
+    let ev = salsa::Uncollected::of_database(&db);
     let items = items(&db);
     restoring(&db, || {
-        let u8 = ty(TyKind::Uint(UintTy::U8));
-        let u128 = ty(TyKind::Uint(UintTy::U128));
+        let u8 = ty(ev, TyKind::Uint(UintTy::U8));
+        let u128 = ty(ev, TyKind::Uint(UintTy::U128));
         let scalar = |bits: u128, bytes| {
             ValTreeKind::Leaf(ScalarInt::try_from_uint(bits, Size::from_bytes(bytes)).unwrap())
         };
-        let value =
-            |ty, kind| Const::new_without_interner(ConstKind::Value(ValueConst::new(ty, kind)));
+        let value = |ty, kind| {
+            Const::new_uncollected(
+                ev,
+                ConstKind::Value(ValueConst { ty, value: ValTree::new(ev, kind) }),
+            )
+        };
         let leaf = value(u8, scalar(255, 1));
         let big = value(u128, scalar(u128::MAX, 16));
         let consts = [
@@ -421,16 +466,22 @@ fn constants_with_values_and_unevaluated_ones_are_restored_as_they_were_saved() 
             value(u8, scalar(0, 1)),
             value(u8, ValTreeKind::Branch(Consts::new_from_slice(&[leaf, big]))),
             value(u8, ValTreeKind::Branch(Consts::new_from_slice(&[]))),
-            Const::new_without_interner(ConstKind::Unevaluated(UnevaluatedConst::new(
-                GeneralConstIdWrapper(GeneralConstId::ConstId(items.konst)),
-                args(&[u8.into(), leaf.into()]),
-            ))),
-            Const::new_without_interner(ConstKind::Unevaluated(UnevaluatedConst::new(
-                GeneralConstIdWrapper(GeneralConstId::StaticId(items.static_)),
-                args(&[]),
-            ))),
+            Const::new_uncollected(
+                ev,
+                ConstKind::Unevaluated(UnevaluatedConst::new(
+                    GeneralConstIdWrapper(GeneralConstId::ConstId(items.konst)),
+                    args(&[u8.into(), leaf.into()]),
+                )),
+            ),
+            Const::new_uncollected(
+                ev,
+                ConstKind::Unevaluated(UnevaluatedConst::new(
+                    GeneralConstIdWrapper(GeneralConstId::StaticId(items.static_)),
+                    args(&[]),
+                )),
+            ),
         ];
-        let types: Vec<_> = consts.iter().map(|&len| ty(TyKind::Array(u8, len))).collect();
+        let types: Vec<_> = consts.iter().map(|&len| ty(ev, TyKind::Array(u8, len))).collect();
         assert_round_trips(&db, &types);
     });
 }
@@ -508,28 +559,37 @@ fn solver_ids(db: &TestDB) -> SolverIds<'_> {
 #[test]
 fn closures_coroutines_opaque_types_and_anonymous_constants_are_restored_as_they_were_saved() {
     let db = TestDB::with_files(FIXTURE_IDS);
+    let ev = salsa::Uncollected::of_database(&db);
     let ids = solver_ids(&db);
     restoring(&db, || {
-        let u8 = ty(TyKind::Uint(UintTy::U8));
+        let u8 = ty(ev, TyKind::Uint(UintTy::U8));
         let one = args(&[u8.into()]);
-        let unevaluated =
-            Const::new_without_interner(ConstKind::Unevaluated(UnevaluatedConst::new(
+        let unevaluated = Const::new_uncollected(
+            ev,
+            ConstKind::Unevaluated(UnevaluatedConst::new(
                 GeneralConstIdWrapper(GeneralConstId::AnonConstId(ids.anon_const)),
                 one,
-            )));
+            )),
+        );
         assert_round_trips(
             &db,
             &[
-                ty(TyKind::Closure(ClosureIdWrapper(ids.closure), one)),
-                ty(TyKind::Coroutine(CoroutineIdWrapper(ids.coroutine), one)),
-                ty(TyKind::CoroutineWitness(CoroutineIdWrapper(ids.coroutine), one)),
-                ty(TyKind::CoroutineClosure(CoroutineClosureIdWrapper(ids.coroutine_closure), one)),
-                ty(TyKind::Alias(AliasTy::new_from_args(
-                    crate::tests::test_interner(&db),
-                    AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(ids.opaque) },
-                    one,
-                ))),
-                ty(TyKind::Array(u8, unevaluated)),
+                ty(ev, TyKind::Closure(ClosureIdWrapper(ids.closure), one)),
+                ty(ev, TyKind::Coroutine(CoroutineIdWrapper(ids.coroutine), one)),
+                ty(ev, TyKind::CoroutineWitness(CoroutineIdWrapper(ids.coroutine), one)),
+                ty(
+                    ev,
+                    TyKind::CoroutineClosure(CoroutineClosureIdWrapper(ids.coroutine_closure), one),
+                ),
+                ty(
+                    ev,
+                    TyKind::Alias(AliasTy::new_from_args(
+                        crate::tests::test_interner(&db),
+                        AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(ids.opaque) },
+                        one,
+                    )),
+                ),
+                ty(ev, TyKind::Array(u8, unevaluated)),
             ],
         );
     });

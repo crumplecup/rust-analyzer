@@ -146,12 +146,15 @@ impl<'db> Filler<'db> {
                 let alloc = *allocation;
                 let mut ty = alloc.ty;
                 self.fill_ty(&mut ty)?;
-                *allocation = Allocation::new(AllocationData {
-                    ty,
-                    memory: alloc.memory.clone(),
-                    // FIXME: Do we need to fill the memory map too?
-                    memory_map: alloc.memory_map.clone(),
-                });
+                *allocation = Allocation::new(
+                    self.cx().uncollected(),
+                    AllocationData {
+                        ty,
+                        memory: alloc.memory.clone(),
+                        // FIXME: Do we need to fill the memory map too?
+                        memory_map: alloc.memory_map.clone(),
+                    },
+                );
             }
             OperandKind::Copy(_) | OperandKind::Move(_) | OperandKind::Static(_) => (),
         }

@@ -218,25 +218,12 @@ pub fn default_types<'db>() -> &'db DefaultAny<'db> {
 
     TYPES.get_or_init(|| {
         let create_ty = |kind| {
-            let ty = Ty::new_without_interner(kind);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
+            // The refcount is increased (forever), so that the types won't be freed.
+            Ty::new_leaked(kind)
         };
-        let create_const = |kind| {
-            let ty = Const::new_without_interner(kind);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_valtree = |kind| {
-            let vt = ValTree::new(kind);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            vt.leak()
-        };
-        let create_region = |kind| {
-            let ty = Region::new_without_interner(kind);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
+        let create_const = |kind| Const::new_leaked(kind);
+        let create_valtree = |kind| ValTree::new_leaked(kind);
+        let create_region = |kind| Region::new_leaked(kind);
         let create_generic_args = |slice| {
             let ty = GenericArgs::new_from_slice_no_empty_check(slice);
             // We need to increase the refcount (forever), so that the types won't be freed.
@@ -358,7 +345,9 @@ pub fn default_types<'db>() -> &'db DefaultAny<'db> {
                 u8_values: std::array::from_fn(|u8_value| {
                     create_const(ConstKind::Value(ValueConst {
                         ty: u8,
-                        value: ValTree::new(ValTreeKind::Leaf(ScalarInt::from(u8_value as u8))),
+                        value: ValTree::new_leaked(ValTreeKind::Leaf(ScalarInt::from(
+                            u8_value as u8,
+                        ))),
                     }))
                 }),
                 unit: create_const(ConstKind::Value(ValueConst { ty: unit, value: valtree_zst })),

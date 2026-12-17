@@ -116,21 +116,29 @@ pub enum OperandKind<'db> {
 }
 
 impl<'db> Operand<'db> {
-    fn from_concrete_const(data: Box<[u8]>, memory_map: MemoryMap<'db>, ty: Ty<'db>) -> Self {
+    fn from_concrete_const(
+        interner: DbInterner<'db>,
+        data: Box<[u8]>,
+        memory_map: MemoryMap<'db>,
+        ty: Ty<'db>,
+    ) -> Self {
         Operand {
             kind: OperandKind::Allocation {
-                allocation: Allocation::new(AllocationData { ty, memory: data, memory_map }),
+                allocation: Allocation::new(
+                    interner.uncollected(),
+                    AllocationData { ty, memory: data, memory_map },
+                ),
             },
             span: None,
         }
     }
 
-    fn from_bytes(data: Box<[u8]>, ty: Ty<'db>) -> Self {
-        Operand::from_concrete_const(data, MemoryMap::default(), ty)
+    fn from_bytes(interner: DbInterner<'db>, data: Box<[u8]>, ty: Ty<'db>) -> Self {
+        Operand::from_concrete_const(interner, data, MemoryMap::default(), ty)
     }
 
-    fn const_zst(ty: Ty<'db>) -> Operand<'db> {
-        Self::from_bytes(Box::default(), ty)
+    fn const_zst(interner: DbInterner<'db>, ty: Ty<'db>) -> Operand<'db> {
+        Self::from_bytes(interner, Box::default(), ty)
     }
 
     fn from_fn(
@@ -140,7 +148,7 @@ impl<'db> Operand<'db> {
     ) -> Operand<'db> {
         let interner = DbInterner::for_definition(db, func_id);
         let ty = Ty::new_fn_def(interner, CallableDefId::FunctionId(func_id).into(), generic_args);
-        Operand::from_bytes(Box::default(), ty)
+        Operand::from_bytes(interner, Box::default(), ty)
     }
 }
 

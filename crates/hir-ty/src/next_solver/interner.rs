@@ -313,6 +313,15 @@ pub trait WorldExposer {
     ) -> ControlFlow<()>;
 }
 
+impl<'db> DbInterner<'db> {
+    /// The evidence that no collection of the interned values runs for `'db`: the interner holds a shared
+    /// borrow of the database, which a collection cannot be made with.
+    #[inline]
+    pub fn uncollected(self) -> salsa::Uncollected<'db> {
+        salsa::Uncollected::of_database(self.db)
+    }
+}
+
 #[derive(Debug, Copy, Clone)]
 pub struct DbInterner<'db> {
     pub db: &'db dyn HirDatabase,
@@ -762,8 +771,22 @@ unsafe impl<'db> Handle<'db> for Pattern<'db> {
 }
 
 impl<'db> Pattern<'db> {
-    pub fn new(kind: PatternKind<'db>) -> Self {
-        Self { interned: Interned::new_gc(PatternInterned(<Self as Handle<'db>>::erase(kind))) }
+    pub fn new(evidence: salsa::Uncollected<'db>, kind: PatternKind<'db>) -> Self {
+        Self {
+            interned: Interned::new_gc(
+                PatternInterned(<Self as Handle<'db>>::erase(kind)),
+                evidence,
+            ),
+        }
+    }
+
+    /// A value that is kept for good, for what lives in a static.
+    pub fn new_leaked(kind: PatternKind<'static>) -> Pattern<'static> {
+        Pattern {
+            interned: Interned::new_leaked(PatternInterned(<Pattern<'static> as Handle<
+                'static,
+            >>::erase(kind))),
+        }
     }
 
     pub fn inner(&self) -> &PatternKind<'db> {
@@ -842,11 +865,13 @@ impl<'db> rustc_type_ir::TypeFoldable<DbInterner<'db>> for Pattern<'db> {
         self,
         folder: &mut F,
     ) -> Result<Self, F::Error> {
-        Ok(Pattern::new(self.kind().try_fold_with(folder)?))
+        let evidence = folder.cx().uncollected();
+        Ok(Pattern::new(evidence, self.kind().try_fold_with(folder)?))
     }
 
     fn fold_with<F: rustc_type_ir::TypeFolder<DbInterner<'db>>>(self, folder: &mut F) -> Self {
-        Pattern::new(self.kind().fold_with(folder))
+        let evidence = folder.cx().uncollected();
+        Pattern::new(evidence, self.kind().fold_with(folder))
     }
 }
 
@@ -863,7 +888,7 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for Pattern<'db> {
             ) => {
                 let start = relation.relate(start_a, start_b)?;
                 let end = relation.relate(end_a, end_b)?;
-                Ok(Pattern::new(PatternKind::Range { start, end }))
+                Ok(Pattern::new(relation.cx().uncollected(), PatternKind::Range { start, end }))
             }
             (PatternKind::Or(a), PatternKind::Or(b)) => {
                 if a.len() != b.len() {
@@ -872,7 +897,7 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for Pattern<'db> {
                 let pats = PatList::new_from_iter(
                     std::iter::zip(a.iter(), b.iter()).map(|(a, b)| relation.relate(a, b)),
                 )?;
-                Ok(Pattern::new(PatternKind::Or(pats)))
+                Ok(Pattern::new(relation.cx().uncollected(), PatternKind::Or(pats)))
             }
             (PatternKind::NotNull, PatternKind::NotNull) => Ok(a),
             (PatternKind::Range { .. } | PatternKind::Or(_) | PatternKind::NotNull, _) => {

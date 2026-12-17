@@ -63,18 +63,27 @@ impl<'db> Const<'db> {
     /// You should avoid using this if you can, since we want `Const` to be defined in `rustc_type_ir` and then this method
     /// will become more difficult to use.
     #[inline]
-    pub fn new_without_interner(kind: ConstKind<'db>) -> Self {
+    pub fn new_uncollected(evidence: salsa::Uncollected<'db>, kind: ConstKind<'db>) -> Self {
+        Self { interned: Interned::new_gc(Self::stored_of(kind), evidence) }
+    }
+
+    fn stored_of(kind: ConstKind<'db>) -> ConstInterned {
         let flags = FlagComputation::for_const_kind(&kind);
         let cached = WithCachedTypeInfo {
             internee: kind,
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         };
-        Self { interned: Interned::new_gc(ConstInterned(<Self as Handle<'db>>::erase(cached))) }
+        ConstInterned(<Self as Handle<'db>>::erase(cached))
     }
 
-    pub fn new(_interner: DbInterner<'db>, kind: ConstKind<'db>) -> Self {
-        Self::new_without_interner(kind)
+    /// A value that is kept for good, for what lives in a static.
+    pub fn new_leaked(kind: ConstKind<'static>) -> Const<'static> {
+        Const { interned: Interned::new_leaked(Const::<'static>::stored_of(kind)) }
+    }
+
+    pub fn new(interner: DbInterner<'db>, kind: ConstKind<'db>) -> Self {
+        Self::new_uncollected(interner.uncollected(), kind)
     }
 
     pub fn inner(&self) -> &WithCachedTypeInfo<ConstKind<'db>> {
@@ -102,7 +111,10 @@ impl<'db> Const<'db> {
     }
 
     pub fn new_valtree(interner: DbInterner<'db>, ty: Ty<'db>, kind: ValTreeKind<'db>) -> Self {
-        Const::new(interner, ConstKind::Value(ValueConst { ty, value: ValTree::new(kind) }))
+        Const::new(
+            interner,
+            ConstKind::Value(ValueConst { ty, value: ValTree::new(interner.uncollected(), kind) }),
+        )
     }
 
     pub fn new_value(interner: DbInterner<'db>, valtree: ValTree<'db>, ty: Ty<'db>) -> Self {

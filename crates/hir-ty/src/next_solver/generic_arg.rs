@@ -38,6 +38,8 @@ struct GenericArgImpl<'db> {
     ///
     /// Contains an [`InternedRef`] of a [`Ty`], [`Const`] or [`Region`], bit-tagged as per the consts below.
     ptr: NonNull<()>,
+    /// The evidence of the value that `ptr` points to, which the handle rebuilt from it carries.
+    held: salsa::Held<'db>,
     _marker: PhantomData<(Ty<'db>, Const<'db>, Region<'db>)>,
 }
 
@@ -56,6 +58,7 @@ impl<'db> GenericArgImpl<'db> {
     fn new_ty(ty: Ty<'db>) -> Self {
         Self {
             ptr: ty.interned.as_non_null().cast::<()>().map_addr(|addr| addr | Self::TY_TAG),
+            held: ty.interned.held(),
             _marker: PhantomData,
         }
     }
@@ -64,6 +67,7 @@ impl<'db> GenericArgImpl<'db> {
     fn new_const(ty: Const<'db>) -> Self {
         Self {
             ptr: ty.interned.as_non_null().cast::<()>().map_addr(|addr| addr | Self::CONST_TAG),
+            held: ty.interned.held(),
             _marker: PhantomData,
         }
     }
@@ -72,6 +76,7 @@ impl<'db> GenericArgImpl<'db> {
     fn new_region(ty: Region<'db>) -> Self {
         Self {
             ptr: ty.interned.as_non_null().cast::<()>().map_addr(|addr| addr | Self::REGION_TAG),
+            held: ty.interned.held(),
             _marker: PhantomData,
         }
     }
@@ -83,13 +88,13 @@ impl<'db> GenericArgImpl<'db> {
         unsafe {
             match self.ptr.addr().get() & Self::KIND_MASK {
                 Self::TY_TAG => GenericArgKind::Type(Ty {
-                    interned: InternedRef::from_raw(ptr.cast::<TyInterned>()),
+                    interned: InternedRef::from_raw(ptr.cast::<TyInterned>(), self.held),
                 }),
                 Self::CONST_TAG => GenericArgKind::Const(Const {
-                    interned: InternedRef::from_raw(ptr.cast::<ConstInterned>()),
+                    interned: InternedRef::from_raw(ptr.cast::<ConstInterned>(), self.held),
                 }),
                 Self::REGION_TAG => GenericArgKind::Lifetime(Region {
-                    interned: InternedRef::from_raw(ptr.cast::<RegionInterned>()),
+                    interned: InternedRef::from_raw(ptr.cast::<RegionInterned>(), self.held),
                 }),
                 _ => unreachable_unchecked(),
             }
@@ -104,11 +109,11 @@ impl<'db> GenericArgImpl<'db> {
         // `Term`, which cannot be constructed from a `Region`.
         unsafe {
             match self.ptr.addr().get() & Self::KIND_MASK {
-                Self::TY_TAG => {
-                    TermKind::Ty(Ty { interned: InternedRef::from_raw(ptr.cast::<TyInterned>()) })
-                }
+                Self::TY_TAG => TermKind::Ty(Ty {
+                    interned: InternedRef::from_raw(ptr.cast::<TyInterned>(), self.held),
+                }),
                 Self::CONST_TAG => TermKind::Const(Const {
-                    interned: InternedRef::from_raw(ptr.cast::<ConstInterned>()),
+                    interned: InternedRef::from_raw(ptr.cast::<ConstInterned>(), self.held),
                 }),
                 _ => unreachable_unchecked(),
             }

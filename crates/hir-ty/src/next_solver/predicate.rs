@@ -208,14 +208,19 @@ unsafe impl<'db> Handle<'db> for Predicate<'db> {
 }
 
 impl<'db> Predicate<'db> {
-    pub fn new(_interner: DbInterner<'db>, kind: Binder<'db, PredicateKind<'db>>) -> Self {
+    pub fn new(interner: DbInterner<'db>, kind: Binder<'db, PredicateKind<'db>>) -> Self {
         let flags = FlagComputation::for_predicate(kind);
         let cached = WithCachedTypeInfo {
             internee: kind,
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         };
-        Self { interned: Interned::new_gc(PredicateInterned(<Self as Handle<'db>>::erase(cached))) }
+        Self {
+            interned: Interned::new_gc(
+                PredicateInterned(<Self as Handle<'db>>::erase(cached)),
+                interner.uncollected(),
+            ),
+        }
     }
 
     pub fn inner(&self) -> &WithCachedTypeInfo<Binder<'db, PredicateKind<'db>>> {

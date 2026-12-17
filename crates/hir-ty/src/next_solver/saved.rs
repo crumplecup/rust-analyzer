@@ -472,6 +472,13 @@ type Restore<T> = Result<T, MissingRow>;
 #[derive(Clone, Copy)]
 pub(crate) struct RestoringInterner<'db>(&'db dyn HirDatabase);
 
+impl<'db> RestoringInterner<'db> {
+    /// The evidence that no collection runs for `'db`: a database is borrowed for it.
+    fn uncollected(self) -> salsa::Uncollected<'db> {
+        salsa::Uncollected::of_database(self.0)
+    }
+}
+
 impl RestoringInterner<'_> {
     /// Runs `f` with the interner to restore with, or gives `None` when no database is attached.
     pub(crate) fn scope<R>(f: impl for<'db> FnOnce(RestoringInterner<'db>) -> R) -> Option<R> {
@@ -601,100 +608,105 @@ impl SavedTy {
     }
 
     pub(crate) fn to<'db>(&self, i: RestoringInterner<'db>) -> Restore<Ty<'db>> {
-        Ok(Ty::new_without_interner(match self {
-            Self::Row(row) => {
-                // Made once for the database: a type that a thousand values name is built the first time and is the same type after.
-                // What the table of rows keeps is outside what the walk finds, so it is kept for good: it is bounded by the rows of the file.
-                let ty = salsa::rows::cached(salsa::rows::RowId::new(*row), |bytes| {
-                    let saved: SavedTy = rmp_serde::from_slice(bytes).ok()?;
-                    RestoringInterner::scope(|i| saved.to(i).ok().map(Ty::leak)).flatten()
-                })
-                .ok_or_else(|| MissingRow::new(*row))?;
-                return Ok(ty.alive(salsa::Uncollected::of_database(i.0)));
-            }
-            Self::Bool => TyKind::Bool,
-            Self::Char => TyKind::Char,
-            Self::Str => TyKind::Str,
-            Self::Never => TyKind::Never,
-            Self::Int(it) => TyKind::Int(it.to()),
-            Self::Uint(it) => TyKind::Uint(it.to()),
-            Self::Float(it) => TyKind::Float(it.to()),
-            Self::Adt(def, args) => TyKind::Adt(AdtDef::from_saved(*def), SavedArg::args(args, i)?),
-            Self::Array(ty, len) => TyKind::Array(ty.to(i)?, len.to(i)?),
-            Self::Slice(ty) => TyKind::Slice(ty.to(i)?),
-            Self::RawPtr(ty, m) => TyKind::RawPtr(ty.to(i)?, m.to()),
-            Self::Ref(region, ty, m) => TyKind::Ref(region.to(i), ty.to(i)?, m.to()),
-            Self::Tuple(tys) => {
-                let tys = tys.iter().map(|ty| ty.to(i)).collect::<Restore<Vec<Ty<'db>>>>()?;
-                TyKind::Tuple(Tys::new_from_slice(&tys))
-            }
-            Self::Param(id, index) => TyKind::Param(ParamTy { id: *id, index: *index }),
-            Self::Foreign(id) => TyKind::Foreign(TypeAliasIdWrapper(*id)),
-            Self::FnDef(def, args) => {
-                TyKind::FnDef(CallableIdWrapper(def.to()), SavedArg::args(args, i)?)
-            }
-            Self::Alias(saved_kind, args) => {
-                let kind = match *saved_kind {
-                    SavedAliasKind::Projection(id) => {
-                        AliasTyKind::Projection { def_id: TraitAssocTyId(id) }
-                    }
-                    SavedAliasKind::Inherent(id) => {
-                        AliasTyKind::Inherent { def_id: InherentAssocTyId(id) }
-                    }
-                    SavedAliasKind::Free(id) => AliasTyKind::Free { def_id: FreeTyAliasId(id) },
-                    SavedAliasKind::Opaque(id) => {
-                        AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(id.to()) }
-                    }
-                };
-                let interner = DbInterner::for_definition(i.0, saved_kind.definition(i.0));
-                TyKind::Alias(AliasTy::new_from_args(interner, kind, SavedArg::args(args, i)?))
-            }
-            Self::Bound(index, bound) => TyKind::Bound(index.to(), bound.to()),
-            Self::Placeholder(universe, bound) => TyKind::Placeholder(PlaceholderType::new(
-                UniverseIndex::from_u32(*universe),
-                bound.to(),
-            )),
-            Self::Closure(id, args) => {
-                TyKind::Closure(ClosureIdWrapper(id.to()), SavedArg::args(args, i)?)
-            }
-            Self::CoroutineClosure(id, args) => TyKind::CoroutineClosure(
-                CoroutineClosureIdWrapper(id.to()),
-                SavedArg::args(args, i)?,
-            ),
-            Self::Coroutine(id, args) => {
-                TyKind::Coroutine(CoroutineIdWrapper(id.to()), SavedArg::args(args, i)?)
-            }
-            Self::CoroutineWitness(id, args) => {
-                TyKind::CoroutineWitness(CoroutineIdWrapper(id.to()), SavedArg::args(args, i)?)
-            }
-            Self::FnPtr(sig) => {
-                let tys = sig
-                    .inputs_and_output
-                    .iter()
-                    .map(|ty| ty.to(i))
-                    .collect::<Restore<Vec<Ty<'db>>>>()?;
-                TyKind::FnPtr(
-                    Binder::bind_with_vars(
-                        FnSigTys { inputs_and_output: Tys::new_from_slice(&tys) },
-                        SavedBoundVar::vars(&sig.vars),
-                    ),
-                    FnHeader { fn_sig_kind: sig.kind.to() },
-                )
-            }
-            Self::Dynamic(predicates, region) => {
-                let predicates =
-                    predicates.iter().map(|it| it.to(i)).collect::<Restore<Vec<_>>>()?;
-                TyKind::Dynamic(
-                    BoundExistentialPredicates::new_from_slice(&predicates),
-                    region.to(i),
-                )
-            }
-            Self::Pat(ty, pattern) => TyKind::Pat(ty.to(i)?, pattern.to(i)?),
-            Self::UnsafeBinder(vars, ty) => TyKind::UnsafeBinder(
-                Binder::bind_with_vars(ty.to(i)?, SavedBoundVar::vars(vars)).into(),
-            ),
-            Self::Error => TyKind::Error(ErrorGuaranteed),
-        }))
+        Ok(Ty::new_uncollected(
+            i.uncollected(),
+            match self {
+                Self::Row(row) => {
+                    // Made once for the database: a type that a thousand values name is built the first time and is the same type after.
+                    // What the table of rows keeps is outside what the walk finds, so it is kept for good: it is bounded by the rows of the file.
+                    let ty = salsa::rows::cached(salsa::rows::RowId::new(*row), |bytes| {
+                        let saved: SavedTy = rmp_serde::from_slice(bytes).ok()?;
+                        RestoringInterner::scope(|i| saved.to(i).ok().map(Ty::leak)).flatten()
+                    })
+                    .ok_or_else(|| MissingRow::new(*row))?;
+                    return Ok(ty.alive(salsa::Uncollected::of_database(i.0)));
+                }
+                Self::Bool => TyKind::Bool,
+                Self::Char => TyKind::Char,
+                Self::Str => TyKind::Str,
+                Self::Never => TyKind::Never,
+                Self::Int(it) => TyKind::Int(it.to()),
+                Self::Uint(it) => TyKind::Uint(it.to()),
+                Self::Float(it) => TyKind::Float(it.to()),
+                Self::Adt(def, args) => {
+                    TyKind::Adt(AdtDef::from_saved(*def), SavedArg::args(args, i)?)
+                }
+                Self::Array(ty, len) => TyKind::Array(ty.to(i)?, len.to(i)?),
+                Self::Slice(ty) => TyKind::Slice(ty.to(i)?),
+                Self::RawPtr(ty, m) => TyKind::RawPtr(ty.to(i)?, m.to()),
+                Self::Ref(region, ty, m) => TyKind::Ref(region.to(i), ty.to(i)?, m.to()),
+                Self::Tuple(tys) => {
+                    let tys = tys.iter().map(|ty| ty.to(i)).collect::<Restore<Vec<Ty<'db>>>>()?;
+                    TyKind::Tuple(Tys::new_from_slice(&tys))
+                }
+                Self::Param(id, index) => TyKind::Param(ParamTy { id: *id, index: *index }),
+                Self::Foreign(id) => TyKind::Foreign(TypeAliasIdWrapper(*id)),
+                Self::FnDef(def, args) => {
+                    TyKind::FnDef(CallableIdWrapper(def.to()), SavedArg::args(args, i)?)
+                }
+                Self::Alias(saved_kind, args) => {
+                    let kind = match *saved_kind {
+                        SavedAliasKind::Projection(id) => {
+                            AliasTyKind::Projection { def_id: TraitAssocTyId(id) }
+                        }
+                        SavedAliasKind::Inherent(id) => {
+                            AliasTyKind::Inherent { def_id: InherentAssocTyId(id) }
+                        }
+                        SavedAliasKind::Free(id) => AliasTyKind::Free { def_id: FreeTyAliasId(id) },
+                        SavedAliasKind::Opaque(id) => {
+                            AliasTyKind::Opaque { def_id: OpaqueTyIdWrapper(id.to()) }
+                        }
+                    };
+                    let interner = DbInterner::for_definition(i.0, saved_kind.definition(i.0));
+                    TyKind::Alias(AliasTy::new_from_args(interner, kind, SavedArg::args(args, i)?))
+                }
+                Self::Bound(index, bound) => TyKind::Bound(index.to(), bound.to()),
+                Self::Placeholder(universe, bound) => TyKind::Placeholder(PlaceholderType::new(
+                    UniverseIndex::from_u32(*universe),
+                    bound.to(),
+                )),
+                Self::Closure(id, args) => {
+                    TyKind::Closure(ClosureIdWrapper(id.to()), SavedArg::args(args, i)?)
+                }
+                Self::CoroutineClosure(id, args) => TyKind::CoroutineClosure(
+                    CoroutineClosureIdWrapper(id.to()),
+                    SavedArg::args(args, i)?,
+                ),
+                Self::Coroutine(id, args) => {
+                    TyKind::Coroutine(CoroutineIdWrapper(id.to()), SavedArg::args(args, i)?)
+                }
+                Self::CoroutineWitness(id, args) => {
+                    TyKind::CoroutineWitness(CoroutineIdWrapper(id.to()), SavedArg::args(args, i)?)
+                }
+                Self::FnPtr(sig) => {
+                    let tys = sig
+                        .inputs_and_output
+                        .iter()
+                        .map(|ty| ty.to(i))
+                        .collect::<Restore<Vec<Ty<'db>>>>()?;
+                    TyKind::FnPtr(
+                        Binder::bind_with_vars(
+                            FnSigTys { inputs_and_output: Tys::new_from_slice(&tys) },
+                            SavedBoundVar::vars(&sig.vars),
+                        ),
+                        FnHeader { fn_sig_kind: sig.kind.to() },
+                    )
+                }
+                Self::Dynamic(predicates, region) => {
+                    let predicates =
+                        predicates.iter().map(|it| it.to(i)).collect::<Restore<Vec<_>>>()?;
+                    TyKind::Dynamic(
+                        BoundExistentialPredicates::new_from_slice(&predicates),
+                        region.to(i),
+                    )
+                }
+                Self::Pat(ty, pattern) => TyKind::Pat(ty.to(i)?, pattern.to(i)?),
+                Self::UnsafeBinder(vars, ty) => TyKind::UnsafeBinder(
+                    Binder::bind_with_vars(ty.to(i)?, SavedBoundVar::vars(vars)).into(),
+                ),
+                Self::Error => TyKind::Error(ErrorGuaranteed),
+            },
+        ))
     }
 }
 
@@ -856,14 +868,20 @@ impl SavedPattern {
     }
 
     fn to<'db>(&self, i: RestoringInterner<'db>) -> Restore<Pattern<'db>> {
-        Ok(Pattern::new(match self {
-            Self::Range(start, end) => PatternKind::Range { start: start.to(i)?, end: end.to(i)? },
-            Self::Or(patterns) => {
-                let patterns = patterns.iter().map(|it| it.to(i)).collect::<Restore<Vec<_>>>()?;
-                PatternKind::Or(PatList::new_from_slice(&patterns))
-            }
-            Self::NotNull => PatternKind::NotNull,
-        }))
+        Ok(Pattern::new(
+            i.uncollected(),
+            match self {
+                Self::Range(start, end) => {
+                    PatternKind::Range { start: start.to(i)?, end: end.to(i)? }
+                }
+                Self::Or(patterns) => {
+                    let patterns =
+                        patterns.iter().map(|it| it.to(i)).collect::<Restore<Vec<_>>>()?;
+                    PatternKind::Or(PatList::new_from_slice(&patterns))
+                }
+                Self::NotNull => PatternKind::NotNull,
+            },
+        ))
     }
 }
 
@@ -979,23 +997,26 @@ impl SavedRegion {
         })
     }
 
-    fn to<'db>(&self, _: RestoringInterner<'db>) -> Region<'db> {
-        Region::new_without_interner(match self {
-            Self::EarlyParam(id, index) => {
-                RegionKind::ReEarlyParam(EarlyParamRegion { id: *id, index: *index })
-            }
-            Self::Bound(index, bound) => RegionKind::ReBound(index.to(), bound.to()),
-            Self::LateParam(scope, bound_region) => RegionKind::ReLateParam(LateParamRegion {
-                scope: scope.to(),
-                bound_region: bound_region.to(),
-            }),
-            Self::Placeholder(universe, bound) => RegionKind::RePlaceholder(
-                PlaceholderRegion::new(UniverseIndex::from_u32(*universe), bound.to()),
-            ),
-            Self::Static => RegionKind::ReStatic,
-            Self::Erased => RegionKind::ReErased,
-            Self::Error => RegionKind::ReError(ErrorGuaranteed),
-        })
+    fn to<'db>(&self, i: RestoringInterner<'db>) -> Region<'db> {
+        Region::new_uncollected(
+            i.uncollected(),
+            match self {
+                Self::EarlyParam(id, index) => {
+                    RegionKind::ReEarlyParam(EarlyParamRegion { id: *id, index: *index })
+                }
+                Self::Bound(index, bound) => RegionKind::ReBound(index.to(), bound.to()),
+                Self::LateParam(scope, bound_region) => RegionKind::ReLateParam(LateParamRegion {
+                    scope: scope.to(),
+                    bound_region: bound_region.to(),
+                }),
+                Self::Placeholder(universe, bound) => RegionKind::RePlaceholder(
+                    PlaceholderRegion::new(UniverseIndex::from_u32(*universe), bound.to()),
+                ),
+                Self::Static => RegionKind::ReStatic,
+                Self::Erased => RegionKind::ReErased,
+                Self::Error => RegionKind::ReError(ErrorGuaranteed),
+            },
+        )
     }
 }
 
@@ -1049,39 +1070,43 @@ impl SavedConst {
     }
 
     fn to<'db>(&self, i: RestoringInterner<'db>) -> Restore<Const<'db>> {
-        Ok(Const::new_without_interner(match self {
-            Self::Param(id, index) => ConstKind::Param(ParamConst { id: *id, index: *index }),
-            Self::Bound(index, var) => {
-                ConstKind::Bound(index.to(), BoundConst::new(BoundVar::from_u32(*var)))
-            }
-            Self::Placeholder(universe, var) => ConstKind::Placeholder(PlaceholderConst::new(
-                UniverseIndex::from_u32(*universe),
-                BoundConst::new(BoundVar::from_u32(*var)),
-            )),
-            Self::Expr => ConstKind::Expr(ExprConst),
-            Self::Value(ty, value) => ConstKind::Value(ValueConst::new(
-                ty.to(i)?,
-                match value {
-                    SavedValTree::Leaf(scalar) => ValTreeKind::Leaf(scalar.to()),
-                    SavedValTree::Branch(fields) => {
-                        let fields = fields
-                            .iter()
-                            .map(|it| it.to(i))
-                            .collect::<Restore<Vec<Const<'db>>>>()?;
-                        ValTreeKind::Branch(Consts::new_from_slice(&fields))
-                    }
-                },
-            )),
-            Self::Unevaluated(def, args) => ConstKind::Unevaluated(UnevaluatedConst::new(
-                GeneralConstIdWrapper(match *def {
-                    SavedGeneralConst::Const(id) => GeneralConstId::ConstId(id),
-                    SavedGeneralConst::Static(id) => GeneralConstId::StaticId(id),
-                    SavedGeneralConst::Anon(id) => GeneralConstId::AnonConstId(id.to()),
-                }),
-                SavedArg::args(args, i)?,
-            )),
-            Self::Error => ConstKind::Error(ErrorGuaranteed),
-        }))
+        Ok(Const::new_uncollected(
+            i.uncollected(),
+            match self {
+                Self::Param(id, index) => ConstKind::Param(ParamConst { id: *id, index: *index }),
+                Self::Bound(index, var) => {
+                    ConstKind::Bound(index.to(), BoundConst::new(BoundVar::from_u32(*var)))
+                }
+                Self::Placeholder(universe, var) => ConstKind::Placeholder(PlaceholderConst::new(
+                    UniverseIndex::from_u32(*universe),
+                    BoundConst::new(BoundVar::from_u32(*var)),
+                )),
+                Self::Expr => ConstKind::Expr(ExprConst),
+                Self::Value(ty, value) => ConstKind::Value(ValueConst::new(
+                    i.uncollected(),
+                    ty.to(i)?,
+                    match value {
+                        SavedValTree::Leaf(scalar) => ValTreeKind::Leaf(scalar.to()),
+                        SavedValTree::Branch(fields) => {
+                            let fields = fields
+                                .iter()
+                                .map(|it| it.to(i))
+                                .collect::<Restore<Vec<Const<'db>>>>()?;
+                            ValTreeKind::Branch(Consts::new_from_slice(&fields))
+                        }
+                    },
+                )),
+                Self::Unevaluated(def, args) => ConstKind::Unevaluated(UnevaluatedConst::new(
+                    GeneralConstIdWrapper(match *def {
+                        SavedGeneralConst::Const(id) => GeneralConstId::ConstId(id),
+                        SavedGeneralConst::Static(id) => GeneralConstId::StaticId(id),
+                        SavedGeneralConst::Anon(id) => GeneralConstId::AnonConstId(id.to()),
+                    }),
+                    SavedArg::args(args, i)?,
+                )),
+                Self::Error => ConstKind::Error(ErrorGuaranteed),
+            },
+        ))
     }
 }
 

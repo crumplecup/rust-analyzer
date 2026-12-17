@@ -489,7 +489,10 @@ pub fn interpret_mir<'db>(
             memory_map.vtable.shrink_to_fit();
             MemoryMap::Complex(Box::new(memory_map))
         };
-        Ok(Allocation::new(AllocationData { ty, memory: bytes, memory_map }))
+        Ok(Allocation::new(
+            evaluator.interner().uncollected(),
+            AllocationData { ty, memory: bytes, memory_map },
+        ))
     })();
     Ok((it, MirOutput { stdout: evaluator.stdout, stderr: evaluator.stderr }))
 }

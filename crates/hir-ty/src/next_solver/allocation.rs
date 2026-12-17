@@ -26,8 +26,13 @@ unsafe impl<'db> Handle<'db> for Allocation<'db> {
 }
 
 impl<'db> Allocation<'db> {
-    pub fn new(data: AllocationData<'db>) -> Self {
-        Self { interned: Interned::new_gc(AllocationInterned(<Self as Handle<'db>>::erase(data))) }
+    pub fn new(evidence: salsa::Uncollected<'db>, data: AllocationData<'db>) -> Self {
+        Self {
+            interned: Interned::new_gc(
+                AllocationInterned(<Self as Handle<'db>>::erase(data)),
+                evidence,
+            ),
+        }
     }
 }
 
