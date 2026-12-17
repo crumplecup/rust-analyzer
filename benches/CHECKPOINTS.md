@@ -47,6 +47,22 @@ new one has about four more around the same hash and probe (a zero-length test, 
 check that the table is made in the caller, at each call (seven more instructions and three argument moves), which `insert_at`
 puts back in the callee. `lowering:hit` (+6 per item) is `GenericPredicates::query_with_diagnostics` calling `attach_query` out of
 line: no slice is read there; look at `generic_defaults_with_diagnostics` and `attach_query` in the two binaries if it matters.
+Follow-up the same day (`after3`/`after4` in the tsv; binaries `hir_ide+slice_cost-wip-noinline`, `-wip-hash1`): what was tried to close
+the two gaps, and what each did.
+
+- `insert` without `#[inline(never)]`: no change (111.95). The old `insert_gc` skipped two zero-length tests that the new one runs
+  (4 instructions), and `lea`/`jmp` shuffles: code generation, not work; no caller can pass an empty slice, but the compiler does not
+  carry that over the call, and a slice's length has no range (only `NonZero` arguments do), so a type for it would not help.
+- One function for the hash of an entry (`hash_entry`, used by the lookup and the rehash of a grown table; a test fills the table
+  past its first size and finds every slice again): neutral, 111.95. `HeaderWithLength` already hashed only its header, so the
+  length was never hashed twice. Kept for the single definition.
+- `salsa::attach::attach_query` is `#[inline(always)]` (salsa `b65b7f7e`): lowering hit 324 -> 323, `.text` 51.93 MB -> 51.79 MB
+  (smaller). The rest of `lowering:hit` (+5 per item, 1,920 calls of the `GenericPredicates` query in a round) is that the old build's
+  wrapper of that query was a single `jmp` into a body that the compiler had folded with the other queries' (callgrind: 1 instruction,
+  1,920 total); the new wrapper has its own 37.
+- Whole benches on `-wip-hash1`: declared type cold +0.05%, lowering cold +0.06% / hit +1.57%, inference cold +0.70% / hit 0.0%,
+  MIR cold +0.12% / hit +0.34%. Slice intern 111.95 (107.15 before), read 11.25 (11.25).
+
 Found with `valgrind --dump-instr=yes --toggle-collect='*intern_loop*'`, expanding the compressed addresses of the file and
 disassembling with `objdump` the instructions that run once per call.
 

@@ -2621,7 +2621,7 @@ dependencies = [
 [[package]]
 name = "salsa"
 version = "0.28.7"
-source = "git+https://github.com/crumplecup/salsa?branch=detached-handle#347fb9382f997b861e0d404850c4d1a41a5c3fb4"
+source = "git+https://github.com/crumplecup/salsa?branch=detached-handle#b65b7f7ede697ca3763654680f0003fed54b1253"
 dependencies = [
  "boxcar",
  "crossbeam-queue",
@@ -2650,7 +2650,7 @@ dependencies = [
 [[package]]
 name = "salsa-macro-rules"
 version = "0.28.7"
-source = "git+https://github.com/crumplecup/salsa?branch=detached-handle#347fb9382f997b861e0d404850c4d1a41a5c3fb4"
+source = "git+https://github.com/crumplecup/salsa?branch=detached-handle#b65b7f7ede697ca3763654680f0003fed54b1253"
 dependencies = [
  "salsa-macros",
 ]
@@ -2658,7 +2658,7 @@ dependencies = [
 [[package]]
 name = "salsa-macros"
 version = "0.28.7"
-source = "git+https://github.com/crumplecup/salsa?branch=detached-handle#347fb9382f997b861e0d404850c4d1a41a5c3fb4"
+source = "git+https://github.com/crumplecup/salsa?branch=detached-handle#b65b7f7ede697ca3763654680f0003fed54b1253"
 dependencies = [
  "proc-macro2",
  "quote",

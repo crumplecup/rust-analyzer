@@ -346,6 +346,17 @@ impl<F: PooledSlice> Hash for PoolSliceOwned<F> {
 ///
 /// `under_lock` is run on the entry while the shard is locked, which is a time that it cannot be freed: it is how a
 /// count is taken of an entry that has no handle yet.
+/// The hash of an entry, from its header and its elements. It is the one hash of the table: the lookup and the rehash of a grown
+/// table both compute it here, so they cannot differ (the table is never hashed by its own `Hash` for the key). It is the stream
+/// that a `ThinArc` of the same header and elements hashes to: the header, then the slice with its length.
+#[inline]
+fn hash_entry<H: Hash, T: Hash>(hasher: &FxBuildHasher, header: &H, slice: &[T]) -> u64 {
+    let mut state = hasher.build_hasher();
+    header.hash(&mut state);
+    slice.hash(&mut state);
+    state.finish()
+}
+
 #[inline(always)]
 fn insert_in<'db, F: PooledSlice, R>(
     map: &'db MapAt<'db, F>,
@@ -353,10 +364,7 @@ fn insert_in<'db, F: PooledSlice, R>(
     slice: &[F::Elem<'db>],
     under_lock: impl FnOnce(&ThinArc<F::Header, F::Elem<'db>>) -> R,
 ) -> (NonNull<c_void>, R) {
-    let hash = map.hasher().hash_one(HeaderSlice {
-        header: HeaderWithLength { header: &header, length: slice.len() },
-        slice,
-    });
+    let hash = hash_entry(map.hasher(), &header, slice);
     let shard_idx = map.determine_shard(hash as usize);
     let mut shard: Guard<'db, F> = map.shards()[shard_idx].write();
     // Atomically, check whether the slice is in the table, and if not, add it. This is under the lock of the shard, so
@@ -364,7 +372,7 @@ fn insert_in<'db, F: PooledSlice, R>(
     let bucket = match shard.find_or_find_insert_slot(
         hash,
         |(other, _)| other.header.header == header && other.slice == *slice,
-        |(x, _)| map.hasher().hash_one(x),
+        |(x, _)| hash_entry(map.hasher(), &x.header.header, &x.slice),
     ) {
         Ok(bucket) => bucket,
         // SAFETY: The slot came from `find_or_find_insert_slot()`, and the table was not modified since then.
@@ -542,6 +550,19 @@ mod tests {
         assert_eq!(x.get().header.header, 7);
         assert_eq!(x.get().slice.len(), 2);
         assert_eq!(x.get().slice[1].get().0, 2);
+    }
+
+    #[test]
+    fn every_slice_is_found_again_after_the_table_grows() {
+        let database = salsa::DatabaseImpl::new();
+        let evidence = salsa::Uncollected::of_database(&database);
+        let leaf_a = leaf(1, evidence);
+        // More entries than the table starts with, so that it is rehashed while they are added.
+        let first: Vec<_> =
+            (0..20_000u32).map(|n| PoolSlice::<Row>::new(n, &[leaf_a], evidence)).collect();
+        for (n, slice) in (0..20_000u32).zip(&first) {
+            assert_eq!(PoolSlice::<Row>::new(n, &[leaf_a], evidence), *slice);
+        }
     }
 
     #[test]
