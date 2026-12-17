@@ -55,16 +55,7 @@ impl<'db> GenericArgImpl<'db> {
     #[inline]
     fn new_ty(ty: Ty<'db>) -> Self {
         Self {
-            // SAFETY: We create it from an `InternedRef`, and it's never null.
-            ptr: unsafe {
-                NonNull::new_unchecked(
-                    ty.interned
-                        .as_raw()
-                        .cast::<()>()
-                        .cast_mut()
-                        .map_addr(|addr| addr | Self::TY_TAG),
-                )
-            },
+            ptr: ty.interned.as_non_null().cast::<()>().map_addr(|addr| addr | Self::TY_TAG),
             _marker: PhantomData,
         }
     }
@@ -72,16 +63,7 @@ impl<'db> GenericArgImpl<'db> {
     #[inline]
     fn new_const(ty: Const<'db>) -> Self {
         Self {
-            // SAFETY: We create it from an `InternedRef`, and it's never null.
-            ptr: unsafe {
-                NonNull::new_unchecked(
-                    ty.interned
-                        .as_raw()
-                        .cast::<()>()
-                        .cast_mut()
-                        .map_addr(|addr| addr | Self::CONST_TAG),
-                )
-            },
+            ptr: ty.interned.as_non_null().cast::<()>().map_addr(|addr| addr | Self::CONST_TAG),
             _marker: PhantomData,
         }
     }
@@ -89,16 +71,7 @@ impl<'db> GenericArgImpl<'db> {
     #[inline]
     fn new_region(ty: Region<'db>) -> Self {
         Self {
-            // SAFETY: We create it from an `InternedRef`, and it's never null.
-            ptr: unsafe {
-                NonNull::new_unchecked(
-                    ty.interned
-                        .as_raw()
-                        .cast::<()>()
-                        .cast_mut()
-                        .map_addr(|addr| addr | Self::REGION_TAG),
-                )
-            },
+            ptr: ty.interned.as_non_null().cast::<()>().map_addr(|addr| addr | Self::REGION_TAG),
             _marker: PhantomData,
         }
     }

@@ -262,6 +262,13 @@ impl<'a, T: Internable> InternedRef<'a, T> {
         self.arc.with_arc(|arc| Arc::as_ptr(arc))
     }
 
+    /// Where the value is, as a pointer that is known not to be null, so that what tags it (see `GenericArg`) is no `unsafe`.
+    #[inline]
+    pub fn as_non_null(self) -> std::ptr::NonNull<T> {
+        // SAFETY: It is the address of the allocation of an `Arc`, which is never null.
+        unsafe { std::ptr::NonNull::new_unchecked(self.as_raw().cast_mut()) }
+    }
+
     /// # Safety
     ///
     /// The pointer needs to originate from `Interned` or `InternedRef`.
