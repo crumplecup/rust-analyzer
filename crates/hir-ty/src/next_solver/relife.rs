@@ -13,14 +13,13 @@
 
 use std::marker::PhantomData;
 
-use intern::GarbageCollector;
 use rustc_type_ir::GenericTypeVisitable;
 use salsa::Erasure;
 
 /// A payload (or an element of the payload of a slice) as a family of the lifetime that names the borrow of the
 /// interner: `At<'a>` is the type at each lifetime, and the collection visits every field of it.
 pub(crate) trait PayloadOf {
-    type At<'a>: GenericTypeVisitable<GarbageCollector> + 'a;
+    type At<'a>: GenericTypeVisitable<salsa::Marker> + 'a;
 }
 
 /// Makes the marker of a payload: `payload!(TyPayload<'a> = WithCachedTypeInfo<TyKind<'a>>);`.
@@ -41,11 +40,6 @@ pub(crate) struct Visiting<P>(PhantomData<fn() -> P>);
 impl<P: PayloadOf> salsa::Family for Visiting<P> {
     type At<'a> = P::At<'a>;
 }
-
-// SAFETY: `PayloadOf::At` is `GenericTypeVisitable` for the collector at every lifetime, which is an unsafe trait
-// whose contract is that every field is visited, so the walk that the collection makes from a value that it keeps
-// reaches every handle that the value holds.
-unsafe impl<P: PayloadOf> salsa::Walked for Visiting<P> {}
 
 /// A handle to an interned value, of the borrow `'db`, whose payload is stored with no lifetime.
 pub(crate) trait Handle<'db>: Sized + 'db {

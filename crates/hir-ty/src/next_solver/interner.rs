@@ -2453,19 +2453,19 @@ impl salsa::Scratch for SolverCache {
     type At<'db> = rustc_type_ir::search_graph::GlobalCache<DbInterner<'db>>;
 }
 
-impl WorldExposer for intern::GarbageCollector {
+impl WorldExposer for salsa::Marker {
     fn on_interned<T: intern::Internable>(
         &mut self,
         interned: InternedRef<'_, T>,
     ) -> ControlFlow<()> {
-        self.mark_interned_alive(interned)
+        intern::MarkInterned::mark_interned_alive(self, interned)
     }
 
     fn on_interned_slice<T: intern::SliceInternable>(
         &mut self,
         interned: InternedSliceRef<'_, T>,
     ) -> ControlFlow<()> {
-        self.mark_interned_slice_alive(interned)
+        intern::MarkInterned::mark_interned_slice_alive(self, interned)
     }
 }
 

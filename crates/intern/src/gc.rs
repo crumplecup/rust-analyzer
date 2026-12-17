@@ -13,7 +13,7 @@ use std::{
 
 use dashmap::DashMap;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
-use rustc_hash::{FxBuildHasher, FxHashSet};
+use rustc_hash::FxBuildHasher;
 use rustc_type_ir::GenericTypeVisitable;
 use triomphe::{Arc, ThinArc};
 
@@ -42,8 +42,8 @@ impl<T: Collected> Storage for InternedStorage<T> {
         for item in storage {
             let item = item.key();
             let addr = Arc::as_ptr(item).addr();
-            if (salsa::is_pinned(item) || gc.traced.contains(&addr)) && gc.alive.insert(addr) {
-                (**item).generic_visit_with(gc);
+            if (salsa::is_pinned(item) || gc.marker.is_traced(addr)) && gc.marker.keep(addr) {
+                (**item).generic_visit_with(&mut gc.marker);
             }
         }
     }
@@ -54,7 +54,7 @@ impl<T: Collected> Storage for InternedStorage<T> {
             .iter()
             .filter(|item| {
                 let item = item.key();
-                salsa::is_pinned(item) && !gc.traced.contains(&Arc::as_ptr(item).addr())
+                salsa::is_pinned(item) && !gc.marker.is_traced(Arc::as_ptr(item).addr())
             })
             .count()
     }
@@ -77,9 +77,9 @@ impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
         for item in storage {
             let item = item.key();
             let addr = ThinArc::as_ptr(item).addr();
-            if (salsa::is_pinned(item) || gc.traced.contains(&addr)) && gc.alive.insert(addr) {
-                item.header.header.generic_visit_with(gc);
-                item.slice.generic_visit_with(gc);
+            if (salsa::is_pinned(item) || gc.marker.is_traced(addr)) && gc.marker.keep(addr) {
+                item.header.header.generic_visit_with(&mut gc.marker);
+                item.slice.generic_visit_with(&mut gc.marker);
             }
         }
     }
@@ -90,7 +90,7 @@ impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
             .iter()
             .filter(|item| {
                 let item = item.key();
-                salsa::is_pinned(item) && !gc.traced.contains(&ThinArc::as_ptr(item).addr())
+                salsa::is_pinned(item) && !gc.marker.is_traced(ThinArc::as_ptr(item).addr())
             })
             .count()
     }
@@ -103,21 +103,21 @@ impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
 
 /// A type that the collector keeps, which it can walk: [`GenericTypeVisitable`] is an unsafe trait whose contract
 /// is that every field is visited, so that what a value reaches is found and kept.
-pub trait Collected: Internable + GenericTypeVisitable<GarbageCollector> {}
-impl<T: Internable + GenericTypeVisitable<GarbageCollector>> Collected for T {}
+pub trait Collected: Internable + GenericTypeVisitable<salsa::Marker> {}
+impl<T: Internable + GenericTypeVisitable<salsa::Marker>> Collected for T {}
 
 /// As [`Collected`], for a slice: its header and each element are walked.
 pub trait CollectedSlice:
     SliceInternable<
-        Header: GenericTypeVisitable<GarbageCollector>,
-        SliceType: GenericTypeVisitable<GarbageCollector>,
+        Header: GenericTypeVisitable<salsa::Marker>,
+        SliceType: GenericTypeVisitable<salsa::Marker>,
     >
 {
 }
 impl<T> CollectedSlice for T where
     T: SliceInternable<
-            Header: GenericTypeVisitable<GarbageCollector>,
-            SliceType: GenericTypeVisitable<GarbageCollector>,
+            Header: GenericTypeVisitable<salsa::Marker>,
+            SliceType: GenericTypeVisitable<salsa::Marker>,
         >
 {
 }
@@ -149,25 +149,19 @@ pub fn register_slice_storage<T: CollectedSlice>() {
 
 /// A collector of the storages that are registered when it is made.
 pub struct GarbageCollector {
-    alive: FxHashSet<usize>,
-    /// The addresses of the values that a walk of what is kept said, which are kept as the counted are.
-    traced: FxHashSet<usize>,
+    /// What is kept, and what the walk of the database said: the visitor of every walk.
+    marker: salsa::Marker,
     storages: Vec<&'static (dyn Storage + Send + Sync)>,
 }
 
 impl Default for GarbageCollector {
     fn default() -> Self {
         let storages = STORAGES.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        Self { alive: FxHashSet::default(), traced: FxHashSet::default(), storages }
+        Self { marker: salsa::Marker::default(), storages }
     }
 }
 
 impl GarbageCollector {
-    /// The value at `address` is held by something that has been found, so it and what it reaches are kept.
-    pub fn add_traced(&mut self, address: usize) {
-        self.traced.insert(address);
-    }
-
     /// How many values are held by a count that nothing traced said: held by something outside what the walk
     /// finds. A walk that finds everything that is kept in the database leaves exactly the values that are
     /// held elsewhere (by a local, a cache, a thread), which is what a collector that does not count has to
@@ -178,7 +172,7 @@ impl GarbageCollector {
 
     /// How many addresses a walk said.
     pub fn traced_len(&self) -> usize {
-        self.traced.len()
+        self.marker.traced_len()
     }
 
     /// Frees the unreachable collected values. What makes it allowed is each of the arguments and the bounds:
@@ -195,8 +189,7 @@ impl GarbageCollector {
         }
 
         let total_nodes = self.storages.iter().map(|storage| storage.len()).sum();
-        self.alive.clear();
-        self.alive.reserve(total_nodes);
+        self.marker.reset(total_nodes);
 
         let storages = std::mem::take(&mut self.storages);
 
@@ -212,32 +205,6 @@ impl GarbageCollector {
         }
     }
 
-    pub fn mark_interned_alive<T: Internable>(
-        &mut self,
-        interned: InternedRef<'_, T>,
-    ) -> ControlFlow<()> {
-        const { assert!(T::USE_GC) };
-
-        if interned.is_pinned() {
-            return ControlFlow::Break(());
-        }
-        let addr = interned.as_raw().addr();
-        if !self.alive.insert(addr) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
-    }
-
-    pub fn mark_interned_slice_alive<T: SliceInternable>(
-        &mut self,
-        interned: InternedSliceRef<'_, T>,
-    ) -> ControlFlow<()> {
-        const { assert!(T::USE_GC) };
-
-        if interned.is_pinned() {
-            return ControlFlow::Break(());
-        }
-        let addr = interned.as_raw().addr();
-        if !self.alive.insert(addr) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
-    }
-
     fn sweep_storage<T: salsa::Shared + Hash + Eq + Send + Sync>(
         &self,
         storage: &DashMap<T, (), FxBuildHasher>,
@@ -246,8 +213,53 @@ impl GarbageCollector {
         // The storages are swept in parallel with each other, so this is serial within one. An entry that a holder
         // pins is kept by `retain_entry`, whatever the walk says.
         storage.retain(|item, ()| {
-            salsa::retain_entry(item, sole, |unheld| self.alive.contains(&unheld.address()))
+            salsa::retain_entry(item, sole, |unheld| self.marker.is_kept(unheld.address()))
         });
+    }
+}
+
+/// What a visitor of the walk does with the interned values it finds: keep them, and say whether what they reach is
+/// still to be walked.
+pub trait MarkInterned {
+    /// Keeps `interned`: `Continue` if it is new, and what it reaches is to be walked.
+    fn mark_interned_alive<T: Internable>(
+        &mut self,
+        interned: InternedRef<'_, T>,
+    ) -> ControlFlow<()>;
+
+    /// As [`Self::mark_interned_alive`], for a slice.
+    fn mark_interned_slice_alive<T: SliceInternable>(
+        &mut self,
+        interned: InternedSliceRef<'_, T>,
+    ) -> ControlFlow<()>;
+}
+
+impl MarkInterned for salsa::Marker {
+    fn mark_interned_alive<T: Internable>(
+        &mut self,
+        interned: InternedRef<'_, T>,
+    ) -> ControlFlow<()> {
+        const { assert!(T::USE_GC) };
+
+        // A value that is held is a root, and is walked from there.
+        if interned.is_pinned() || !self.keep(interned.as_raw().addr()) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+
+    fn mark_interned_slice_alive<T: SliceInternable>(
+        &mut self,
+        interned: InternedSliceRef<'_, T>,
+    ) -> ControlFlow<()> {
+        const { assert!(T::USE_GC) };
+
+        if interned.is_pinned() || !self.keep(interned.as_raw().addr()) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
     }
 }
 
@@ -269,16 +281,6 @@ pub struct GcReport {
     pub collect: std::time::Duration,
 }
 
-/// Says what a walk of what the database keeps found to the collector, which keeps what it is told of.
-struct Tracer<'a>(&'a mut GarbageCollector);
-
-impl salsa::Tracer for Tracer<'_> {
-    #[inline]
-    fn mark(&mut self, address: usize) {
-        self.0.add_traced(address);
-    }
-}
-
 /// Frees the interned values that nothing refers to: those that are neither counted nor found by a walk of
 /// what the database keeps.
 ///
@@ -294,7 +296,7 @@ pub fn collect_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
     // What the database keeps is told to the collector before anything can change it: the walk is made through
     // `exclusive`, and nothing else uses the database until `gc` is done.
     let walk_started = std::time::Instant::now();
-    exclusive.trace_handles(&mut Tracer(&mut gc));
+    exclusive.trace_handles(&mut gc.marker);
     let walk = walk_started.elapsed();
     let mut report = GcReport {
         collected: false,
@@ -321,7 +323,7 @@ mod tests {
 
     use salsa::Database as _;
 
-    use crate::{GarbageCollector, Interned, collect_garbage};
+    use crate::{Interned, collect_garbage};
 
     crate::impl_internable!(String);
 
@@ -351,8 +353,8 @@ mod tests {
     pub struct Leaf(String);
 
     // SAFETY: There is no field that holds a handle.
-    unsafe impl GenericTypeVisitable<GarbageCollector> for Leaf {
-        fn generic_visit_with(&self, _gc: &mut GarbageCollector) {}
+    unsafe impl GenericTypeVisitable<salsa::Marker> for Leaf {
+        fn generic_visit_with(&self, _gc: &mut salsa::Marker) {}
     }
 
     /// A number with nothing to visit.
@@ -361,8 +363,8 @@ mod tests {
     pub struct Number(u32);
 
     // SAFETY: There is no field that holds a handle.
-    unsafe impl GenericTypeVisitable<GarbageCollector> for Number {
-        fn generic_visit_with(&self, _gc: &mut GarbageCollector) {}
+    unsafe impl GenericTypeVisitable<salsa::Marker> for Number {
+        fn generic_visit_with(&self, _gc: &mut salsa::Marker) {}
     }
 
     crate::impl_internable!(gc; Leaf);

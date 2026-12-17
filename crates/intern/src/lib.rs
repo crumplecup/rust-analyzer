@@ -10,8 +10,8 @@ mod intern_slice;
 mod symbol;
 
 pub use self::gc::{
-    Collected, CollectedSlice, GarbageCollector, GcReport, collect_garbage, register_slice_storage,
-    register_storage,
+    Collected, CollectedSlice, GarbageCollector, GcReport, MarkInterned, collect_garbage,
+    register_slice_storage, register_storage,
 };
 pub use self::intern::{InternStorage, Internable, Interned, InternedRef, impl_internable};
 pub use self::intern_slice::{

@@ -132,6 +132,7 @@ salsa = { version = "0.28.6", default-features = false, features = [
     "macros",
     "inventory",
     "triomphe",
+    "rustc_type_ir",
     "persistence",
 ] }
 semver = { version = "1.0.26", features = ["serde"] }
