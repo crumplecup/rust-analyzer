@@ -25,7 +25,7 @@ use crate::{
 };
 
 use super::relife::Handle;
-use super::{DbInterner, ErrorGuaranteed, GenericArgs, Ty};
+use super::{DbInterner, ErrorGuaranteed, GeneralConstIdWrapper, GenericArgs, Ty};
 
 pub use self::{int::*, valtree::*};
 
@@ -203,10 +203,12 @@ impl<'db> std::fmt::Debug for Const<'db> {
 
 pub type PlaceholderConst<'db> = rustc_type_ir::PlaceholderConst<DbInterner<'db>>;
 
-#[derive(Copy, Clone, Hash, Eq, PartialEq)]
+#[derive(Copy, Clone, Hash, Eq, PartialEq, salsa::Immutable)]
 pub struct ParamConst {
     // FIXME: See `ParamTy`.
+    #[immutable(plain)]
     pub id: ConstParamId,
+    #[immutable(plain)]
     pub index: u32,
 }
 
@@ -254,6 +256,14 @@ impl ParamConst {
     Copy, Clone, Debug, Hash, PartialEq, Eq, TypeVisitable, TypeFoldable, GenericTypeVisitable,
 )]
 pub struct ExprConst;
+
+// A unit: there is nothing in it.
+impl salsa::frozen::Immutable for ExprConst {
+    #[inline]
+    fn immutable() -> salsa::NoInteriorMutability<Self> {
+        salsa::frozen::plain::<Self>()
+    }
+}
 
 impl rustc_type_ir::inherent::ParamLike for ParamConst {
     fn index(self) -> u32 {
@@ -443,3 +453,70 @@ impl<'db> rustc_type_ir::inherent::ExprConst<DbInterner<'db>> for ExprConst {
 
 interned_slice!(ConstsStorage, Consts, consts, Const<'db>, Const<'static>);
 impl_foldable_for_interned_slice!(Consts);
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ConstKind<'db>")]
+#[allow(dead_code)]
+enum ConstKindDef<'db> {
+    Param(ParamConst),
+    Infer(#[immutable(plain)] rustc_type_ir::InferConst),
+    Bound(
+        #[immutable(plain)] rustc_type_ir::BoundVarIndexKind,
+        #[immutable(with = "BoundConstDef::immutable_of")]
+        rustc_type_ir::BoundConst<DbInterner<'db>>,
+    ),
+    Placeholder(
+        #[immutable(with = "PlaceholderConstDef::immutable_of")]
+        rustc_type_ir::PlaceholderConst<DbInterner<'db>>,
+    ),
+    Unevaluated(#[immutable(with = "UnevaluatedConstDef::immutable_of")] UnevaluatedConst<'db>),
+    Value(ValueConst<'db>),
+    Error(#[immutable(plain)] super::ErrorGuaranteed),
+    Expr(ExprConst),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "rustc_type_ir::BoundConst<DbInterner<'db>>")]
+#[allow(dead_code)]
+struct BoundConstDef<'db> {
+    #[immutable(plain)]
+    var: rustc_type_ir::BoundVar,
+    _tcx: std::marker::PhantomData<fn() -> DbInterner<'db>>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "rustc_type_ir::PlaceholderConst<DbInterner<'db>>", rest)]
+#[allow(dead_code)]
+struct PlaceholderConstDef<'db> {
+    #[immutable(plain)]
+    universe: rustc_type_ir::UniverseIndex,
+    #[immutable(with = "BoundConstDef::immutable_of")]
+    bound: rustc_type_ir::BoundConst<DbInterner<'db>>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "UnevaluatedConst<'db>")]
+#[allow(dead_code)]
+struct UnevaluatedConstDef<'db> {
+    def: GeneralConstIdWrapper<'db>,
+    args: GenericArgs<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "WithCachedTypeInfo<ConstKind<'db>>")]
+#[allow(dead_code)]
+struct ConstWithInfoDef<'db> {
+    #[immutable(with = "ConstKindDef::immutable_of")]
+    internee: ConstKind<'db>,
+    #[immutable(plain)]
+    flags: rustc_type_ir::TypeFlags,
+    #[immutable(plain)]
+    outer_exclusive_binder: rustc_type_ir::DebruijnIndex,
+}
+
+impl salsa::Frozen for ConstPayload {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<WithCachedTypeInfo<ConstKind<'a>>> {
+        ConstWithInfoDef::immutable_of()
+    }
+}

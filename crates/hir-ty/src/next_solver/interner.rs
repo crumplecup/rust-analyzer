@@ -850,6 +850,22 @@ const _: () = {
 
 crate::next_solver::relife::payload!(PatternPayload<'a> = PatternKind<'a>);
 
+#[derive(salsa::Immutable)]
+#[immutable(remote = "PatternKind<'db>")]
+#[allow(dead_code)]
+enum PatternKindDef<'db> {
+    Range { start: Const<'db>, end: Const<'db> },
+    Or(PatList<'db>),
+    NotNull,
+}
+
+impl salsa::Frozen for PatternPayload {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<PatternKind<'a>> {
+        PatternKindDef::immutable_of()
+    }
+}
+
 impl<'db> Handle<'db> for Pattern<'db> {
     type Payload = PatternPayload;
 

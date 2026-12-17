@@ -608,7 +608,7 @@ impl From<ConstRef> for TermRefIdPacked {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct GeneralConstIdWrapper<'db>(pub GeneralConstId<'db>);
 
 impl std::fmt::Debug for GeneralConstIdWrapper<'_> {

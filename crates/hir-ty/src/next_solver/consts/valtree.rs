@@ -22,7 +22,16 @@ pub type ValTreeKind<'db> = rustc_type_ir::ValTreeKind<DbInterner<'db>>;
 ///
 /// Represents a typed, fully evaluated constant.
 #[derive(
-    Debug, Copy, Clone, Eq, PartialEq, Hash, TypeFoldable, TypeVisitable, GenericTypeVisitable,
+    Debug,
+    Copy,
+    Clone,
+    Eq,
+    PartialEq,
+    Hash,
+    TypeFoldable,
+    TypeVisitable,
+    GenericTypeVisitable,
+    salsa::Immutable,
 )]
 pub struct ValueConst<'db> {
     pub ty: Ty<'db>,
@@ -337,6 +346,21 @@ impl<'db> IntoKind for ValTree<'db> {
 }
 
 crate::next_solver::relife::payload!(ValTreePayload<'a> = ValTreeKind<'a>);
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ValTreeKind<'db>")]
+#[allow(dead_code)]
+enum ValTreeKindDef<'db> {
+    Leaf(#[immutable(plain)] ScalarInt),
+    Branch(Consts<'db>),
+}
+
+impl salsa::Frozen for ValTreePayload {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<ValTreeKind<'a>> {
+        ValTreeKindDef::immutable_of()
+    }
+}
 
 impl<'db> Handle<'db> for ValTree<'db> {
     type Payload = ValTreePayload;
