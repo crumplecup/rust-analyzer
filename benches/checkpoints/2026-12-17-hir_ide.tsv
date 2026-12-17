@@ -46,3 +46,13 @@ after4	benchmark_inference_results:hit	882
 after4	benchmark_inference_results:cold	549174
 after4	benchmark_mir_bodies:hit	1483
 after4	benchmark_mir_bodies:cold	260385
+after5	benchmark_declared_type:hit	288
+after5	benchmark_declared_type:cold	17742
+after5	benchmark_lowering_queries:hit	323
+after5	benchmark_lowering_queries:cold	17159
+after5	benchmark_inference_results:hit	882
+after5	benchmark_inference_results:cold	548887
+after5	benchmark_mir_bodies:hit	1483
+after5	benchmark_mir_bodies:cold	260085
+after5	slice:intern_loop	109.55
+after5	slice:read_loop	11.25

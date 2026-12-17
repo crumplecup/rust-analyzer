@@ -399,7 +399,24 @@ fn insert<'db, F: PooledSlice, R>(
     slice: &[F::Elem<'db>],
     under_lock: impl FnOnce(&ThinArc<F::Header, F::Elem<'db>>) -> R,
 ) -> (NonNull<c_void>, R) {
-    insert_in::<F, R>(storage.epoch(evidence), header, slice, under_lock)
+    let map = storage.epoch(evidence);
+    // The slice that is not empty is the common one, and the compiler knows it from here on: that is one test, where the hash
+    // and the comparison would each make their own. The empty slice has its own copy, out of line.
+    if slice.is_empty() {
+        return insert_empty::<F, R>(map, header, under_lock);
+    }
+    insert_in::<F, R>(map, header, slice, under_lock)
+}
+
+/// [`insert_in`] for the empty slice.
+#[cold]
+#[inline(never)]
+fn insert_empty<'db, F: PooledSlice, R>(
+    map: &'db MapAt<'db, F>,
+    header: F::Header,
+    under_lock: impl FnOnce(&ThinArc<F::Header, F::Elem<'db>>) -> R,
+) -> (NonNull<c_void>, R) {
+    insert_in::<F, R>(map, header, &[], under_lock)
 }
 
 /// The only code of this module that changes a lifetime, or reads through an address.
@@ -553,6 +570,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "20,000 interns are too slow under Miri, and this is about the hash, not unsafe code"
+    )]
     fn every_slice_is_found_again_after_the_table_grows() {
         let database = salsa::DatabaseImpl::new();
         let evidence = salsa::Uncollected::of_database(&database);

@@ -63,6 +63,13 @@ the two gaps, and what each did.
 - Whole benches on `-wip-hash1`: declared type cold +0.05%, lowering cold +0.06% / hit +1.57%, inference cold +0.70% / hit 0.0%,
   MIR cold +0.12% / hit +0.34%. Slice intern 111.95 (107.15 before), read 11.25 (11.25).
 
+- An explicit empty-slice branch at the top of `insert` (the empty slice has its own cold copy, `insert_empty`): the hot path then
+  runs one zero-length test where it ran two, and the two inside the hash and the comparison go. Slice intern **109.55** per slice
+  (`after5`; 107.15 before the pool, 111.95 without it), read 11.25 (equal). Whole benches: declared type cold +0.05%, lowering
+  cold +0.05% / hit +1.57%, inference cold +0.65%, MIR cold +0.01% / hit +0.34%; `.text` 51,813,646 (+24 KB for the cold copies).
+  What is left of the intern gap (+2.4, +2.2%) is that test, which `new_from_slice` has made already: the compiler does not carry
+  "not empty" over the call. Binary `hir_ide+slice_cost-wip-emptybranch`.
+
 Found with `valgrind --dump-instr=yes --toggle-collect='*intern_loop*'`, expanding the compressed addresses of the file and
 disassembling with `objdump` the instructions that run once per call.
 
