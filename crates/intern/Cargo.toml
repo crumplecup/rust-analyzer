@@ -25,6 +25,7 @@ salsa.workspace = true
 serde = { workspace = true, features = ["derive", "rc"] }
 triomphe.workspace = true
 rayon.workspace = true
+ra-ap-rustc_type_ir.workspace = true
 arrayvec.workspace = true
 
 [lints]

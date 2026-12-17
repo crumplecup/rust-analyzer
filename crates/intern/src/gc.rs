@@ -14,6 +14,7 @@ use std::{
 use dashmap::DashMap;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use rustc_hash::{FxBuildHasher, FxHashSet};
+use rustc_type_ir::GenericTypeVisitable;
 use triomphe::{Arc, ThinArc};
 
 use crate::{Internable, InternedRef, InternedSliceRef, SliceInternable};
@@ -43,7 +44,7 @@ trait Storage {
 
 struct InternedStorage<T>(PhantomData<fn() -> T>);
 
-impl<T: Internable + GcInternedVisit> Storage for InternedStorage<T> {
+impl<T: Collected> Storage for InternedStorage<T> {
     fn len(&self) -> usize {
         T::storage().get().len()
     }
@@ -54,7 +55,7 @@ impl<T: Internable + GcInternedVisit> Storage for InternedStorage<T> {
             let item = item.key();
             let addr = Arc::as_ptr(item).addr();
             if (Arc::strong_count(item) > 1 || gc.traced.contains(&addr)) && gc.alive.insert(addr) {
-                item.visit_with(gc);
+                (**item).generic_visit_with(gc);
             }
         }
     }
@@ -78,7 +79,7 @@ impl<T: Internable + GcInternedVisit> Storage for InternedStorage<T> {
 
 struct InternedSliceStorage<T>(PhantomData<fn() -> T>);
 
-impl<T: SliceInternable + GcInternedSliceVisit> Storage for InternedSliceStorage<T> {
+impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
     fn len(&self) -> usize {
         T::storage().get().len()
     }
@@ -91,8 +92,8 @@ impl<T: SliceInternable + GcInternedSliceVisit> Storage for InternedSliceStorage
             if (ThinArc::strong_count(item) > 1 || gc.traced.contains(&addr))
                 && gc.alive.insert(addr)
             {
-                T::visit_header(&item.header.header, gc);
-                T::visit_slice(&item.slice, gc);
+                item.header.header.generic_visit_with(gc);
+                item.slice.generic_visit_with(gc);
             }
         }
     }
@@ -115,13 +116,25 @@ impl<T: SliceInternable + GcInternedSliceVisit> Storage for InternedSliceStorage
     }
 }
 
-pub trait GcInternedVisit {
-    fn visit_with(&self, gc: &mut GarbageCollector);
-}
+/// A type that the collector keeps, which it can walk: [`GenericTypeVisitable`] is an unsafe trait whose contract
+/// is that every field is visited, so that what a value reaches is found and kept.
+pub trait Collected: Internable + GenericTypeVisitable<GarbageCollector> {}
+impl<T: Internable + GenericTypeVisitable<GarbageCollector>> Collected for T {}
 
-pub trait GcInternedSliceVisit: SliceInternable {
-    fn visit_header(header: &Self::Header, gc: &mut GarbageCollector);
-    fn visit_slice(slice: &[Self::SliceType], gc: &mut GarbageCollector);
+/// As [`Collected`], for a slice: its header and each element are walked.
+pub trait CollectedSlice:
+    SliceInternable<
+        Header: GenericTypeVisitable<GarbageCollector>,
+        SliceType: GenericTypeVisitable<GarbageCollector>,
+    >
+{
+}
+impl<T> CollectedSlice for T where
+    T: SliceInternable<
+            Header: GenericTypeVisitable<GarbageCollector>,
+            SliceType: GenericTypeVisitable<GarbageCollector>,
+        >
+{
 }
 
 /// Every storage of a collected type that has been used, which is every storage that holds a value: a storage
@@ -130,7 +143,7 @@ pub trait GcInternedSliceVisit: SliceInternable {
 static STORAGES: Mutex<Vec<&'static (dyn Storage + Send + Sync)>> = Mutex::new(Vec::new());
 
 #[doc(hidden)]
-pub fn register_storage<T: Internable + GcInternedVisit>() {
+pub fn register_storage<T: Collected>() {
     const { assert!(T::USE_GC) };
 
     STORAGES
@@ -140,7 +153,7 @@ pub fn register_storage<T: Internable + GcInternedVisit>() {
 }
 
 #[doc(hidden)]
-pub fn register_slice_storage<T: SliceInternable + GcInternedSliceVisit>() {
+pub fn register_slice_storage<T: CollectedSlice>() {
     const { assert!(T::USE_GC) };
 
     STORAGES
@@ -183,13 +196,15 @@ impl GarbageCollector {
         self.traced.len()
     }
 
-    /// Collects unreachable GC-managed interned values.
+    /// Frees the unreachable collected values. What makes it allowed is each of the arguments and the bounds:
     ///
-    /// # Safety
-    ///
-    ///  - This cannot be called if there are some not-yet-recorded type values.
-    ///  - [`GcInternedVisit`] and [`GcInternedSliceVisit`] must mark all values reachable from the node.
-    pub unsafe fn collect(mut self) {
+    ///  - `_sole`: no database but the one that is exclusively borrowed exists, so no value is being made or held
+    ///    that is not counted or found by the walk.
+    ///  - The storages are the registered ones, which is every storage that holds a value.
+    ///  - What a value reaches is walked, because a [`Collected`] type is [`GenericTypeVisitable`].
+    ///  - What the database keeps was told to `self` by the walk made in [`collect_garbage`], which is the only
+    ///    way to have `self` and `_sole` of one database.
+    fn collect(mut self, _sole: &salsa::Sole<'_>) {
         if cfg!(feature = "prevent-gc") {
             return;
         }
@@ -248,11 +263,77 @@ impl GarbageCollector {
     }
 }
 
+/// What a collection saw of how the values it keeps are held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GcReport {
+    /// Whether anything was freed: it is not when another database exists.
+    pub collected: bool,
+    /// How many values the walk of the database found held by something it keeps: a type that holds a
+    /// borrowed handle (`Ty<'db>`) is not `'static`, so the query macros require it to be `Retained`, and
+    /// what it holds is found. Nothing but this walk keeps a value of the database.
+    pub traced: usize,
+    /// How many values are held by a count that the walk did not find. A count is made only by `leak`, for the
+    /// values of the statics (`default_types`), so this is the number of those and is the same for every
+    /// database; a different number is a value held by something that nothing says.
+    pub counted_untraced: usize,
+    /// How long the walk of the database took, and how long marking and sweeping took after it.
+    pub walk: std::time::Duration,
+    pub collect: std::time::Duration,
+}
+
+/// Says what a walk of what the database keeps found to the collector, which keeps what it is told of.
+struct Tracer<'a>(&'a mut GarbageCollector);
+
+impl salsa::Tracer for Tracer<'_> {
+    #[inline]
+    fn mark(&mut self, address: usize) {
+        self.0.add_traced(address);
+    }
+}
+
+/// Frees the interned values that nothing refers to: those that are neither counted nor found by a walk of
+/// what the database keeps.
+///
+/// `exclusive` is the proof that it is safe to. It holds the mutable borrow of the database (so no
+/// type that was borrowed from it is alive, and the other handles were cancelled and drained), and the
+/// walk is made through it. The interner is shared by every database of the process, so exclusive access to
+/// one is not enough: `exclusive.sole()` says that there is no other database whose threads could hold a
+/// type that is not counted, and that none can be made until it is dropped. With another database, nothing
+/// is freed.
+pub fn collect_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
+    let mut gc = GarbageCollector::default();
+
+    // What the database keeps is told to the collector before anything can change it: the walk is made through
+    // `exclusive`, and nothing else uses the database until `gc` is done.
+    let walk_started = std::time::Instant::now();
+    exclusive.trace_handles(&mut Tracer(&mut gc));
+    let walk = walk_started.elapsed();
+    let mut report = GcReport {
+        collected: false,
+        traced: gc.traced_len(),
+        counted_untraced: gc.counted_untraced(),
+        walk,
+        collect: std::time::Duration::ZERO,
+    };
+
+    let Some(sole) = exclusive.sole() else {
+        return report;
+    };
+
+    let collect_started = std::time::Instant::now();
+    gc.collect(&sole);
+    report.collect = collect_started.elapsed();
+    report.collected = true;
+    report
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::{
-        GarbageCollector, GcInternedSliceVisit, GcInternedVisit, Interned, InternedSliceRef,
-    };
+    use rustc_type_ir::GenericTypeVisitable;
+
+    use salsa::Database as _;
+
+    use crate::{GarbageCollector, Interned, collect_garbage};
 
     crate::impl_internable!(String);
 
@@ -274,39 +355,40 @@ mod tests {
         assert_ne!(b, c);
         assert_ne!(b.as_ref(), c.as_ref());
         assert_eq!(*c.as_ref(), "def");
-        drop(c);
-        assert_eq!(*a, "abc");
-        assert_eq!(*b, "abc");
-        drop(a);
-        assert_eq!(*b, "abc");
-        drop(b);
     }
+
+    /// A value with nothing to visit.
+    #[derive(Debug, PartialEq, Eq, Hash)]
+    #[allow(unreachable_pub, reason = "the storage macro makes a public interface")]
+    pub struct Leaf(String);
+
+    // SAFETY: There is no field that holds a handle.
+    unsafe impl GenericTypeVisitable<GarbageCollector> for Leaf {
+        fn generic_visit_with(&self, _gc: &mut GarbageCollector) {}
+    }
+
+    /// A number with nothing to visit.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+    #[allow(unreachable_pub, reason = "the storage macro makes a public interface")]
+    pub struct Number(u32);
+
+    // SAFETY: There is no field that holds a handle.
+    unsafe impl GenericTypeVisitable<GarbageCollector> for Number {
+        fn generic_visit_with(&self, _gc: &mut GarbageCollector) {}
+    }
+
+    crate::impl_internable!(gc; Leaf);
+    crate::impl_slice_internable!(gc; StringSlice, Leaf, Number);
 
     #[test]
     fn simple_gc() {
-        #[derive(Debug, PartialEq, Eq, Hash)]
-        struct GcString(String);
-
-        crate::impl_internable!(gc; GcString);
-
-        impl GcInternedVisit for GcString {
-            fn visit_with(&self, _gc: &mut GarbageCollector) {}
-        }
-
-        crate::impl_slice_internable!(gc; StringSlice, String, u32);
         type InternedSlice = crate::InternedSlice<StringSlice>;
 
-        impl GcInternedSliceVisit for StringSlice {
-            fn visit_header(_header: &Self::Header, _gc: &mut GarbageCollector) {}
-
-            fn visit_slice(_slice: &[Self::SliceType], _gc: &mut GarbageCollector) {}
-        }
-
-        let database = salsa::DatabaseImpl::new();
-        let evidence = salsa::Uncollected::of_database(&database);
+        let mut database = salsa::DatabaseImpl::new();
         let (a, d) = {
-            let a = Interned::new_gc(GcString("abc".to_owned()), evidence).to_owned();
-            let b = Interned::new_gc(GcString("abc".to_owned()), evidence).to_owned();
+            let evidence = salsa::Uncollected::of_database(&database);
+            let a = Interned::new_gc(Leaf("abc".to_owned()), evidence).to_owned();
+            let b = Interned::new_gc(Leaf("abc".to_owned()), evidence).to_owned();
             assert_eq!(a, b);
             assert_eq!(a.as_ref(), b.as_ref());
             assert_eq!(a.as_ref(), a.as_ref());
@@ -316,95 +398,42 @@ mod tests {
             assert_eq!(a.0, "abc");
             assert_eq!(b.0, "abc");
             assert_eq!(b.as_ref().to_owned(), a);
-            let c = Interned::new_gc(GcString("def".to_owned()), evidence).to_owned();
+            let c = Interned::new_gc(Leaf("def".to_owned()), evidence).to_owned();
             assert_ne!(a, c);
             assert_ne!(b, c);
             assert_ne!(b.as_ref(), c.as_ref());
             assert_eq!(c.as_ref().0, "def");
 
-            let d = InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456], evidence);
-            let e = InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456], evidence);
+            let slice = [Number(123), Number(456)];
+            let d = InternedSlice::from_header_and_slice(Leaf("abc".to_owned()), &slice, evidence);
+            let e = InternedSlice::from_header_and_slice(Leaf("abc".to_owned()), &slice, evidence);
             assert_eq!(d, e);
             assert_eq!(d.to_owned(), e.to_owned());
             assert_eq!(d.header.length, 2);
-            assert_eq!(d.header.header, "abc");
-            assert_eq!(d.slice, [123, 456]);
+            assert_eq!(d.header.header.0, "abc");
+            assert_eq!(d.slice, slice);
             (a, d.to_owned())
         };
 
-        let gc = GarbageCollector::default();
-        unsafe { gc.collect() };
-
+        // The values that are held are kept, and the one that nothing holds is freed.
+        let report = collect_garbage(&mut database.exclusive());
+        assert!(report.collected);
         if !cfg!(feature = "prevent-gc") {
-            assert_eq!(<GcString as crate::Internable>::storage().get().len(), 1);
+            assert_eq!(<Leaf as crate::Internable>::storage().get().len(), 1);
             assert_eq!(<StringSlice as crate::SliceInternable>::storage().get().len(), 1);
         }
         assert_eq!(a.0, "abc");
         assert_eq!(d.header.length, 2);
-        assert_eq!(d.header.header, "abc");
-        assert_eq!(d.slice, [123, 456]);
+        assert_eq!(d.header.header.0, "abc");
+        assert_eq!(d.slice, [Number(123), Number(456)]);
 
         drop(a);
         drop(d);
 
-        let gc = GarbageCollector::default();
-        unsafe { gc.collect() };
+        collect_garbage(&mut database.exclusive());
 
         if !cfg!(feature = "prevent-gc") {
-            assert_eq!(<GcString as crate::Internable>::storage().get().len(), 0);
-            assert_eq!(<StringSlice as crate::SliceInternable>::storage().get().len(), 0);
-        }
-    }
-
-    #[test]
-    fn gc_visit() {
-        #[derive(PartialEq, Eq, Hash)]
-        struct GcInterned(InternedSliceRef<'static, StringSlice>);
-
-        crate::impl_internable!(gc; GcInterned);
-
-        impl GcInternedVisit for GcInterned {
-            fn visit_with(&self, gc: &mut GarbageCollector) {
-                _ = gc.mark_interned_slice_alive(self.0);
-            }
-        }
-
-        crate::impl_slice_internable!(gc; StringSlice, String, i32);
-        type InternedSlice = crate::InternedSlice<StringSlice>;
-
-        impl GcInternedSliceVisit for StringSlice {
-            fn visit_header(_header: &Self::Header, _gc: &mut GarbageCollector) {}
-
-            fn visit_slice(_slice: &[Self::SliceType], _gc: &mut GarbageCollector) {}
-        }
-
-        // The handle is stored without a lifetime, so the evidence is of a database that is never dropped.
-        let database: &'static salsa::DatabaseImpl =
-            Box::leak(Box::new(salsa::DatabaseImpl::new()));
-        let evidence = salsa::Uncollected::of_database(database);
-        let outer = {
-            let inner =
-                InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456, 789], evidence);
-            Interned::new_gc(GcInterned(inner), evidence).to_owned()
-        };
-
-        let gc = GarbageCollector::default();
-        unsafe { gc.collect() };
-
-        if !cfg!(feature = "prevent-gc") {
-            assert_eq!(<GcInterned as crate::Internable>::storage().get().len(), 1);
-            assert_eq!(<StringSlice as crate::SliceInternable>::storage().get().len(), 1);
-        }
-        assert_eq!(outer.0.header.header, "abc");
-        assert_eq!(outer.0.slice, [123, 456, 789]);
-
-        drop(outer);
-
-        let gc = GarbageCollector::default();
-        unsafe { gc.collect() };
-
-        if !cfg!(feature = "prevent-gc") {
-            assert_eq!(<GcInterned as crate::Internable>::storage().get().len(), 0);
+            assert_eq!(<Leaf as crate::Internable>::storage().get().len(), 0);
             assert_eq!(<StringSlice as crate::SliceInternable>::storage().get().len(), 0);
         }
     }

@@ -26,8 +26,8 @@ use rustc_abi::ExternAbi;
 use rustc_index::bit_set::DenseBitSet;
 use rustc_type_ir::{
     AliasTy, BoundVar, CoroutineWitnessTypes, DebruijnIndex, EarlyBinder, FlagComputation, Flags,
-    FnSigKind, GenericArgKind, GenericTypeVisitable, ImplPolarity, InferTy, Interner, TraitRef,
-    TypeFlags, TypeVisitableExt, Variance, VisitorResult,
+    FnSigKind, GenericArgKind, ImplPolarity, InferTy, Interner, TraitRef, TypeFlags,
+    TypeVisitableExt, Variance, VisitorResult,
     error::TypeError,
     fast_reject,
     inherent::{self, Const as _, GenericsOf, IntoKind, SliceLike as _, Span as _, Ty as _},
@@ -2469,129 +2469,10 @@ impl WorldExposer for intern::GarbageCollector {
     }
 }
 
-/// Says what a walk of the database found to the collector, which keeps what it is told of.
-struct GcTracer<'a>(&'a mut intern::GarbageCollector);
-
-impl salsa::Tracer for GcTracer<'_> {
-    #[inline]
-    fn mark(&mut self, address: usize) {
-        self.0.add_traced(address);
-    }
-}
-
-/// What a collection saw of how the values it keeps are held.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct GcReport {
-    /// Whether anything was freed: it is not when another database exists.
-    pub collected: bool,
-    /// How many values the walk of the database found held by something it keeps: a type that holds a
-    /// borrowed handle (`Ty<'db>`) is not `'static`, so the query macros require it to be `Retained`, and
-    /// what it holds is found. Nothing but this walk keeps a value of the database.
-    pub traced: usize,
-    /// How many values are held by a count that the walk did not find. A count is made only by `leak`, for the
-    /// values of the statics (`default_types`), so this is the number of those and is the same for every
-    /// database; a different number is a value held by something that nothing says.
-    pub counted_untraced: usize,
-    /// How long the walk of the database took, and how long marking and sweeping took after it.
-    pub walk: std::time::Duration,
-    pub collect: std::time::Duration,
-}
+pub use intern::GcReport;
 
 /// Frees the interned values that nothing refers to: those that are neither counted nor found by a walk of
-/// what the database keeps.
-///
-/// `exclusive` is the proof that it is safe to. It holds the mutable borrow of the database (so no
-/// type that was borrowed from it is alive, and the other handles were cancelled and drained), and the
-/// walk is made through it. The interner is shared by every database of the process, so exclusive access to
-/// one is not enough: `exclusive.sole()` says that there is no other database whose threads could hold a
-/// type that is not counted, and that none can be made until it is dropped. With another database, nothing is freed.
+/// what the database keeps. See [`intern::collect_garbage`], which makes it safe: `exclusive` is the proof.
 pub fn collect_ty_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
-    let mut gc = intern::GarbageCollector::default();
-
-    // What the database keeps is told to the collector before anything can change it: the walk is made through
-    // `exclusive`, and nothing else uses the database until `gc` is done.
-    let walk_started = std::time::Instant::now();
-    exclusive.trace_handles(&mut GcTracer(&mut gc));
-    let walk = walk_started.elapsed();
-    let mut report = GcReport {
-        collected: false,
-        traced: gc.traced_len(),
-        counted_untraced: gc.counted_untraced(),
-        walk,
-        collect: std::time::Duration::ZERO,
-    };
-
-    let Some(_sole) = exclusive.sole() else {
-        return report;
-    };
-
-    // SAFETY:
-    //  - By `_sole`, there are no unrecorded types: no database but the exclusively borrowed one exists.
-    //  - We implement `GcInternedVisit` and `GcInternedSliceVisit` correctly for all types.
-    //  - Every storage that holds a value is registered with the collector when it is first used.
-    //  - What the database keeps is counted or told to `gc` by the walk, so it is a root.
-    let collect_started = std::time::Instant::now();
-    unsafe { gc.collect() };
-    report.collect = collect_started.elapsed();
-    report.collected = true;
-    report
+    intern::collect_garbage(exclusive)
 }
-
-macro_rules! impl_gc_visit {
-    ( $($ty:ty),* $(,)? ) => {
-        $(
-            impl ::intern::GcInternedVisit for $ty {
-                #[inline]
-                fn visit_with(&self, gc: &mut ::intern::GarbageCollector) {
-                    self.generic_visit_with(gc);
-                }
-            }
-        )*
-    };
-}
-
-impl_gc_visit!(
-    super::consts::ConstInterned,
-    super::consts::ValTreeInterned,
-    super::allocation::AllocationInterned,
-    PatternInterned,
-    super::opaques::ExternalConstraintsInterned,
-    super::predicate::PredicateInterned,
-    super::region::RegionInterned,
-    super::ty::TyInterned,
-    super::predicate::ClausesCachedTypeInfo,
-);
-
-macro_rules! impl_gc_visit_slice {
-    ( $($ty:ty),* $(,)? ) => {
-        $(
-            impl ::intern::GcInternedSliceVisit for $ty {
-                #[inline]
-                fn visit_header(header: &<Self as ::intern::SliceInternable>::Header, gc: &mut ::intern::GarbageCollector) {
-                    header.generic_visit_with(gc);
-                }
-
-                #[inline]
-                fn visit_slice(slice: &[<Self as ::intern::SliceInternable>::SliceType], gc: &mut ::intern::GarbageCollector) {
-                    slice.generic_visit_with(gc);
-                }
-            }
-        )*
-    };
-}
-
-impl_gc_visit_slice!(
-    super::predicate::ClausesStorage,
-    super::generic_arg::GenericArgsStorage,
-    BoundVarKindsStorage,
-    VariancesOfStorage,
-    CanonicalVarsStorage,
-    PatListStorage,
-    super::opaques::PredefinedOpaquesStorage,
-    super::opaques::SolverDefIdsStorage,
-    super::predicate::BoundExistentialPredicatesStorage,
-    super::region::RegionAssumptionsStorage,
-    super::ty::TysStorage,
-    super::consts::ConstsStorage,
-    crate::mir::ProjectionStorage,
-);
