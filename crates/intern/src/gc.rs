@@ -7,7 +7,6 @@
 use std::{
     hash::Hash,
     marker::PhantomData,
-    ops::ControlFlow,
     sync::{Mutex, PoisonError},
 };
 
@@ -17,7 +16,7 @@ use rustc_hash::FxBuildHasher;
 use rustc_type_ir::GenericTypeVisitable;
 use triomphe::{Arc, ThinArc};
 
-use crate::{Internable, InternedRef, InternedSliceRef, PoolRef, Pooled, SliceInternable};
+use crate::{PoolRef, PoolSlice, Pooled, PooledSlice};
 
 trait Storage {
     fn len(&self) -> usize;
@@ -28,41 +27,6 @@ trait Storage {
     fn counted_untraced(&self, gc: &GarbageCollector) -> usize;
 
     fn sweep(&self, gc: &GarbageCollector, sole: &salsa::Sole<'_>);
-}
-
-struct InternedStorage<T>(PhantomData<fn() -> T>);
-
-impl<T: Collected> Storage for InternedStorage<T> {
-    fn len(&self) -> usize {
-        T::storage().get().len()
-    }
-
-    fn mark(&self, gc: &mut GarbageCollector) {
-        let storage = T::storage().get();
-        for item in storage {
-            let item = item.key();
-            let addr = Arc::as_ptr(item).addr();
-            if (salsa::is_pinned(item) || gc.marker.is_traced(addr)) && gc.marker.keep(addr) {
-                (**item).generic_visit_with(&mut gc.marker);
-            }
-        }
-    }
-
-    fn counted_untraced(&self, gc: &GarbageCollector) -> usize {
-        T::storage()
-            .get()
-            .iter()
-            .filter(|item| {
-                let item = item.key();
-                salsa::is_pinned(item) && !gc.marker.is_traced(Arc::as_ptr(item).addr())
-            })
-            .count()
-    }
-
-    fn sweep(&self, gc: &GarbageCollector, sole: &salsa::Sole<'_>) {
-        let storage = T::storage().get();
-        gc.sweep_storage(storage, sole);
-    }
 }
 
 struct PooledStorage<F>(PhantomData<fn() -> F>);
@@ -98,16 +62,15 @@ impl<F: Pooled> Storage for PooledStorage<F> {
     }
 }
 
-struct InternedSliceStorage<T>(PhantomData<fn() -> T>);
+struct PooledSliceStorage<F>(PhantomData<fn() -> F>);
 
-impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
+impl<F: PooledSlice> Storage for PooledSliceStorage<F> {
     fn len(&self) -> usize {
-        T::storage().get().len()
+        F::storage().at_rest().len()
     }
 
     fn mark(&self, gc: &mut GarbageCollector) {
-        let storage = T::storage().get();
-        for item in storage {
+        for item in F::storage().at_rest() {
             let item = item.key();
             let addr = ThinArc::as_ptr(item).addr();
             if (salsa::is_pinned(item) || gc.marker.is_traced(addr)) && gc.marker.keep(addr) {
@@ -118,8 +81,8 @@ impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
     }
 
     fn counted_untraced(&self, gc: &GarbageCollector) -> usize {
-        T::storage()
-            .get()
+        F::storage()
+            .at_rest()
             .iter()
             .filter(|item| {
                 let item = item.key();
@@ -129,30 +92,8 @@ impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
     }
 
     fn sweep(&self, gc: &GarbageCollector, sole: &salsa::Sole<'_>) {
-        let storage = T::storage().get();
-        gc.sweep_storage(storage, sole);
+        gc.sweep_storage(F::storage().at_rest(), sole);
     }
-}
-
-/// A type that the collector keeps, which it can walk: [`GenericTypeVisitable`] is an unsafe trait whose contract
-/// is that every field is visited, so that what a value reaches is found and kept.
-pub trait Collected: Internable + GenericTypeVisitable<salsa::Marker> {}
-impl<T: Internable + GenericTypeVisitable<salsa::Marker>> Collected for T {}
-
-/// As [`Collected`], for a slice: its header and each element are walked.
-pub trait CollectedSlice:
-    SliceInternable<
-        Header: GenericTypeVisitable<salsa::Marker>,
-        SliceType: GenericTypeVisitable<salsa::Marker>,
-    >
-{
-}
-impl<T> CollectedSlice for T where
-    T: SliceInternable<
-            Header: GenericTypeVisitable<salsa::Marker>,
-            SliceType: GenericTypeVisitable<salsa::Marker>,
-        >
-{
 }
 
 /// Every storage of a collected type that has been used, which is every storage that holds a value: a storage
@@ -161,28 +102,16 @@ impl<T> CollectedSlice for T where
 static STORAGES: Mutex<Vec<&'static (dyn Storage + Send + Sync)>> = Mutex::new(Vec::new());
 
 #[doc(hidden)]
-pub fn register_storage<T: Collected>() {
-    const { assert!(T::USE_GC) };
-
-    STORAGES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(&InternedStorage::<T>(PhantomData));
-}
-
-#[doc(hidden)]
 pub fn register_pool<F: Pooled>() {
     STORAGES.lock().unwrap_or_else(PoisonError::into_inner).push(&PooledStorage::<F>(PhantomData));
 }
 
 #[doc(hidden)]
-pub fn register_slice_storage<T: CollectedSlice>() {
-    const { assert!(T::USE_GC) };
-
+pub fn register_pool_slice<F: PooledSlice>() {
     STORAGES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push(&InternedSliceStorage::<T>(PhantomData));
+        .push(&PooledSliceStorage::<F>(PhantomData));
 }
 
 /// A collector of the storages that are registered when it is made.
@@ -256,54 +185,12 @@ impl GarbageCollector {
     }
 }
 
-/// What a visitor of the walk does with the interned values it finds: keep them, and say whether what they reach is
-/// still to be walked.
-pub trait MarkInterned {
-    /// Keeps `interned`: `Continue` if it is new, and what it reaches is to be walked.
-    fn mark_interned_alive<T: Internable>(
-        &mut self,
-        interned: InternedRef<'_, T>,
-    ) -> ControlFlow<()>;
-
-    /// As [`Self::mark_interned_alive`], for a slice.
-    fn mark_interned_slice_alive<T: SliceInternable>(
-        &mut self,
-        interned: InternedSliceRef<'_, T>,
-    ) -> ControlFlow<()>;
-}
-
-impl MarkInterned for salsa::Marker {
-    fn mark_interned_alive<T: Internable>(
-        &mut self,
-        interned: InternedRef<'_, T>,
-    ) -> ControlFlow<()> {
-        const { assert!(T::USE_GC) };
-
-        // A value that is held is a root, and is walked from there.
-        if interned.is_pinned() || !self.keep(interned.as_raw().addr()) {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    }
-
-    fn mark_interned_slice_alive<T: SliceInternable>(
-        &mut self,
-        interned: InternedSliceRef<'_, T>,
-    ) -> ControlFlow<()> {
-        const { assert!(T::USE_GC) };
-
-        if interned.is_pinned() || !self.keep(interned.as_raw().addr()) {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    }
-}
-
 /// What a visitor of the walk does with the values of a pool that it finds: keeps them, and walks what they reach.
 pub trait MarkPooled {
     fn visit_pooled<F: Pooled>(&mut self, pooled: PoolRef<'_, F>);
+
+    /// As [`Self::visit_pooled`], for a slice: the header and each element are walked.
+    fn visit_pooled_slice<F: PooledSlice>(&mut self, pooled: PoolSlice<'_, F>);
 }
 
 impl MarkPooled for salsa::Marker {
@@ -311,6 +198,14 @@ impl MarkPooled for salsa::Marker {
         // A value that is held is a root, and is walked from there (by the collection, which walks every held value).
         if !pooled.is_pinned() && self.keep(pooled.address()) {
             pooled.get().generic_visit_with(self);
+        }
+    }
+
+    fn visit_pooled_slice<F: PooledSlice>(&mut self, pooled: PoolSlice<'_, F>) {
+        if !pooled.is_pinned() && self.keep(pooled.address()) {
+            let entry = pooled.get();
+            entry.header.header.generic_visit_with(self);
+            entry.slice.generic_visit_with(self);
         }
     }
 }
@@ -367,116 +262,4 @@ pub fn collect_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
     report.collect = collect_started.elapsed();
     report.collected = true;
     report
-}
-
-#[cfg(test)]
-mod tests {
-    use rustc_type_ir::GenericTypeVisitable;
-
-    use salsa::Database as _;
-
-    use crate::{Interned, collect_garbage};
-
-    crate::impl_internable!(String);
-
-    #[test]
-    fn simple_interned() {
-        let a = Interned::new("abc".to_owned());
-        let b = Interned::new("abc".to_owned());
-        assert_eq!(a, b);
-        assert_eq!(a.as_ref(), b.as_ref());
-        assert_eq!(a.as_ref(), a.as_ref());
-        assert_eq!(a, a.clone());
-        assert_eq!(a, a.clone().clone());
-        assert_eq!(b.clone(), a.clone().clone());
-        assert_eq!(*a, "abc");
-        assert_eq!(*b, "abc");
-        assert_eq!(b.as_ref().to_owned(), a);
-        let c = Interned::new("def".to_owned());
-        assert_ne!(a, c);
-        assert_ne!(b, c);
-        assert_ne!(b.as_ref(), c.as_ref());
-        assert_eq!(*c.as_ref(), "def");
-    }
-
-    /// A value with nothing to visit.
-    #[derive(Debug, PartialEq, Eq, Hash)]
-    #[allow(unreachable_pub, reason = "the storage macro makes a public interface")]
-    pub struct Leaf(String);
-
-    // SAFETY: There is no field that holds a handle.
-    unsafe impl GenericTypeVisitable<salsa::Marker> for Leaf {
-        fn generic_visit_with(&self, _gc: &mut salsa::Marker) {}
-    }
-
-    /// A number with nothing to visit.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    #[allow(unreachable_pub, reason = "the storage macro makes a public interface")]
-    pub struct Number(u32);
-
-    // SAFETY: There is no field that holds a handle.
-    unsafe impl GenericTypeVisitable<salsa::Marker> for Number {
-        fn generic_visit_with(&self, _gc: &mut salsa::Marker) {}
-    }
-
-    crate::impl_internable!(gc; Leaf);
-    crate::impl_slice_internable!(gc; StringSlice, Leaf, Number);
-
-    #[test]
-    fn simple_gc() {
-        type InternedSlice = crate::InternedSlice<StringSlice>;
-
-        let mut database = salsa::DatabaseImpl::new();
-        let (a, d) = {
-            let evidence = salsa::Uncollected::of_database(&database);
-            let a = Interned::new_gc(Leaf("abc".to_owned()), evidence).to_owned();
-            let b = Interned::new_gc(Leaf("abc".to_owned()), evidence).to_owned();
-            assert_eq!(a, b);
-            assert_eq!(a.as_ref(), b.as_ref());
-            assert_eq!(a.as_ref(), a.as_ref());
-            assert_eq!(a, a.clone());
-            assert_eq!(a, a.clone().clone());
-            assert_eq!(b.clone(), a.clone().clone());
-            assert_eq!(a.0, "abc");
-            assert_eq!(b.0, "abc");
-            assert_eq!(b.as_ref().to_owned(), a);
-            let c = Interned::new_gc(Leaf("def".to_owned()), evidence).to_owned();
-            assert_ne!(a, c);
-            assert_ne!(b, c);
-            assert_ne!(b.as_ref(), c.as_ref());
-            assert_eq!(c.as_ref().0, "def");
-
-            let slice = [Number(123), Number(456)];
-            let d = InternedSlice::from_header_and_slice(Leaf("abc".to_owned()), &slice, evidence);
-            let e = InternedSlice::from_header_and_slice(Leaf("abc".to_owned()), &slice, evidence);
-            assert_eq!(d, e);
-            assert_eq!(d.to_owned(), e.to_owned());
-            assert_eq!(d.header.length, 2);
-            assert_eq!(d.header.header.0, "abc");
-            assert_eq!(d.slice, slice);
-            (a, d.to_owned())
-        };
-
-        // The values that are held are kept, and the one that nothing holds is freed.
-        let report = collect_garbage(&mut database.exclusive());
-        assert!(report.collected);
-        if !cfg!(feature = "prevent-gc") {
-            assert_eq!(<Leaf as crate::Internable>::storage().get().len(), 1);
-            assert_eq!(<StringSlice as crate::SliceInternable>::storage().get().len(), 1);
-        }
-        assert_eq!(a.0, "abc");
-        assert_eq!(d.header.length, 2);
-        assert_eq!(d.header.header.0, "abc");
-        assert_eq!(d.slice, [Number(123), Number(456)]);
-
-        drop(a);
-        drop(d);
-
-        collect_garbage(&mut database.exclusive());
-
-        if !cfg!(feature = "prevent-gc") {
-            assert_eq!(<Leaf as crate::Internable>::storage().get().len(), 0);
-            assert_eq!(<StringSlice as crate::SliceInternable>::storage().get().len(), 0);
-        }
-    }
 }

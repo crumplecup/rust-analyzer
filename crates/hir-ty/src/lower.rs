@@ -227,7 +227,7 @@ pub struct TyLoweringContext<'db, 'a> {
     types: &'db crate::next_solver::DefaultAny<'db>,
     lang_items: &'db LangItems,
     resolver: &'a Resolver<'db>,
-    store: &'db ExpressionStore,
+    store: &'a ExpressionStore,
     def: ExpressionStoreOwnerId,
     generic_def: GenericDefId,
     generics: &'a OnceCell<Generics<'db>>,
@@ -251,7 +251,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
     pub fn new(
         db: &'db dyn HirDatabase,
         resolver: &'a Resolver<'db>,
-        store: &'db ExpressionStore,
+        store: &'a ExpressionStore,
         def: ExpressionStoreOwnerId,
         generic_def: GenericDefId,
         generics: &'a OnceCell<Generics<'db>>,
@@ -2619,7 +2619,7 @@ impl<'db> TypeFolder<DbInterner<'db>> for MapAndCompressBoundVars<'db> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, salsa::Retained)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, salsa::Retained, salsa::Immutable)]
 pub struct GenericPredicates<'db> {
     // The order is the following:
     //
@@ -2666,20 +2666,35 @@ fn generic_predicates_cycle_result<'db>(
     TyLoweringResult::empty(GenericPredicates::from_explicit_own_predicates(Clauses::empty()))
 }
 
-impl GenericPredicates<'static> {
+/// What the predicates are at any lifetime, for reading a value that is kept for good at a shorter one.
+struct GenericPredicatesAt;
+
+impl salsa::Family for GenericPredicatesAt {
+    type At<'db> = GenericPredicates<'db>;
+}
+
+impl salsa::Frozen for GenericPredicatesAt {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<GenericPredicates<'a>> {
+        <GenericPredicates<'a> as salsa::frozen::Immutable>::immutable()
+    }
+}
+
+impl GenericPredicates<'_> {
     /// The predicates of what has none. The empty clauses are among the default types, which are kept for as
     /// long as the process lives.
     #[inline]
-    pub fn empty() -> &'static GenericPredicates<'static> {
+    pub fn empty<'db>() -> &'db GenericPredicates<'db> {
         static EMPTY: OnceLock<GenericPredicates<'static>> = OnceLock::new();
-        EMPTY.get_or_init(|| GenericPredicates {
+        let kept = EMPTY.get_or_init(|| GenericPredicates {
             predicates: Clauses::default(),
             parent_has_trait_implied_predicate: false,
             parent_assoc_ty_bounds_start: 0,
             self_has_trait_implied_predicate: false,
             own_predicates_start: 0,
             own_assoc_ty_bounds_start: 0,
-        })
+        });
+        salsa::frozen::shrink::<GenericPredicatesAt>(kept)
     }
 }
 

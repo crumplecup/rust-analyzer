@@ -1,9 +1,9 @@
 //! Things related to the Interner in the next-trait-solver.
 
-use std::{fmt, ops::ControlFlow};
+use std::fmt;
 
 use either::Either;
-use intern::{InternedRef, InternedSliceRef, PoolRef, impl_pooled};
+use intern::{PoolRef, impl_pooled};
 use macros::GenericTypeVisitable;
 use rustc_abi::ReprOptions;
 use rustc_ast_ir::{FloatTy, IntTy, UintTy};
@@ -65,79 +65,27 @@ use super::{
     util::sizedness_constraint_for_ty,
 };
 
-/// The reading of the elements of an interned slice: a coercion where they are covariant in the lifetime, which the
-/// compiler checks (it rejects `covariant` for one that is not), and with the handle's evidence where they are not.
-macro_rules! slice_handle {
-    (covariant $(, $static:ident)?; $name:ident, $ty_db:ty, $ty_static:ty) => {
-        const _: () = {
-    $crate::next_solver::relife::element!(ElementOf<'db> = $ty_db $(, $static)?);
-
-            impl<'db> $crate::next_solver::relife::SliceHandle<'db> for $name<'db> {
-                type Element = ElementOf;
-
-                #[inline]
-                fn stored(self) -> &'db [$ty_static] {
-                    &self.interned.get().slice
-                }
-
-                #[inline]
-                fn elements(self) -> &'db [$ty_db] {
-                    <ElementOf as salsa::Covariant>::shrink_slice(self.stored())
-                }
-            }
-        };
-    };
-    (invariant($evidence:path); $name:ident, $ty_db:ty, $ty_static:ty) => {
-        const _: () = {
-    $crate::next_solver::relife::payload!(ElementOf<'db> = $ty_db);
-
-            impl salsa::Frozen for ElementOf {
-                #[inline]
-                fn frozen<'a>() -> salsa::NoInteriorMutability<<Self as salsa::Family>::At<'a>> {
-                    $evidence()
-                }
-            }
-
-            impl<'db> $crate::next_solver::relife::SliceHandle<'db> for $name<'db> {
-                type Element = ElementOf;
-
-                #[inline]
-                fn stored(self) -> &'db [$ty_static] {
-                    &self.interned.get().slice
-                }
-
-                #[inline]
-                fn elements(self) -> &'db [$ty_db] {
-                    salsa::Erasure::<ElementOf>::walked()
-                        .restore_held_slice(self.stored(), self.interned.held())
-                }
-            }
-        };
-    };
-}
-pub(crate) use slice_handle;
-
+/// A slice of the pool: the values of the kind are the header (none) and the elements, which hold handles of the lifetime
+/// of the borrow, and a handle is the proof that they are alive for it.
 macro_rules! interned_slice {
     ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty, invariant($evidence:path) $(,)?) => {
-        $crate::next_solver::interner::interned_slice!(@ [invariant($evidence)]; $storage, $name, $default_types_field, $ty_db, $ty_static);
+        $crate::next_solver::interner::interned_slice!(@ [$evidence]; $storage, $name, $default_types_field, $ty_db, $ty_static);
     };
     ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty, static_type $(,)?) => {
-        $crate::next_solver::interner::interned_slice!(@ [covariant, static_type]; $storage, $name, $default_types_field, $ty_db, $ty_static);
+        $crate::next_solver::interner::interned_slice!(@ [::salsa::frozen::static_type::<$ty_db>]; $storage, $name, $default_types_field, $ty_db, $ty_static);
     };
     ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty $(,)?) => {
-        $crate::next_solver::interner::interned_slice!(@ [covariant]; $storage, $name, $default_types_field, $ty_db, $ty_static);
+        $crate::next_solver::interner::interned_slice!(@ [<$ty_db as ::salsa::frozen::Immutable>::immutable]; $storage, $name, $default_types_field, $ty_db, $ty_static);
     };
-    (@ [$($kind:tt)+]; $storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty) => {
-        const _: () = {
-            #[allow(unused_lifetimes)]
-            fn _ensure_correct_types<'db: 'static>(v: $ty_db) -> $ty_static { v }
-        };
+    (@ [$evidence:expr]; $storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty) => {
+        /// The values of this kind of slice, which a collection frees.
+        pub struct $storage;
 
-        ::intern::impl_slice_internable!(gc; $storage, (), $ty_static);
+        ::intern::impl_pooled_slice!($storage, (), 'db, $ty_db, $evidence);
 
-        #[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable, ::macros::GenericTypeVisitable)]
         pub struct $name<'db> {
-            interned: ::intern::InternedSliceRef<'db, $storage>,
+            interned: ::intern::PoolSlice<'db, $storage>,
         }
 
         impl<'db> std::fmt::Debug for $name<'db> {
@@ -146,12 +94,12 @@ macro_rules! interned_slice {
             }
         }
 
-        $crate::next_solver::interner::slice_handle!($($kind)+; $name, $ty_db, $ty_static);
+        $crate::next_solver::interner::impl_pooled_handle!($name);
 
         impl<'db> $name<'db> {
             #[inline]
             pub fn empty() -> Self {
-                $crate::next_solver::default_types().empty.$default_types_field
+                $crate::next_solver::default_types().empty.$default_types_field.shrink()
             }
 
             #[inline]
@@ -168,9 +116,8 @@ macro_rules! interned_slice {
             /// needs to intern the global slice as well.
             #[inline]
             pub(crate) fn new_from_slice_no_empty_check(interner: impl $crate::next_solver::Uncollects<'db>, slice: &[$ty_db]) -> Self {
-                let slice = <Self as $crate::next_solver::relife::SliceHandle<'db>>::erase(slice);
                 Self {
-                    interned: ::intern::InternedSlice::from_header_and_slice(
+                    interned: ::intern::PoolSlice::new(
                         (),
                         slice,
                         $crate::next_solver::Uncollects::uncollected(interner),
@@ -180,9 +127,7 @@ macro_rules! interned_slice {
 
             /// A value that is kept for good, for what lives in a static.
             pub(crate) fn new_leaked_from_slice(slice: &[$ty_static]) -> $name<'static> {
-                $name {
-                    interned: ::intern::InternedSlice::from_header_and_slice_leaked((), slice),
-                }
+                $name { interned: ::intern::PoolSlice::new_leaked((), slice) }
             }
 
             #[inline]
@@ -198,7 +143,7 @@ macro_rules! interned_slice {
 
             #[inline]
             pub fn as_slice(self) -> &'db [$ty_db] {
-                $crate::next_solver::relife::SliceHandle::<'db>::elements(self)
+                &self.interned.get().slice
             }
 
             #[inline]
@@ -255,55 +200,9 @@ macro_rules! interned_slice {
                 $name::empty()
             }
         }
-
-
-        // SAFETY: manual impl is required in order to handle interned type
-        unsafe impl<'db, V: $crate::next_solver::interner::WorldExposer>
-            rustc_type_ir::GenericTypeVisitable<V> for $name<'db>
-        {
-            #[inline]
-            fn generic_visit_with(&self, visitor: &mut V) {
-                if visitor.on_interned_slice(self.interned).is_continue() {
-                    self.as_slice().iter().for_each(|it| it.generic_visit_with(visitor));
-                }
-            }
-        }
-
-        $crate::next_solver::interner::impl_interned_slice_handle!($storage, $name);
     };
 }
 pub(crate) use interned_slice;
-
-macro_rules! impl_interned_slice_handle {
-    ( $storage:ident, $name:ident $(,)? ) => {
-        impl salsa::Handle for $name<'_> {
-            #[inline]
-            fn address(&self) -> usize {
-                self.interned.address()
-            }
-        }
-
-        salsa::handle! {
-            impl<'db> $name<'db>;
-        }
-
-        impl $name<'_> {
-            /// This value kept for good: it holds a count that is never lowered, so nothing frees it and it
-            /// is valid for any lifetime. It is for what lives in a static.
-            #[inline]
-            pub fn leak(self) -> $name<'static> {
-                $name { interned: self.interned.to_owned().leak() }
-            }
-
-            /// This value for as long as `evidence` says that interned values are alive.
-            #[inline]
-            pub fn alive<'b>(self, evidence: salsa::Uncollected<'b>) -> $name<'b> {
-                $name { interned: self.interned.alive(evidence) }
-            }
-        }
-    };
-}
-pub(crate) use impl_interned_slice_handle;
 
 macro_rules! impl_foldable_for_interned_slice {
     ($name:ident) => {
@@ -375,19 +274,6 @@ macro_rules! impl_pooled_handle {
     };
 }
 pub(crate) use impl_pooled_handle;
-
-/// This is a visitor trait that treats any interned thing specifically. Visitables are expected to call
-/// the trait's methods when encountering an interned. This is used to implement marking in GC.
-pub trait WorldExposer: intern::MarkPooled {
-    fn on_interned<T: intern::Internable>(
-        &mut self,
-        interned: InternedRef<'_, T>,
-    ) -> ControlFlow<()>;
-    fn on_interned_slice<T: intern::SliceInternable>(
-        &mut self,
-        interned: InternedSliceRef<'_, T>,
-    ) -> ControlFlow<()>;
-}
 
 impl<'db> DbInterner<'db> {
     /// The evidence that no collection of the interned values runs for `'db`: the interner holds a shared
@@ -2511,22 +2397,6 @@ struct SolverCache;
 
 impl salsa::Scratch for SolverCache {
     type At<'db> = rustc_type_ir::search_graph::GlobalCache<DbInterner<'db>>;
-}
-
-impl WorldExposer for salsa::Marker {
-    fn on_interned<T: intern::Internable>(
-        &mut self,
-        interned: InternedRef<'_, T>,
-    ) -> ControlFlow<()> {
-        intern::MarkInterned::mark_interned_alive(self, interned)
-    }
-
-    fn on_interned_slice<T: intern::SliceInternable>(
-        &mut self,
-        interned: InternedSliceRef<'_, T>,
-    ) -> ControlFlow<()> {
-        intern::MarkInterned::mark_interned_slice_alive(self, interned)
-    }
 }
 
 pub use intern::GcReport;

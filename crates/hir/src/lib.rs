@@ -4130,14 +4130,22 @@ impl<'db> Closure<'db> {
         }
     }
 
-    pub fn display_with_id(&self, db: &dyn HirDatabase, display_target: DisplayTarget) -> String {
+    pub fn display_with_id(
+        &self,
+        db: &'db dyn HirDatabase,
+        display_target: DisplayTarget,
+    ) -> String {
         self.as_ty(db)
             .display(db, display_target)
             .with_closure_style(ClosureStyle::ClosureWithId)
             .to_string()
     }
 
-    pub fn display_with_impl(&self, db: &dyn HirDatabase, display_target: DisplayTarget) -> String {
+    pub fn display_with_impl(
+        &self,
+        db: &'db dyn HirDatabase,
+        display_target: DisplayTarget,
+    ) -> String {
         self.as_ty(db)
             .display(db, display_target)
             .with_closure_style(ClosureStyle::ImplFn)
@@ -5422,7 +5430,7 @@ impl<'db> Type<'db> {
     /// ```
     pub fn type_and_const_arguments<'a>(
         &'a self,
-        db: &'a dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         display_target: DisplayTarget,
     ) -> impl Iterator<Item = SmolStr> + 'a {
         self.ty
@@ -5445,7 +5453,7 @@ impl<'db> Type<'db> {
     /// Combines lifetime indicators, type and constant parameters into a single `Iterator`
     pub fn generic_parameters<'a>(
         &'a self,
-        db: &'a dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         display_target: DisplayTarget,
     ) -> impl Iterator<Item = SmolStr> + 'a {
         // iterate the lifetime

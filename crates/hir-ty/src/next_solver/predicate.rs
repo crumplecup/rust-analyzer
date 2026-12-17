@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use intern::{InternedSlice, InternedSliceRef, PoolRef, impl_pooled, impl_slice_internable};
+use intern::{PoolRef, PoolSlice, impl_pooled, impl_pooled_slice};
 use macros::{GenericTypeVisitable, TypeFoldable, TypeVisitable};
 use rustc_type_ir::{
     self as ty, CollectAndApply, EarlyBinder, FlagComputation, Flags, PredicatePolarity,
@@ -15,11 +15,10 @@ use rustc_type_ir::{
 
 use crate::next_solver::{
     GenericArg, TraitIdWrapper, default_types, impl_foldable_for_interned_slice,
-    impl_interned_slice_handle, impl_pooled_handle, interned_slice,
+    impl_pooled_handle, interned_slice,
 };
 
 use super::binder::binder_evidence;
-use super::relife::SliceHandle;
 use super::{Binder, BoundVarKinds, Const, DbInterner, GenericArgs, Region, Term, Ty, Uncollects};
 
 pub type BoundExistentialPredicate<'db> = Binder<'db, ExistentialPredicate<'db>>;
@@ -252,12 +251,15 @@ impl<'db> std::fmt::Debug for Predicate<'db> {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, GenericTypeVisitable)]
 pub struct ClausesCachedTypeInfo(WithCachedTypeInfo<()>);
 
-impl_slice_internable!(gc; ClausesStorage, ClausesCachedTypeInfo, Clause<'static>);
-impl_interned_slice_handle!(ClausesStorage, Clauses);
+/// The values of clause lists, which a collection frees.
+pub struct ClausesStorage;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+impl_pooled_slice!(ClausesStorage, ClausesCachedTypeInfo, 'db, Clause<'db>, clause_evidence);
+impl_pooled_handle!(Clauses);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable, GenericTypeVisitable)]
 pub struct Clauses<'db> {
-    interned: InternedSliceRef<'db, ClausesStorage>,
+    interned: PoolSlice<'db, ClausesStorage>,
 }
 
 impl<'db> std::fmt::Debug for Clauses<'db> {
@@ -266,8 +268,6 @@ impl<'db> std::fmt::Debug for Clauses<'db> {
     }
 }
 
-super::interner::slice_handle!(invariant(clause_evidence); Clauses, Clause<'db>, Clause<'static>);
-
 fn clause_evidence<'a>() -> salsa::NoInteriorMutability<Clause<'a>> {
     <Clause<'a> as salsa::frozen::Immutable>::immutable()
 }
@@ -275,7 +275,7 @@ fn clause_evidence<'a>() -> salsa::NoInteriorMutability<Clause<'a>> {
 impl<'db> Clauses<'db> {
     #[inline]
     pub fn empty() -> Self {
-        default_types().empty.clauses
+        default_types().empty.clauses.shrink()
     }
 
     #[inline]
@@ -295,28 +295,25 @@ impl<'db> Clauses<'db> {
         interner: impl Uncollects<'db>,
         slice: &[Clause<'db>],
     ) -> Self {
-        let (flags, slice) = Self::stored_of(slice);
-        Self {
-            interned: InternedSlice::from_header_and_slice(flags, slice, interner.uncollected()),
-        }
+        let flags = Self::flags_of(slice);
+        Self { interned: PoolSlice::new(flags, slice, interner.uncollected()) }
     }
 
-    fn stored_of<'s>(slice: &'s [Clause<'db>]) -> (ClausesCachedTypeInfo, &'s [Clause<'static>]) {
-        let flags = FlagComputation::<DbInterner<'db>>::for_clauses(slice);
-        let flags = ClausesCachedTypeInfo(WithCachedTypeInfo {
+    fn flags_of<'a>(slice: &[Clause<'a>]) -> ClausesCachedTypeInfo {
+        let flags = FlagComputation::<DbInterner<'a>>::for_clauses(slice);
+        ClausesCachedTypeInfo(WithCachedTypeInfo {
             internee: (),
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
-        });
-        (flags, <Self as SliceHandle<'db>>::erase(slice))
+        })
     }
 
     /// A value that is kept for good, for what lives in a static.
     pub(in crate::next_solver) fn new_leaked_from_slice(
         slice: &[Clause<'static>],
     ) -> Clauses<'static> {
-        let (flags, slice) = Clauses::<'static>::stored_of(slice);
-        Clauses { interned: InternedSlice::from_header_and_slice_leaked(flags, slice) }
+        let flags = Clauses::flags_of(slice);
+        Clauses { interned: PoolSlice::new_leaked(flags, slice) }
     }
 
     #[inline]
@@ -332,7 +329,7 @@ impl<'db> Clauses<'db> {
 
     #[inline]
     pub fn as_slice(self) -> &'db [Clause<'db>] {
-        SliceHandle::<'db>::elements(self)
+        &self.interned.get().slice
     }
 
     #[inline]
@@ -433,24 +430,15 @@ impl<'db> rustc_type_ir::TypeVisitable<DbInterner<'db>> for Clauses<'db> {
     }
 }
 
-// SAFETY: manual impl is required in order to handle interned type
-unsafe impl<'db, V: super::WorldExposer> rustc_type_ir::GenericTypeVisitable<V> for Clauses<'db> {
-    fn generic_visit_with(&self, visitor: &mut V) {
-        if visitor.on_interned_slice(self.interned).is_continue() {
-            self.as_slice().iter().for_each(|it| it.generic_visit_with(visitor));
-        }
-    }
-}
-
 impl<'db> rustc_type_ir::Flags for Clauses<'db> {
     #[inline]
     fn flags(&self) -> rustc_type_ir::TypeFlags {
-        self.interned.header.header.0.flags
+        self.interned.get().header.header.0.flags
     }
 
     #[inline]
     fn outer_exclusive_binder(&self) -> rustc_type_ir::DebruijnIndex {
-        self.interned.header.header.0.outer_exclusive_binder
+        self.interned.get().header.header.0.outer_exclusive_binder
     }
 }
 

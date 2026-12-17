@@ -23,7 +23,6 @@ pub mod obligation_ctxt;
 mod opaques;
 pub mod predicate;
 mod region;
-pub(crate) mod relife;
 pub(crate) mod saved;
 pub use saved::{MissingRow, RestoreError, restore_ty, saved_row_ty};
 mod solver;
