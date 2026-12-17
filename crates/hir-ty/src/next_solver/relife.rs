@@ -6,48 +6,62 @@
 //! `collect_ty_garbage`, which needs `salsa::Sole` and so cannot run while any `'db` borrow of the database
 //! is alive.
 //!
-//! The change of the lifetime is made by salsa's [`salsa::Erasure`], and the proof that it is allowed is made
-//! here, once, for every kind of payload: a payload is a family of the lifetime ([`PayloadOf`]), and the collection
-//! visits every field of it ([`GenericTypeVisitable`] is the contract that says so, and the bound of `PayloadOf::At`
-//! checks that the payload has it), so what a handle of `'db` holds is kept as long as the handle is.
-
-use std::marker::PhantomData;
+//! The change of the lifetime is made by salsa's [`salsa::Erasure`], on bounds that the compiler checks: a payload is a
+//! [`salsa::Family`] of the lifetime, and the collection visits every field of it ([`GenericTypeVisitable`] is the
+//! contract that says so, which [`salsa::Erasure::walked`] asks for), so what a handle of `'db` holds is kept as long as
+//! the handle is. The elements of a slice are [`salsa::Covariant`], which is read shorter as a coercion.
 
 use rustc_type_ir::GenericTypeVisitable;
-use salsa::Erasure;
+use salsa::{Erasure, Family};
 
-/// A payload (or an element of the payload of a slice) as a family of the lifetime that names the borrow of the
-/// interner: `At<'a>` is the type at each lifetime, and the collection visits every field of it.
-pub(crate) trait PayloadOf {
-    type At<'a>: GenericTypeVisitable<salsa::Marker> + 'a;
-}
-
-/// Makes the marker of a payload: `payload!(TyPayload<'a> = WithCachedTypeInfo<TyKind<'a>>);`.
+/// Makes the marker of a payload, as a family of the lifetime that names the borrow of the interner:
+/// `payload!(TyPayload<'a> = WithCachedTypeInfo<TyKind<'a>>);`.
 macro_rules! payload {
     ($name:ident <$l:lifetime> = $ty:ty) => {
         pub(crate) struct $name;
 
-        impl $crate::next_solver::relife::PayloadOf for $name {
+        impl salsa::Family for $name {
             type At<$l> = $ty;
         }
     };
 }
 pub(crate) use payload;
 
-/// A payload as a family of salsa's.
-pub(crate) struct Visiting<P>(PhantomData<fn() -> P>);
+/// Makes the marker of an element of a slice, which is covariant in the lifetime: the impl of `salsa::Covariant` is
+/// `x`, which the compiler accepts only if it is so.
+macro_rules! element {
+    ($name:ident <$l:lifetime> = $ty:ty) => {
+        $crate::next_solver::relife::payload!($name<$l> = $ty);
 
-impl<P: PayloadOf> salsa::Family for Visiting<P> {
-    type At<'a> = P::At<'a>;
+        impl salsa::Covariant for $name {
+            #[inline]
+            fn shrink<'s, 'l: 'd, 'd: 's>(
+                x: &'s <Self as salsa::Family>::At<'l>,
+            ) -> &'s <Self as salsa::Family>::At<'d> {
+                x
+            }
+
+            #[inline]
+            fn shrink_slice<'s, 'l: 'd, 'd: 's>(
+                x: &'s [<Self as salsa::Family>::At<'l>],
+            ) -> &'s [<Self as salsa::Family>::At<'d>] {
+                x
+            }
+        }
+    };
 }
+pub(crate) use element;
 
 /// A handle to an interned value, of the borrow `'db`, whose payload is stored with no lifetime.
-pub(crate) trait Handle<'db>: Sized + 'db {
+pub(crate) trait Handle<'db>: Sized + 'db
+where
+    for<'a> <Self::Payload as Family>::At<'a>: GenericTypeVisitable<salsa::Marker> + 'a,
+{
     /// The payload, as a family of the lifetime that the interner's values are named with.
-    type Payload: PayloadOf;
+    type Payload: Family;
 
     /// The payload as it is stored.
-    fn stored(&self) -> &<Self::Payload as PayloadOf>::At<'static>;
+    fn stored(&self) -> &<Self::Payload as Family>::At<'static>;
 
     /// The evidence that the value is alive for `'db`, which the handle carries.
     fn held(&self) -> salsa::Held<'db>;
@@ -55,42 +69,42 @@ pub(crate) trait Handle<'db>: Sized + 'db {
     /// The payload, named with the borrow that this handle is of: the handle is the proof that what it
     /// holds is alive for it.
     #[inline]
-    fn payload(&self) -> &<Self::Payload as PayloadOf>::At<'db> {
-        Erasure::<Visiting<Self::Payload>>::walked().restore_held(self.stored(), self.held())
+    fn payload(&self) -> &<Self::Payload as Family>::At<'db> {
+        Erasure::<Self::Payload>::walked().restore_held(self.stored(), self.held())
     }
 
     /// A payload to be stored: with no lifetime, as the store keeps it. What it holds is alive for as
     /// long as the store keeps it, which is until the interner's values are freed.
     #[inline]
     fn erase(
-        payload: <Self::Payload as PayloadOf>::At<'db>,
-    ) -> <Self::Payload as PayloadOf>::At<'static> {
-        Erasure::<Visiting<Self::Payload>>::walked().erase(payload)
+        payload: <Self::Payload as Family>::At<'db>,
+    ) -> <Self::Payload as Family>::At<'static> {
+        Erasure::<Self::Payload>::walked().erase(payload)
     }
 }
 
 /// A handle to an interned slice, of the borrow `'db`, whose elements are stored with no lifetime.
-pub(crate) trait SliceHandle<'db>: Copy + 'db {
+pub(crate) trait SliceHandle<'db>: Copy + 'db
+where
+    for<'a> <Self::Element as Family>::At<'a>: GenericTypeVisitable<salsa::Marker> + 'a,
+{
     /// An element, as a family of the lifetime that the interner's values are named with.
-    type Element: PayloadOf;
+    type Element: Family;
 
     /// The elements as they are stored.
-    fn stored(self) -> &'db [<Self::Element as PayloadOf>::At<'static>];
+    fn stored(self) -> &'db [<Self::Element as Family>::At<'static>];
 
-    /// The evidence that the value is alive for `'db`, which the handle carries.
-    fn held(self) -> salsa::Held<'db>;
-
-    /// The elements, named with the borrow that this handle is of: the handle is the proof that they are alive.
-    #[inline]
-    fn elements(self) -> &'db [<Self::Element as PayloadOf>::At<'db>] {
-        Erasure::<Visiting<Self::Element>>::walked().restore_held_slice(self.stored(), self.held())
-    }
+    /// The elements, named with the borrow that this handle is of: what makes them alive is that the handle is.
+    ///
+    /// Elements that are [`salsa::Covariant`] are read as a coercion, which needs no evidence; the others
+    /// (`rustc_type_ir` aggregates, which are invariant in the lifetime) are read with the handle's evidence.
+    fn elements(self) -> &'db [<Self::Element as Family>::At<'db>];
 
     /// Elements to be stored: with no lifetime, as the store keeps them.
     #[inline]
     fn erase<'s>(
-        elements: &'s [<Self::Element as PayloadOf>::At<'db>],
-    ) -> &'s [<Self::Element as PayloadOf>::At<'static>] {
-        Erasure::<Visiting<Self::Element>>::walked().erase_slice(elements)
+        elements: &'s [<Self::Element as Family>::At<'db>],
+    ) -> &'s [<Self::Element as Family>::At<'static>] {
+        Erasure::<Self::Element>::walked().erase_slice(elements)
     }
 }

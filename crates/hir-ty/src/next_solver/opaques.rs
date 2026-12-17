@@ -19,6 +19,7 @@ interned_slice!(
     predefined_opaques,
     PredefinedOpaque<'db>,
     PredefinedOpaque<'static>,
+    invariant,
 );
 impl_foldable_for_interned_slice!(PredefinedOpaques);
 

@@ -362,5 +362,6 @@ interned_slice!(
     region_assumptions,
     GenericArgOutlivesPredicate<'db>,
     GenericArgOutlivesPredicate<'static>,
+    invariant,
 );
 impl_foldable_for_interned_slice!(RegionAssumptions);

@@ -66,8 +66,59 @@ use super::{
     util::sizedness_constraint_for_ty,
 };
 
+/// The reading of the elements of an interned slice: a coercion where they are covariant in the lifetime, which the
+/// compiler checks (it rejects `covariant` for one that is not), and with the handle's evidence where they are not.
+macro_rules! slice_handle {
+    (covariant; $name:ident, $ty_db:ty, $ty_static:ty) => {
+        const _: () = {
+    $crate::next_solver::relife::element!(ElementOf<'db> = $ty_db);
+
+            impl<'db> $crate::next_solver::relife::SliceHandle<'db> for $name<'db> {
+                type Element = ElementOf;
+
+                #[inline]
+                fn stored(self) -> &'db [$ty_static] {
+                    &self.interned.get().slice
+                }
+
+                #[inline]
+                fn elements(self) -> &'db [$ty_db] {
+                    <ElementOf as salsa::Covariant>::shrink_slice(self.stored())
+                }
+            }
+        };
+    };
+    (invariant; $name:ident, $ty_db:ty, $ty_static:ty) => {
+        const _: () = {
+    $crate::next_solver::relife::payload!(ElementOf<'db> = $ty_db);
+
+            impl<'db> $crate::next_solver::relife::SliceHandle<'db> for $name<'db> {
+                type Element = ElementOf;
+
+                #[inline]
+                fn stored(self) -> &'db [$ty_static] {
+                    &self.interned.get().slice
+                }
+
+                #[inline]
+                fn elements(self) -> &'db [$ty_db] {
+                    salsa::Erasure::<ElementOf>::walked()
+                        .restore_held_slice(self.stored(), self.interned.held())
+                }
+            }
+        };
+    };
+}
+pub(crate) use slice_handle;
+
 macro_rules! interned_slice {
+    ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty, invariant $(,)?) => {
+        $crate::next_solver::interner::interned_slice!(@ invariant; $storage, $name, $default_types_field, $ty_db, $ty_static);
+    };
     ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty $(,)?) => {
+        $crate::next_solver::interner::interned_slice!(@ covariant; $storage, $name, $default_types_field, $ty_db, $ty_static);
+    };
+    (@ $kind:ident; $storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty) => {
         const _: () = {
             #[allow(unused_lifetimes)]
             fn _ensure_correct_types<'db: 'static>(v: $ty_db) -> $ty_static { v }
@@ -86,23 +137,7 @@ macro_rules! interned_slice {
             }
         }
 
-        const _: () = {
-            $crate::next_solver::relife::payload!(ElementOf<'db> = $ty_db);
-
-            impl<'db> $crate::next_solver::relife::SliceHandle<'db> for $name<'db> {
-                type Element = ElementOf;
-
-                #[inline]
-                fn stored(self) -> &'db [$ty_static] {
-                    &self.interned.get().slice
-                }
-
-                #[inline]
-                fn held(self) -> salsa::Held<'db> {
-                    self.interned.held()
-                }
-            }
-        };
+        $crate::next_solver::interner::slice_handle!($kind; $name, $ty_db, $ty_static);
 
         impl<'db> $name<'db> {
             #[inline]
@@ -463,6 +498,7 @@ interned_slice!(
     bound_var_kinds,
     BoundVariableKind<'db>,
     BoundVariableKind<'static>,
+    invariant,
 );
 
 pub type BoundVariableKind<'db> = rustc_type_ir::BoundVariableKind<DbInterner<'db>>;
@@ -481,7 +517,8 @@ interned_slice!(
     CanonicalVarKinds,
     canonical_vars,
     CanonicalVarKind<'db>,
-    CanonicalVarKind<'static>
+    CanonicalVarKind<'static>,
+    invariant,
 );
 
 pub struct DepNodeIndex;

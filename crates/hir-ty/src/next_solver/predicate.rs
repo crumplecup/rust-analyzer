@@ -81,6 +81,7 @@ interned_slice!(
     bound_existential_predicates,
     BoundExistentialPredicate<'db>,
     BoundExistentialPredicate<'static>,
+    invariant,
 );
 impl_foldable_for_interned_slice!(BoundExistentialPredicates);
 
@@ -280,7 +281,7 @@ impl<'db> std::fmt::Debug for Clauses<'db> {
     }
 }
 
-super::relife::payload!(ClauseElement<'db> = Clause<'db>);
+super::relife::element!(ClauseElement<'db> = Clause<'db>);
 
 impl<'db> SliceHandle<'db> for Clauses<'db> {
     type Element = ClauseElement;
@@ -291,8 +292,8 @@ impl<'db> SliceHandle<'db> for Clauses<'db> {
     }
 
     #[inline]
-    fn held(self) -> salsa::Held<'db> {
-        self.interned.held()
+    fn elements(self) -> &'db [Clause<'db>] {
+        <ClauseElement as salsa::Covariant>::shrink_slice(self.stored())
     }
 }
 
