@@ -20,6 +20,7 @@ mod never_type;
 mod opaque_types;
 mod patterns;
 mod persistence;
+mod region_cost;
 mod regression;
 mod simple;
 mod trait_aliases;
