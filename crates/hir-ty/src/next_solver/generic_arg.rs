@@ -32,11 +32,12 @@ use super::{
 pub type GenericArgKind<'db> = rustc_type_ir::GenericArgKind<DbInterner<'db>>;
 pub type TermKind<'db> = rustc_type_ir::TermKind<DbInterner<'db>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
 struct GenericArgImpl<'db> {
     /// # Invariant
     ///
     /// Contains an [`InternedRef`] of a [`Ty`], [`Const`] or [`Region`], bit-tagged as per the consts below.
+    #[immutable(plain)]
     ptr: NonNull<()>,
     /// The evidence of the value that `ptr` points to, which the handle rebuilt from it carries.
     held: salsa::Held<'db>,
@@ -121,7 +122,7 @@ impl<'db> GenericArgImpl<'db> {
     }
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct GenericArg<'db> {
     ptr: GenericArgImpl<'db>,
 }
@@ -230,7 +231,7 @@ impl<'db> From<Term<'db>> for GenericArg<'db> {
     }
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, salsa::Immutable)]
 pub struct Term<'db> {
     ptr: GenericArgImpl<'db>,
 }

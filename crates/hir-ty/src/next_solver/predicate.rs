@@ -21,7 +21,7 @@ use crate::next_solver::{
 };
 
 use super::relife::{Handle, SliceHandle};
-use super::{Binder, BoundVarKinds, DbInterner, Region, Ty, Uncollects};
+use super::{Binder, BoundVarKinds, Const, DbInterner, GenericArgs, Region, Term, Ty, Uncollects};
 
 pub type BoundExistentialPredicate<'db> = Binder<'db, ExistentialPredicate<'db>>;
 
@@ -489,7 +489,7 @@ impl<'db> rustc_type_ir::TypeSuperVisitable<DbInterner<'db>> for Clauses<'db> {
     }
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, GenericTypeVisitable)] // TODO implement Debug by hand
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, GenericTypeVisitable, salsa::Immutable)] // TODO implement Debug by hand
 pub struct Clause<'db>(pub(crate) Predicate<'db>);
 
 // We could cram the reveal into the clauses like rustc does, probably
@@ -974,3 +974,171 @@ impl<'db> rustc_type_ir::inherent::Clause<DbInterner<'db>> for Clause<'db> {
         predicate.expect_clause()
     }
 }
+
+/// The evidence of a `Binder<T>` from that of `T`: the fields of a binder are private, so it is the value that it holds and
+/// the bound variables that it names, and that it is no larger than the two.
+fn binder_evidence<'db, T>(
+    value: salsa::NoInteriorMutability<T>,
+) -> salsa::NoInteriorMutability<Binder<'db, T>> {
+    salsa::frozen::of_parts(
+        value,
+        <BoundVarKinds<'db> as salsa::frozen::Immutable>::immutable(),
+        salsa::same_size!(Binder<'db, T>, (T, BoundVarKinds<'db>)),
+    )
+}
+
+fn predicate_binder<'db>() -> salsa::NoInteriorMutability<Binder<'db, PredicateKind<'db>>> {
+    binder_evidence(PredicateKindDef::immutable_of())
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "WithCachedTypeInfo<Binder<'db, PredicateKind<'db>>>", rest)]
+#[allow(dead_code)]
+struct PredicateWithInfoDef<'db> {
+    #[immutable(with = "predicate_binder")]
+    internee: Binder<'db, PredicateKind<'db>>,
+    #[immutable(plain)]
+    flags: rustc_type_ir::TypeFlags,
+    #[immutable(plain)]
+    outer_exclusive_binder: rustc_type_ir::DebruijnIndex,
+}
+
+impl salsa::Frozen for PredicatePayload {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<WithCachedTypeInfo<Binder<'a, PredicateKind<'a>>>>
+    {
+        PredicateWithInfoDef::immutable_of()
+    }
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "PredicateKind<'db>")]
+#[allow(dead_code)]
+enum PredicateKindDef<'db> {
+    Clause(#[immutable(with = "ClauseKindDef::immutable_of")] ClauseKind<'db>),
+    DynCompatible(TraitIdWrapper),
+    Subtype(#[immutable(with = "SubtypePredicateDef::immutable_of")] SubtypePredicate<'db>),
+    Coerce(#[immutable(with = "CoercePredicateDef::immutable_of")] CoercePredicate<'db>),
+    ConstEquate(Const<'db>, Const<'db>),
+    Ambiguous,
+    NormalizesTo(#[immutable(with = "NormalizesToDef::immutable_of")] NormalizesTo<'db>),
+    AliasRelate(Term<'db>, Term<'db>, #[immutable(plain)] rustc_type_ir::AliasRelationDirection),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ClauseKind<'db>")]
+#[allow(dead_code)]
+enum ClauseKindDef<'db> {
+    Trait(#[immutable(with = "TraitPredicateDef::immutable_of")] TraitPredicate<'db>),
+    RegionOutlives(
+        #[immutable(with = "RegionOutlivesDef::immutable_of")] RegionOutlivesPredicate<'db>,
+    ),
+    TypeOutlives(#[immutable(with = "TypeOutlivesDef::immutable_of")] TypeOutlivesPredicate<'db>),
+    Projection(
+        #[immutable(with = "ProjectionPredicateDef::immutable_of")] ProjectionPredicate<'db>,
+    ),
+    ConstArgHasType(Const<'db>, Ty<'db>),
+    WellFormed(Term<'db>),
+    ConstEvaluatable(Const<'db>),
+    HostEffect(
+        #[immutable(with = "HostEffectPredicateDef::immutable_of")] HostEffectPredicate<'db>,
+    ),
+    UnstableFeature(#[immutable(plain)] super::Symbol),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "TraitPredicate<'db>")]
+#[allow(dead_code)]
+struct TraitPredicateDef<'db> {
+    #[immutable(with = "TraitRefDef::immutable_of")]
+    trait_ref: TraitRef<'db>,
+    #[immutable(plain)]
+    polarity: PredicatePolarity,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "TraitRef<'db>", rest)]
+#[allow(dead_code)]
+struct TraitRefDef<'db> {
+    def_id: TraitIdWrapper,
+    args: GenericArgs<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "SubtypePredicate<'db>")]
+#[allow(dead_code)]
+struct SubtypePredicateDef<'db> {
+    #[immutable(plain)]
+    a_is_expected: bool,
+    a: Ty<'db>,
+    b: Ty<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "CoercePredicate<'db>")]
+#[allow(dead_code)]
+struct CoercePredicateDef<'db> {
+    a: Ty<'db>,
+    b: Ty<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "NormalizesTo<'db>")]
+#[allow(dead_code)]
+struct NormalizesToDef<'db> {
+    #[immutable(with = "AliasTermDef::immutable_of")]
+    alias: AliasTerm<'db>,
+    term: Term<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "AliasTerm<'db>", rest)]
+#[allow(dead_code)]
+struct AliasTermDef<'db> {
+    args: GenericArgs<'db>,
+    #[immutable(with = "AliasTermKindDef::immutable_of")]
+    kind: rustc_type_ir::AliasTermKind<DbInterner<'db>>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "rustc_type_ir::AliasTermKind<DbInterner<'db>>")]
+#[allow(dead_code)]
+enum AliasTermKindDef<'db> {
+    ProjectionTy { def_id: super::TraitAssocTyId },
+    InherentTy { def_id: super::InherentAssocTyId },
+    OpaqueTy { def_id: super::OpaqueTyIdWrapper<'db> },
+    FreeTy { def_id: super::FreeTyAliasId },
+    UnevaluatedConst { def_id: super::GeneralConstIdWrapper<'db> },
+    ProjectionConst { def_id: super::TraitAssocConstId },
+    FreeConst { def_id: super::FreeConstAliasId },
+    InherentConst { def_id: super::InherentAssocConstId },
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ProjectionPredicate<'db>")]
+#[allow(dead_code)]
+struct ProjectionPredicateDef<'db> {
+    #[immutable(with = "AliasTermDef::immutable_of")]
+    projection_term: AliasTerm<'db>,
+    term: Term<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "HostEffectPredicate<'db>")]
+#[allow(dead_code)]
+struct HostEffectPredicateDef<'db> {
+    #[immutable(with = "TraitRefDef::immutable_of")]
+    trait_ref: TraitRef<'db>,
+    #[immutable(plain)]
+    constness: rustc_type_ir::BoundConstness,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ty::OutlivesPredicate<DbInterner<'db>, Region<'db>>")]
+#[allow(dead_code)]
+struct RegionOutlivesDef<'db>(Region<'db>, Region<'db>);
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ty::OutlivesPredicate<DbInterner<'db>, Ty<'db>>")]
+#[allow(dead_code)]
+struct TypeOutlivesDef<'db>(Ty<'db>, Region<'db>);

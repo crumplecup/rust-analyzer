@@ -357,8 +357,8 @@ macro_rules! declare_id_wrapper {
     };
 
     ($name:ident, $wraps:ident, $local:ty, no_try_from) => {
-        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-        pub struct $name(pub $wraps);
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+        pub struct $name(#[immutable(plain)] pub $wraps);
 
         impl std::fmt::Debug for $name {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -421,7 +421,7 @@ macro_rules! declare_id_wrapper_with_lt {
     };
 
     ($name:ident, $wraps:ident, $local:ty, no_try_from) => {
-        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
         pub struct $name<'db>(pub $wraps<'db>);
 
         impl std::fmt::Debug for $name<'_> {
