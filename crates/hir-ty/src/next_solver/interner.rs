@@ -230,7 +230,7 @@ macro_rules! impl_interned_slice_handle {
 
             /// This value for as long as `evidence` says that interned values are alive.
             #[inline]
-            pub fn alive<'b>(self, evidence: &impl ::intern::Alive<'b>) -> $name<'b> {
+            pub fn alive<'b>(self, evidence: salsa::Uncollected<'b>) -> $name<'b> {
                 $name { interned: self.interned.alive(evidence) }
             }
         }
@@ -292,7 +292,7 @@ macro_rules! impl_interned_handle {
 
             /// This value for as long as `evidence` says that interned values are alive.
             #[inline]
-            pub fn alive<'b>(self, evidence: &impl ::intern::Alive<'b>) -> $name<'b> {
+            pub fn alive<'b>(self, evidence: salsa::Uncollected<'b>) -> $name<'b> {
                 $name { interned: self.interned.alive(evidence) }
             }
         }
@@ -312,15 +312,6 @@ pub trait WorldExposer {
         interned: InternedSliceRef<'_, T>,
     ) -> ControlFlow<()>;
 }
-
-// SAFETY: A shared borrow of the database for `'db` is what a collection of the interned values cannot be
-// made with: it needs `salsa::Exclusive`, which is a mutable borrow. What a query returns is borrowed from the
-// database for as long, so it is read with this.
-unsafe impl<'db> intern::Alive<'db> for &'db dyn HirDatabase {}
-
-// SAFETY: An interner holds a shared borrow of the database for `'db`, and a collection of the interned
-// values needs `salsa::Exclusive`, which is a mutable borrow of it.
-unsafe impl<'db> intern::Alive<'db> for DbInterner<'db> {}
 
 #[derive(Debug, Copy, Clone)]
 pub struct DbInterner<'db> {

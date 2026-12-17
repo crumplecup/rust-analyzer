@@ -126,11 +126,11 @@ impl<T: SliceInternable> InternedSlice<T> {
     #[inline]
     pub fn as_ref_alive<'db>(
         &self,
-        _evidence: &impl crate::Alive<'db>,
+        _evidence: salsa::Uncollected<'db>,
     ) -> InternedSliceRef<'db, T> {
         InternedSliceRef {
             // SAFETY: As in `as_ref`. `self` holds a count of the value, so only a collection frees it,
-            // and `Alive<'db>` says that none runs for `'db`.
+            // and `Uncollected<'db>` says that none runs for `'db`.
             ptr: unsafe { NonNull::new_unchecked(self.ptr().cast_mut()) },
             _marker: PhantomData,
         }
@@ -255,9 +255,9 @@ impl<'a, T: SliceInternable> InternedSliceRef<'a, T> {
     /// This value for as long as `evidence` says that interned values are alive, whatever lifetime it is of now.
     /// The lifetime is not what keeps a value alive (a collection does not look at it), `evidence` is.
     #[inline]
-    pub fn alive<'b>(self, _evidence: &impl crate::Alive<'b>) -> InternedSliceRef<'b, T> {
+    pub fn alive<'b>(self, _evidence: salsa::Uncollected<'b>) -> InternedSliceRef<'b, T> {
         const { assert!(T::USE_GC) };
-        // SAFETY: Only a collection frees an interned value of this kind, and `Alive<'b>` says that none runs
+        // SAFETY: Only a collection frees an interned value of this kind, and `Uncollected<'b>` says that none runs
         // for `'b`; the handle is a pointer that is the same for every lifetime.
         unsafe { std::mem::transmute::<InternedSliceRef<'a, T>, InternedSliceRef<'b, T>>(self) }
     }

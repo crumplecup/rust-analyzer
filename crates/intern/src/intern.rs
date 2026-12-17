@@ -130,9 +130,9 @@ impl<T: Internable> Interned<T> {
     /// `self` is borrowed: a value that is held is not freed by anything but a collection, and a collection
     /// is what `evidence` rules out.
     #[inline]
-    pub fn as_ref_alive<'db>(&self, _evidence: &impl Alive<'db>) -> InternedRef<'db, T> {
+    pub fn as_ref_alive<'db>(&self, _evidence: salsa::Uncollected<'db>) -> InternedRef<'db, T> {
         let arc: *const Arc<T> = &self.arc;
-        // SAFETY: `self` holds a count of the value, so only a collection frees it, and `Alive<'db>` says
+        // SAFETY: `self` holds a count of the value, so only a collection frees it, and `Uncollected<'db>` says
         // that none runs for `'db`. The `Arc` is read through the pointer only to borrow what it points to.
         InternedRef { arc: unsafe { &*arc }.borrow_arc() }
     }
@@ -147,14 +147,6 @@ impl<T: Internable> Interned<T> {
         InternedRef { arc: unsafe { &*arc }.borrow_arc() }
     }
 }
-
-/// Evidence that no interned value is freed for `'db`: a borrow of a database, which a collection needs
-/// exclusively, or what is held with one.
-///
-/// # Safety
-///
-/// While a value of the implementing type is alive, no collection of the interned values can run.
-pub unsafe trait Alive<'db> {}
 
 impl<T: Internable> Drop for Interned<T> {
     #[inline]
@@ -306,9 +298,9 @@ impl<'a, T: Internable> InternedRef<'a, T> {
     /// This value for as long as `evidence` says that interned values are alive, whatever lifetime it is of now.
     /// The lifetime is not what keeps a value alive (a collection does not look at it), `evidence` is.
     #[inline]
-    pub fn alive<'b>(self, _evidence: &impl Alive<'b>) -> InternedRef<'b, T> {
+    pub fn alive<'b>(self, _evidence: salsa::Uncollected<'b>) -> InternedRef<'b, T> {
         const { assert!(T::USE_GC) };
-        // SAFETY: Only a collection frees an interned value of this kind, and `Alive<'b>` says that none runs
+        // SAFETY: Only a collection frees an interned value of this kind, and `Uncollected<'b>` says that none runs
         // for `'b`; the handle is a pointer that is the same for every lifetime.
         unsafe { std::mem::transmute::<InternedRef<'a, T>, InternedRef<'b, T>>(self) }
     }

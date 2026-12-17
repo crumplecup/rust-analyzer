@@ -610,7 +610,7 @@ impl SavedTy {
                     RestoringInterner::scope(|i| saved.to(i).ok().map(Ty::leak)).flatten()
                 })
                 .ok_or_else(|| MissingRow::new(*row))?;
-                return Ok(ty.alive(&i.0));
+                return Ok(ty.alive(salsa::Uncollected::of_database(i.0)));
             }
             Self::Bool => TyKind::Bool,
             Self::Char => TyKind::Char,
@@ -1100,7 +1100,7 @@ impl<'de, 'db> Deserialize<'de> for Ty<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let evidence = Restored::current()?;
         let saved = SavedTy::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| Ok(saved.to(i)?.alive(&evidence)))
+        RestoringInterner::scope_or_error(|i| Ok(saved.to(i)?.alive(evidence.uncollected())))
     }
 }
 
@@ -1119,7 +1119,9 @@ impl<'de, 'db> Deserialize<'de> for GenericArgs<'db> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let evidence = Restored::current()?;
         let saved = Vec::<SavedArg>::deserialize(deserializer)?;
-        RestoringInterner::scope_or_error(|i| Ok(SavedArg::args(&saved, i)?.alive(&evidence)))
+        RestoringInterner::scope_or_error(|i| {
+            Ok(SavedArg::args(&saved, i)?.alive(evidence.uncollected()))
+        })
     }
 }
 
@@ -1140,7 +1142,7 @@ impl<'de, 'db> Deserialize<'de> for Tys<'db> {
         let saved = Vec::<SavedTy>::deserialize(deserializer)?;
         RestoringInterner::scope_or_error(|i| {
             let tys = saved.iter().map(|ty| ty.to(i)).collect::<Restore<Vec<Ty<'_>>>>()?;
-            Ok(Tys::new_from_slice(&tys).alive(&evidence))
+            Ok(Tys::new_from_slice(&tys).alive(evidence.uncollected()))
         })
     }
 }
@@ -1162,8 +1164,8 @@ impl<'de, 'db> Deserialize<'de> for Term<'db> {
         let saved = SavedTerm::deserialize(deserializer)?;
         RestoringInterner::scope_or_error(|i| {
             Ok(match saved.to(i)?.kind() {
-                TermKind::Ty(ty) => ty.alive(&evidence).into(),
-                TermKind::Const(ct) => ct.alive(&evidence).into(),
+                TermKind::Ty(ty) => ty.alive(evidence.uncollected()).into(),
+                TermKind::Const(ct) => ct.alive(evidence.uncollected()).into(),
             })
         })
     }
@@ -1186,9 +1188,9 @@ impl<'de, 'db> Deserialize<'de> for GenericArg<'db> {
         let saved = SavedArg::deserialize(deserializer)?;
         RestoringInterner::scope_or_error(|i| {
             Ok(match saved.to(i)?.kind() {
-                GenericArgKind::Type(ty) => ty.alive(&evidence).into(),
-                GenericArgKind::Lifetime(region) => region.alive(&evidence).into(),
-                GenericArgKind::Const(ct) => ct.alive(&evidence).into(),
+                GenericArgKind::Type(ty) => ty.alive(evidence.uncollected()).into(),
+                GenericArgKind::Lifetime(region) => region.alive(evidence.uncollected()).into(),
+                GenericArgKind::Const(ct) => ct.alive(evidence.uncollected()).into(),
             })
         })
     }
@@ -1224,10 +1226,13 @@ impl Restored {
     }
 }
 
-// SAFETY: A `Restored` exists only while salsa decodes the value of a memo, which it does with the database
-// borrowed, and a collection needs it exclusively. What is decoded is held by the memo afterwards, and the
-// walk that is made before any collection says it, by the `Retained` of the memo's value.
-unsafe impl<'db> intern::Alive<'db> for Restored {}
+impl Restored {
+    /// What salsa says of a value that it decodes as the value of a memo: no collection runs while it is, and
+    /// the walk of the memos says what it holds afterwards.
+    fn uncollected<'db>(self) -> salsa::Uncollected<'db> {
+        salsa::Uncollected::of_restoring(self.0)
+    }
+}
 
 #[cfg(test)]
 mod tests {
