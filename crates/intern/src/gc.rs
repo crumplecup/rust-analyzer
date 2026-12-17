@@ -19,18 +19,6 @@ use triomphe::{Arc, ThinArc};
 
 use crate::{Internable, InternedRef, InternedSliceRef, SliceInternable};
 
-// The proof that a value is alive while it is held is the rule of `mark` below, and is made here for both kinds of
-// handle: a value whose strong count is more than the table's is a root (`strong_count > 1`), and the walk from a root
-// marks everything it reaches. `sweep` removes only what `mark` did not reach. The tests of this module hold a value
-// and collect, to show the rule (`simple_gc`, and `gc_visit` for what a held value reaches).
-
-// SAFETY: An `Interned` holds a strong count, which is a root of `InternedStorage::mark`, and `sweep` keeps what
-// `mark` reaches.
-unsafe impl<T: Internable> salsa::Counted for crate::Interned<T> {}
-
-// SAFETY: As for `Interned`, with `InternedSliceStorage::mark`.
-unsafe impl<T: SliceInternable> salsa::Counted for crate::InternedSlice<T> {}
-
 trait Storage {
     fn len(&self) -> usize;
 
@@ -54,7 +42,7 @@ impl<T: Collected> Storage for InternedStorage<T> {
         for item in storage {
             let item = item.key();
             let addr = Arc::as_ptr(item).addr();
-            if (Arc::strong_count(item) > 1 || gc.traced.contains(&addr)) && gc.alive.insert(addr) {
+            if (salsa::is_pinned(item) || gc.traced.contains(&addr)) && gc.alive.insert(addr) {
                 (**item).generic_visit_with(gc);
             }
         }
@@ -66,14 +54,14 @@ impl<T: Collected> Storage for InternedStorage<T> {
             .iter()
             .filter(|item| {
                 let item = item.key();
-                Arc::strong_count(item) > 1 && !gc.traced.contains(&Arc::as_ptr(item).addr())
+                salsa::is_pinned(item) && !gc.traced.contains(&Arc::as_ptr(item).addr())
             })
             .count()
     }
 
     fn sweep(&self, gc: &GarbageCollector) {
         let storage = T::storage().get();
-        gc.sweep_storage(storage, |item| item.as_ptr().addr());
+        gc.sweep_storage(storage);
     }
 }
 
@@ -89,9 +77,7 @@ impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
         for item in storage {
             let item = item.key();
             let addr = ThinArc::as_ptr(item).addr();
-            if (ThinArc::strong_count(item) > 1 || gc.traced.contains(&addr))
-                && gc.alive.insert(addr)
-            {
+            if (salsa::is_pinned(item) || gc.traced.contains(&addr)) && gc.alive.insert(addr) {
                 item.header.header.generic_visit_with(gc);
                 item.slice.generic_visit_with(gc);
             }
@@ -104,15 +90,14 @@ impl<T: CollectedSlice> Storage for InternedSliceStorage<T> {
             .iter()
             .filter(|item| {
                 let item = item.key();
-                ThinArc::strong_count(item) > 1
-                    && !gc.traced.contains(&ThinArc::as_ptr(item).addr())
+                salsa::is_pinned(item) && !gc.traced.contains(&ThinArc::as_ptr(item).addr())
             })
             .count()
     }
 
     fn sweep(&self, gc: &GarbageCollector) {
         let storage = T::storage().get();
-        gc.sweep_storage(storage, |item| item.as_ptr().addr());
+        gc.sweep_storage(storage);
     }
 }
 
@@ -233,7 +218,7 @@ impl GarbageCollector {
     ) -> ControlFlow<()> {
         const { assert!(T::USE_GC) };
 
-        if interned.strong_count() > 1 {
+        if interned.is_pinned() {
             return ControlFlow::Break(());
         }
         let addr = interned.as_raw().addr();
@@ -246,20 +231,22 @@ impl GarbageCollector {
     ) -> ControlFlow<()> {
         const { assert!(T::USE_GC) };
 
-        if interned.strong_count() > 1 {
+        if interned.is_pinned() {
             return ControlFlow::Break(());
         }
         let addr = interned.as_raw().addr();
         if !self.alive.insert(addr) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
     }
 
-    fn sweep_storage<T: Hash + Eq + Send + Sync>(
+    fn sweep_storage<T: salsa::Shared + Hash + Eq + Send + Sync>(
         &self,
         storage: &DashMap<T, (), FxBuildHasher>,
-        get_addr: impl Fn(&T) -> usize + Send + Sync,
     ) {
-        // The storages are swept in parallel with each other, so this is serial within one.
-        storage.retain(|item, ()| self.alive.contains(&get_addr(item)));
+        // The storages are swept in parallel with each other, so this is serial within one. An entry that a holder
+        // pins is kept by `retain_entry`, whatever the walk says.
+        storage.retain(|item, ()| {
+            salsa::retain_entry(item, |unheld| self.alive.contains(&unheld.address()))
+        });
     }
 }
 

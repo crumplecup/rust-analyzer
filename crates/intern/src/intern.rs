@@ -41,7 +41,7 @@ type InternMap<T> = DashMap<Arc<T>, (), FxBuildHasher>;
 type Guard<T> = dashmap::RwLockWriteGuard<'static, RawTable<(Arc<T>, SharedValue<()>)>>;
 
 pub struct Interned<T: Internable> {
-    arc: Arc<T>,
+    arc: salsa::Pinned<Arc<T>>,
 }
 
 impl<T: Internable> Interned<T> {
@@ -69,7 +69,7 @@ impl<T: Internable> Interned<T> {
             },
         };
         // SAFETY: We just retrieved/inserted this bucket.
-        unsafe { Self { arc: bucket.as_ref().0.clone() } }
+        unsafe { Self { arc: salsa::Pinned::of_entry(&bucket.as_ref().0) } }
     }
 
     /// A value that is kept for good: the count that it is given is never lowered, so nothing frees it.
@@ -77,8 +77,9 @@ impl<T: Internable> Interned<T> {
     pub fn new_leaked(obj: T) -> InternedRef<'static, T> {
         // The evidence is a count that is leaked, so held for good.
         Self::insert_gc(obj, |arc| {
-            let kept: &'static Interned<T> = Box::leak(Box::new(Interned { arc: arc.clone() }));
-            salsa::Held::counting(kept)
+            let kept: &'static Interned<T> =
+                Box::leak(Box::new(Interned { arc: salsa::Pinned::of_entry(arc) }));
+            kept.arc.held()
         })
     }
 
@@ -135,12 +136,12 @@ impl<T: Internable> Interned<T> {
     #[inline]
     pub unsafe fn from_raw(ptr: *const T) -> Self {
         // SAFETY: Our precondition.
-        Self { arc: unsafe { Arc::from_raw(ptr) } }
+        Self { arc: unsafe { salsa::Pinned::from_raw(ptr) } }
     }
 
     #[inline]
     pub fn as_ref(&self) -> InternedRef<'_, T> {
-        InternedRef { arc: self.arc.borrow_arc(), held: salsa::Held::counting(self) }
+        InternedRef { arc: self.arc.arc().borrow_arc(), held: self.arc.held() }
     }
 
     /// This value for as long as `evidence` says that interned values are alive, which can be longer than
@@ -148,7 +149,7 @@ impl<T: Internable> Interned<T> {
     /// is what `evidence` rules out.
     #[inline]
     pub fn as_ref_alive<'db>(&self, _evidence: salsa::Uncollected<'db>) -> InternedRef<'db, T> {
-        let arc: *const Arc<T> = &self.arc;
+        let arc: *const Arc<T> = self.arc.arc();
         // SAFETY: `self` holds a count of the value, so only a collection frees it, and `Uncollected<'db>` says
         // that none runs for `'db`. The `Arc` is read through the pointer only to borrow what it points to.
         InternedRef { arc: unsafe { &*arc }.borrow_arc(), held: salsa::Held::of(_evidence) }
@@ -158,7 +159,7 @@ impl<T: Internable> Interned<T> {
     #[inline]
     pub fn leak(self) -> InternedRef<'static, T> {
         let kept: &'static Interned<T> = Box::leak(Box::new(self));
-        InternedRef { arc: kept.arc.borrow_arc(), held: salsa::Held::counting(kept) }
+        InternedRef { arc: kept.arc.arc().borrow_arc(), held: kept.arc.held() }
     }
 }
 
@@ -166,7 +167,7 @@ impl<T: Internable> Drop for Interned<T> {
     #[inline]
     fn drop(&mut self) {
         // When the last `Ref` is dropped, remove the object from the global map.
-        if !T::USE_GC && Arc::count(&self.arc) == 2 {
+        if !T::USE_GC && Arc::count(self.arc.arc()) == 2 {
             // Only `self` and the global map point to the object.
 
             self.drop_slow();
@@ -178,9 +179,9 @@ impl<T: Internable> Interned<T> {
     #[cold]
     fn drop_slow(&mut self) {
         let storage = T::storage().get();
-        let (mut shard, hash) = Self::select(storage, &self.arc);
+        let (mut shard, hash) = Self::select(storage, self.arc.arc());
 
-        if Arc::count(&self.arc) != 2 {
+        if Arc::count(self.arc.arc()) != 2 {
             // Another thread has interned another copy
             return;
         }
@@ -201,7 +202,7 @@ impl<T: Internable> PartialEq for Interned<T> {
 
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.arc, &other.arc)
+        Arc::ptr_eq(self.arc.arc(), other.arc.arc())
     }
 }
 
@@ -210,7 +211,7 @@ impl<T: Internable> Eq for Interned<T> {}
 impl<T: Internable> Hash for Interned<T> {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        state.write_usize(self.arc.as_ptr().addr())
+        state.write_usize(self.arc.arc().as_ptr().addr())
     }
 }
 
@@ -226,7 +227,7 @@ impl<T: Internable> Deref for Interned<T> {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        &self.arc
+        self.arc.arc()
     }
 }
 
@@ -294,7 +295,7 @@ impl<'a, T: Internable> InternedRef<'a, T> {
 
     #[inline]
     pub fn to_owned(self) -> Interned<T> {
-        Interned { arc: self.arc.clone_arc() }
+        Interned { arc: self.arc.with_arc(salsa::Pinned::of_entry) }
     }
 
     #[inline]
@@ -313,8 +314,8 @@ impl<'a, T: Internable> InternedRef<'a, T> {
     }
 
     #[inline]
-    pub(crate) fn strong_count(self) -> usize {
-        ArcBorrow::strong_count(&self.arc)
+    pub(crate) fn is_pinned(self) -> bool {
+        self.arc.with_arc(salsa::is_pinned)
     }
 
     /// This value for as long as `evidence` says that interned values are alive, whatever lifetime it is of now.

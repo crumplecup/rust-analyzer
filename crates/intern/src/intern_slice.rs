@@ -41,7 +41,7 @@ type Pointee<T> = HeaderSlice<
 >;
 
 pub struct InternedSlice<T: SliceInternable> {
-    arc: ThinArc<T::Header, T::SliceType>,
+    arc: salsa::Pinned<ThinArc<T::Header, T::SliceType>>,
 }
 
 impl<T: SliceInternable> InternedSlice<T> {
@@ -54,8 +54,8 @@ impl<T: SliceInternable> InternedSlice<T> {
         // The evidence is a count that is leaked, so held for good.
         Self::insert_gc(header, slice, |arc| {
             let kept: &'static InternedSlice<T> =
-                Box::leak(Box::new(InternedSlice { arc: arc.clone() }));
-            salsa::Held::counting(kept)
+                Box::leak(Box::new(InternedSlice { arc: salsa::Pinned::of_entry(arc) }));
+            kept.arc.held()
         })
     }
 
@@ -135,7 +135,7 @@ impl<T: SliceInternable> InternedSlice<T> {
 
     #[inline(always)]
     fn ptr(&self) -> *const c_void {
-        self.arc.as_ptr()
+        self.arc.arc().as_ptr()
     }
 
     #[inline]
@@ -145,7 +145,7 @@ impl<T: SliceInternable> InternedSlice<T> {
             // INVARIANT: We create it from a `ThinArc`.
             ptr: unsafe { NonNull::new_unchecked(self.ptr().cast_mut()) },
             _marker: PhantomData,
-            held: salsa::Held::counting(self),
+            held: self.arc.held(),
         }
     }
 
@@ -170,7 +170,7 @@ impl<T: SliceInternable> InternedSlice<T> {
             // SAFETY: As in `as_ref`. `kept` is leaked, so the value is alive for the rest of the program.
             ptr: unsafe { NonNull::new_unchecked(kept.ptr().cast_mut()) },
             _marker: PhantomData,
-            held: salsa::Held::counting(kept),
+            held: kept.arc.held(),
         }
     }
 }
@@ -181,7 +181,7 @@ impl<T: SliceInternable> PartialEq for InternedSlice<T> {
 
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        self.arc.as_ptr() == other.arc.as_ptr()
+        self.arc.arc().as_ptr() == other.arc.arc().as_ptr()
     }
 }
 
@@ -199,7 +199,7 @@ impl<T: SliceInternable> Deref for InternedSlice<T> {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        &self.arc
+        self.arc.arc()
     }
 }
 
@@ -217,7 +217,7 @@ where
     T::Header: Debug,
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        (*self.arc).fmt(f)
+        (**self.arc.arc()).fmt(f)
     }
 }
 
@@ -258,7 +258,7 @@ impl<'a, T: SliceInternable> InternedSliceRef<'a, T> {
 
     #[inline]
     pub fn to_owned(self) -> InternedSlice<T> {
-        InternedSlice { arc: (*self.arc()).clone() }
+        InternedSlice { arc: salsa::Pinned::of_entry(&self.arc()) }
     }
 
     #[inline]
@@ -277,8 +277,8 @@ impl<'a, T: SliceInternable> InternedSliceRef<'a, T> {
     }
 
     #[inline]
-    pub(crate) fn strong_count(self) -> usize {
-        ThinArc::strong_count(&self.arc())
+    pub(crate) fn is_pinned(self) -> bool {
+        salsa::is_pinned(&*self.arc())
     }
 
     #[inline]
