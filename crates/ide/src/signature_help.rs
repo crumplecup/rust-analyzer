@@ -156,8 +156,8 @@ pub(crate) fn signature_help(
     None
 }
 
-fn signature_help_for_call(
-    sema: &Semantics<'_, RootDatabase>,
+fn signature_help_for_call<'db>(
+    sema: &Semantics<'db, RootDatabase>,
     arg_list: ast::ArgList,
     token: SyntaxToken,
     edition: Edition,
@@ -285,7 +285,7 @@ fn signature_help_for_call(
     }
     res.signature.push(')');
 
-    let mut render = |ret_type: hir::Type<'_>| {
+    let mut render = |ret_type: hir::Type<'db>| {
         if !ret_type.is_unit() {
             format_to!(res.signature, " -> {}", ret_type.display(db, display_target));
         }

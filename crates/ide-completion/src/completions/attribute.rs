@@ -29,9 +29,9 @@ pub(crate) use self::cfg::complete_cfg;
 pub(crate) use self::derive::complete_derive_path;
 
 /// Complete inputs to known builtin attributes as well as derive attributes
-pub(crate) fn complete_known_attribute_input(
+pub(crate) fn complete_known_attribute_input<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     colon_prefix: bool,
     fake_attribute_under_caret: &ast::TokenTreeMeta,
     extern_crate: Option<&ast::ExternCrate>,
@@ -67,10 +67,10 @@ pub(crate) fn complete_known_attribute_input(
     Some(())
 }
 
-pub(crate) fn complete_attribute_path(
+pub(crate) fn complete_attribute_path<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'db>,
     &AttrCtx { kind, annotated_item_kind, ref derive_helpers }: &AttrCtx,
 ) {
     let is_inner = kind == AttrKind::Inner;

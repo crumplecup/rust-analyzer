@@ -21,14 +21,14 @@ use crate::{
 };
 
 #[derive(Debug)]
-enum FuncKind<'ctx> {
-    Function(&'ctx PathCompletionCtx<'ctx>),
-    Method(&'ctx DotAccess<'ctx>, Option<SmolStr>),
+enum FuncKind<'ctx, 'db> {
+    Function(&'ctx PathCompletionCtx<'db>),
+    Method(&'ctx DotAccess<'db>, Option<SmolStr>),
 }
 
-pub(crate) fn render_fn(
-    ctx: RenderContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+pub(crate) fn render_fn<'db>(
+    ctx: RenderContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     local_name: Option<hir::Name>,
     func: hir::Function,
 ) -> Builder {
@@ -36,9 +36,9 @@ pub(crate) fn render_fn(
     render(ctx, local_name, func, FuncKind::Function(path_ctx))
 }
 
-pub(crate) fn render_method(
-    ctx: RenderContext<'_, '_>,
-    dot_access: &DotAccess<'_>,
+pub(crate) fn render_method<'db>(
+    ctx: RenderContext<'_, 'db>,
+    dot_access: &DotAccess<'db>,
     receiver: Option<SmolStr>,
     local_name: Option<hir::Name>,
     func: hir::Function,
@@ -47,11 +47,11 @@ pub(crate) fn render_method(
     render(ctx, local_name, func, FuncKind::Method(dot_access, receiver))
 }
 
-fn render(
-    ctx @ RenderContext { completion, .. }: RenderContext<'_, '_>,
+fn render<'db>(
+    ctx @ RenderContext { completion, .. }: RenderContext<'_, 'db>,
     local_name: Option<hir::Name>,
     func: hir::Function,
-    func_kind: FuncKind<'_>,
+    func_kind: FuncKind<'_, 'db>,
 ) -> Builder {
     let db = completion.db;
 
@@ -183,11 +183,11 @@ fn render(
     item
 }
 
-fn compute_return_type_match(
+fn compute_return_type_match<'db>(
     db: &dyn HirDatabase,
-    ctx: &RenderContext<'_, '_>,
-    self_type: hir::Type<'_>,
-    ret_type: &hir::Type<'_>,
+    ctx: &RenderContext<'_, 'db>,
+    self_type: hir::Type<'db>,
+    ret_type: &hir::Type<'db>,
 ) -> CompletionRelevanceReturnType {
     if match_types(ctx.completion, &self_type, ret_type).is_some() {
         // fn([..]) -> Self
@@ -210,15 +210,15 @@ fn compute_return_type_match(
     }
 }
 
-pub(super) fn add_call_parens<'b>(
+pub(super) fn add_call_parens<'db, 'b>(
     builder: &'b mut Builder,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     cap: SnippetCap,
     name: SmolStr,
     escaped_name: SmolStr,
     self_param: Option<hir::SelfParam>,
-    params: Vec<hir::Param<'_>>,
-    ret_type: &hir::Type<'_>,
+    params: Vec<hir::Param<'db>>,
+    ret_type: &hir::Type<'db>,
     func: hir::Function,
 ) -> &'b mut Builder {
     cov_mark::hit!(inserts_parens_for_function_calls);
@@ -304,7 +304,11 @@ pub(super) fn add_call_parens<'b>(
     builder.label(SmolStr::from_iter([&name, label_suffix])).insert_snippet(cap, snippet)
 }
 
-fn ref_of_param(ctx: &CompletionContext<'_, '_>, arg: &str, ty: &hir::Type<'_>) -> &'static str {
+fn ref_of_param<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+    arg: &str,
+    ty: &hir::Type<'db>,
+) -> &'static str {
     if let Some((_, mutability)) = ty.as_reference() {
         let ref_prefix = if mutability.is_mut() { "&mut " } else { "&" };
 
@@ -321,7 +325,7 @@ fn ref_of_param(ctx: &CompletionContext<'_, '_>, arg: &str, ty: &hir::Type<'_>) 
     ""
 }
 
-fn detail(ctx: &CompletionContext<'_, '_>, func: hir::Function) -> String {
+fn detail<'db>(ctx: &CompletionContext<'_, 'db>, func: hir::Function) -> String {
     let mut ret_ty = func.ret_type(ctx.db);
     let mut detail = String::new();
 
@@ -347,7 +351,7 @@ fn detail(ctx: &CompletionContext<'_, '_>, func: hir::Function) -> String {
     detail
 }
 
-fn detail_full(ctx: &CompletionContext<'_, '_>, func: hir::Function) -> String {
+fn detail_full<'db>(ctx: &CompletionContext<'_, 'db>, func: hir::Function) -> String {
     let signature = format!("{}", func.display(ctx.db, ctx.display_target));
     let mut detail = String::with_capacity(signature.len());
 
@@ -362,7 +366,7 @@ fn detail_full(ctx: &CompletionContext<'_, '_>, func: hir::Function) -> String {
     detail
 }
 
-fn params_display(ctx: &CompletionContext<'_, '_>, detail: &mut String, func: hir::Function) {
+fn params_display<'db>(ctx: &CompletionContext<'_, 'db>, detail: &mut String, func: hir::Function) {
     if let Some(self_param) = func.self_param(ctx.db) {
         format_to!(detail, "{}", self_param.display(ctx.db, ctx.display_target));
         let assoc_fn_params = func.assoc_fn_params(ctx.db);
@@ -390,9 +394,9 @@ fn params_display(ctx: &CompletionContext<'_, '_>, detail: &mut String, func: hi
 fn params<'db>(
     ctx: &CompletionContext<'_, 'db>,
     func: hir::Function,
-    func_kind: &FuncKind<'_>,
+    func_kind: &FuncKind<'_, 'db>,
     has_dot_receiver: bool,
-    ret_type: &hir::Type<'_>,
+    ret_type: &hir::Type<'db>,
 ) -> Option<(Option<hir::SelfParam>, Vec<hir::Param<'db>>)> {
     ctx.config.callable.as_ref()?;
 

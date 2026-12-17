@@ -1320,7 +1320,7 @@ impl<'db> InferenceResult<'db> {
     pub fn return_position_impl_trait_types<'a>(
         &'a self,
         db: &'a dyn HirDatabase,
-    ) -> impl Iterator<Item = (ImplTraitIdx, Ty<'a>)> {
+    ) -> impl Iterator<Item = (ImplTraitIdx, Ty<'db>)> {
         self.type_of_opaque.iter().filter_map(move |(&id, ty)| {
             let ImplTraitId::ReturnTypeImplTrait(_, rpit_idx) = id.loc(db) else {
                 return None;

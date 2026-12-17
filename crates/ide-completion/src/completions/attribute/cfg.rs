@@ -9,7 +9,7 @@ use syntax::{
 
 use crate::{CompletionItem, completions::Completions, context::CompletionContext};
 
-pub(crate) fn complete_cfg(acc: &mut Completions, ctx: &CompletionContext<'_, '_>) {
+pub(crate) fn complete_cfg<'db>(acc: &mut Completions, ctx: &CompletionContext<'_, 'db>) {
     let (token_range, snip) = if let Some(string) = ast::String::cast(ctx.original_token.clone())
         && let Some(range) = string.text_range_between_quotes()
     {

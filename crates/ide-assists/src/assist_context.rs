@@ -165,7 +165,10 @@ pub(crate) struct Assists {
 }
 
 impl Assists {
-    pub(crate) fn new(ctx: &AssistContext<'_, '_>, resolve: AssistResolveStrategy) -> Assists {
+    pub(crate) fn new<'db>(
+        ctx: &AssistContext<'_, 'db>,
+        resolve: AssistResolveStrategy,
+    ) -> Assists {
         Assists {
             resolve,
             file: ctx.frange.file_id.file_id(ctx.db()),

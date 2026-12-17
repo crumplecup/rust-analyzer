@@ -8,9 +8,9 @@ use crate::{Diagnostic, DiagnosticCode, DiagnosticsContext};
 // This diagnostic is triggered if a unary operator (`!` or `-`) is applied
 // to a value whose type does not implement the corresponding trait
 // (`Not` or `Neg`).
-pub(crate) fn unary_operator_cannot_be_applied(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::UnaryOperatorCannotBeApplied<'_>,
+pub(crate) fn unary_operator_cannot_be_applied<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::UnaryOperatorCannotBeApplied<'db>,
 ) -> Diagnostic {
     let op = match d.op {
         UnaryOp::Not => "!",

@@ -30,10 +30,10 @@ use crate::{
     item::{Builder, CompletionRelevancePostfixMatch},
 };
 
-pub(crate) fn complete_postfix(
+pub(crate) fn complete_postfix<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    dot_access: &DotAccess<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    dot_access: &DotAccess<'db>,
 ) {
     if !ctx.config.enable_postfix_completions {
         return;
@@ -471,8 +471,8 @@ fn include_references(initial_element: &ast::Expr) -> (ast::Expr, String) {
     (resulting_element, prefix)
 }
 
-fn build_postfix_snippet_builder<'ctx>(
-    ctx: &'ctx CompletionContext<'_, '_>,
+fn build_postfix_snippet_builder<'db, 'ctx>(
+    ctx: &'ctx CompletionContext<'_, 'db>,
     cap: SnippetCap,
     receiver: &'ctx ast::Expr,
 ) -> Option<impl Fn(&str, &str, String) -> Builder + 'ctx> {
@@ -487,8 +487,8 @@ fn build_postfix_snippet_builder<'ctx>(
 
     // Wrapping impl Fn in an option ruins lifetime inference for the parameters in a way that
     // can't be annotated for the closure, hence fix it by constructing it without the Option first
-    fn build<'ctx>(
-        ctx: &'ctx CompletionContext<'_, '_>,
+    fn build<'db, 'ctx>(
+        ctx: &'ctx CompletionContext<'_, 'db>,
         cap: SnippetCap,
         delete_range: TextRange,
     ) -> impl Fn(&str, &str, String) -> Builder + 'ctx {
@@ -516,9 +516,9 @@ fn build_postfix_snippet_builder<'ctx>(
     Some(build(ctx, cap, delete_range))
 }
 
-fn add_custom_postfix_completions(
+fn add_custom_postfix_completions<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     postfix_snippet: impl Fn(&str, &str, String) -> Builder,
     receiver_text: &str,
 ) -> Option<()> {
@@ -544,9 +544,9 @@ fn add_custom_postfix_completions(
 }
 
 /// Heuristic: roughly check for existing/needs references prefix
-fn seems_impls_into_iterator(
-    ctx: &CompletionContext<'_, '_>,
-    receiver_ty: &hir::Type<'_>,
+fn seems_impls_into_iterator<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+    receiver_ty: &hir::Type<'db>,
     prefix: &str,
 ) -> Option<&'static str> {
     let trait_ = ctx.famous_defs().core_iter_IntoIterator()?;

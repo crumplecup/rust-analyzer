@@ -23,9 +23,9 @@ use crate::{AssistContext, AssistId, Assists};
 //     matches!(scrutinee, Some(val) if val.cond())
 // }
 // ```
-pub(crate) fn convert_two_arm_bool_match_to_matches_macro(
+pub(crate) fn convert_two_arm_bool_match_to_matches_macro<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     use ArmBodyExpression::*;
     let match_expr = ctx.find_node_at_offset::<ast::MatchExpr>()?;

@@ -68,9 +68,9 @@ use syntax::{
 //     const_maker! {i32, 7}
 // }
 // ```
-pub(crate) fn generate_trait_from_impl(
+pub(crate) fn generate_trait_from_impl<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     // Get AST Node
     let impl_ast = ctx.find_node_at_offset::<ast::Impl>()?;
@@ -168,10 +168,10 @@ pub(crate) fn generate_trait_from_impl(
     Some(())
 }
 
-fn used_params(
+fn used_params<'db>(
     impl_ast: &ast::Impl,
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<ast::GenericParamList> {
     let impl_only_ranges = impl_ast
         .assoc_item_list()

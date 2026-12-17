@@ -8,9 +8,9 @@ use syntax::ast;
 
 use crate::{Completions, context::CompletionContext, item::CompletionItem};
 
-pub(super) fn complete_feature(
+pub(super) fn complete_feature<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     existing_features: &[ast::Path],
 ) {
     for &Lint { label, description, .. } in FEATURES {

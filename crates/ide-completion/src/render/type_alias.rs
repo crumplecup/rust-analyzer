@@ -6,24 +6,24 @@ use syntax::{SmolStr, ToSmolStr};
 
 use crate::{item::CompletionItem, render::RenderContext};
 
-pub(crate) fn render_type_alias(
-    ctx: RenderContext<'_, '_>,
+pub(crate) fn render_type_alias<'db>(
+    ctx: RenderContext<'_, 'db>,
     type_alias: hir::TypeAlias,
 ) -> Option<CompletionItem> {
     let _p = tracing::info_span!("render_type_alias").entered();
     render(ctx, type_alias, false)
 }
 
-pub(crate) fn render_type_alias_with_eq(
-    ctx: RenderContext<'_, '_>,
+pub(crate) fn render_type_alias_with_eq<'db>(
+    ctx: RenderContext<'_, 'db>,
     type_alias: hir::TypeAlias,
 ) -> Option<CompletionItem> {
     let _p = tracing::info_span!("render_type_alias_with_eq").entered();
     render(ctx, type_alias, true)
 }
 
-fn render(
-    ctx: RenderContext<'_, '_>,
+fn render<'db>(
+    ctx: RenderContext<'_, 'db>,
     type_alias: hir::TypeAlias,
     with_eq: bool,
 ) -> Option<CompletionItem> {

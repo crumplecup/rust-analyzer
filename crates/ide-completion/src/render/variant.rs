@@ -16,8 +16,8 @@ pub(crate) struct RenderedLiteral {
 
 /// Render a record type (or sub-type) to a `RenderedCompound`. Use `None` for
 /// the `name` argument for an anonymous type.
-pub(crate) fn render_record_lit(
-    ctx: &CompletionContext<'_, '_>,
+pub(crate) fn render_record_lit<'db>(
+    ctx: &CompletionContext<'_, 'db>,
     snippet_cap: Option<SnippetCap>,
     fields: &[hir::Field],
     path: &str,
@@ -62,8 +62,8 @@ pub(crate) fn render_record_lit(
 
 /// Render a tuple type (or sub-type) to a `RenderedCompound`. Use `None` for
 /// the `name` argument for an anonymous type.
-pub(crate) fn render_tuple_lit(
-    ctx: &CompletionContext<'_, '_>,
+pub(crate) fn render_tuple_lit<'db>(
+    ctx: &CompletionContext<'_, 'db>,
     snippet_cap: Option<SnippetCap>,
     fields: &[hir::Field],
     path: &str,
@@ -92,8 +92,8 @@ pub(crate) fn render_tuple_lit(
 /// Find all the visible fields in a given list. Returns the list of visible
 /// fields, plus a boolean for whether the list is comprehensive (contains no
 /// private fields and its item is not marked `#[non_exhaustive]`).
-pub(crate) fn visible_fields(
-    ctx: &CompletionContext<'_, '_>,
+pub(crate) fn visible_fields<'db>(
+    ctx: &CompletionContext<'_, 'db>,
     fields: &[hir::Field],
     item: impl HasAttrs + HasCrate + Copy,
 ) -> Option<(Vec<hir::Field>, bool)> {

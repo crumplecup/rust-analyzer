@@ -35,7 +35,7 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn generate_setter(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn generate_setter<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     // This if condition denotes two modes this assist can work in:
     // - First is acting upon selection of record fields
     // - Next is acting upon a single record field
@@ -124,7 +124,7 @@ pub(crate) fn generate_setter(acc: &mut Assists, ctx: &AssistContext<'_, '_>) ->
 //     }
 // }
 // ```
-pub(crate) fn generate_getter(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn generate_getter<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     generate_getter_impl(acc, ctx, false)
 }
 
@@ -149,7 +149,10 @@ pub(crate) fn generate_getter(acc: &mut Assists, ctx: &AssistContext<'_, '_>) ->
 //     }
 // }
 // ```
-pub(crate) fn generate_getter_mut(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn generate_getter_mut<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     generate_getter_impl(acc, ctx, true)
 }
 
@@ -173,9 +176,9 @@ enum AssistType {
     Set,
 }
 
-pub(crate) fn generate_getter_impl(
+pub(crate) fn generate_getter_impl<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     mutable: bool,
 ) -> Option<()> {
     let (strukt, info_of_record_fields, fn_names) =
@@ -214,8 +217,8 @@ pub(crate) fn generate_getter_impl(
     )
 }
 
-fn generate_getter_from_info(
-    ctx: &AssistContext<'_, '_>,
+fn generate_getter_from_info<'db>(
+    ctx: &AssistContext<'_, 'db>,
     info: &AssistInfo,
     record_field_info: &RecordFieldInfo,
     make: &SyntaxFactory,
@@ -328,8 +331,8 @@ fn generate_setter_from_info(
     )
 }
 
-fn extract_and_parse(
-    ctx: &AssistContext<'_, '_>,
+fn extract_and_parse<'db>(
+    ctx: &AssistContext<'_, 'db>,
     assist_type: AssistType,
 ) -> Option<(ast::Struct, Vec<RecordFieldInfo>, Vec<String>)> {
     // This if condition denotes two modes assists can work in:
@@ -410,8 +413,8 @@ fn parse_record_field(
     Some(RecordFieldInfo { field_name, field_ty, fn_name, target })
 }
 
-fn items(
-    ctx: &AssistContext<'_, '_>,
+fn items<'db>(
+    ctx: &AssistContext<'_, 'db>,
     info_of_record_fields: Vec<RecordFieldInfo>,
     assist_info: &AssistInfo,
     make: &SyntaxFactory,
@@ -430,9 +433,9 @@ fn items(
         .collect()
 }
 
-fn build_source_change(
+fn build_source_change<'db>(
     builder: &mut SourceChangeBuilder,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     info_of_record_fields: Vec<RecordFieldInfo>,
     assist_info: AssistInfo,
 ) {

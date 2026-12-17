@@ -556,7 +556,7 @@ pub(crate) struct Builder {
 impl Builder {
     pub(crate) fn from_resolution<'db>(
         ctx: &CompletionContext<'_, 'db>,
-        path_ctx: &PathCompletionCtx<'_>,
+        path_ctx: &PathCompletionCtx<'db>,
         local_name: hir::Name,
         resolution: hir::ScopeDef<'db>,
     ) -> Self {

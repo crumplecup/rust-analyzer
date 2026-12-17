@@ -59,9 +59,9 @@ use crate::{
 //     let Some(x) = foo() else { return };
 // }
 // ```
-pub(crate) fn convert_to_guarded_return(
+pub(crate) fn convert_to_guarded_return<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     match ctx.find_node_at_offset::<Either<ast::LetStmt, ast::IfExpr>>()? {
         Either::Left(let_stmt) => let_stmt_to_guarded_return(let_stmt, acc, ctx),
@@ -69,10 +69,10 @@ pub(crate) fn convert_to_guarded_return(
     }
 }
 
-fn if_expr_to_guarded_return(
+fn if_expr_to_guarded_return<'db>(
     if_expr: ast::IfExpr,
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let make = SyntaxFactory::without_mappings();
     let cond = if_expr.condition()?;
@@ -174,10 +174,10 @@ fn if_expr_to_guarded_return(
     )
 }
 
-fn let_stmt_to_guarded_return(
+fn let_stmt_to_guarded_return<'db>(
     let_stmt: ast::LetStmt,
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let pat = let_stmt.pat()?;
     let expr = let_stmt.initializer()?;

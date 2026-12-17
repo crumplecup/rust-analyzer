@@ -130,12 +130,12 @@ impl<'a, 'db> RenderContext<'a, 'db> {
     }
 }
 
-pub(crate) fn render_field(
-    ctx: RenderContext<'_, '_>,
-    dot_access: &DotAccess<'_>,
+pub(crate) fn render_field<'db>(
+    ctx: RenderContext<'_, 'db>,
+    dot_access: &DotAccess<'db>,
     receiver: Option<SmolStr>,
     field: hir::Field,
-    ty: &hir::Type<'_>,
+    ty: &hir::Type<'db>,
 ) -> CompletionItem {
     let db = ctx.db();
     let is_deprecated = ctx.is_deprecated(field, None /* fields can't be assoc items */);
@@ -207,11 +207,11 @@ fn field_with_receiver(receiver: Option<&str>, field_name: &str) -> SmolStr {
         .map_or_else(|| field_name.into(), |receiver| format_smolstr!("{}.{field_name}", receiver))
 }
 
-pub(crate) fn render_tuple_field(
-    ctx: RenderContext<'_, '_>,
+pub(crate) fn render_tuple_field<'db>(
+    ctx: RenderContext<'_, 'db>,
     receiver: Option<SmolStr>,
     field: usize,
-    ty: &hir::Type<'_>,
+    ty: &hir::Type<'db>,
 ) -> CompletionItem {
     let mut item = CompletionItem::new(
         SymbolKind::Field,
@@ -228,10 +228,10 @@ pub(crate) fn render_tuple_field(
     item.build(ctx.db())
 }
 
-pub(crate) fn render_type_inference(
+pub(crate) fn render_type_inference<'db>(
     ty_string: String,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
 ) -> CompletionItem {
     let mut builder = CompletionItem::new(
         CompletionItemKind::InferredType,
@@ -250,7 +250,7 @@ pub(crate) fn render_type_inference(
 
 pub(crate) fn render_path_resolution<'db>(
     ctx: RenderContext<'_, 'db>,
-    path_ctx: &PathCompletionCtx<'_>,
+    path_ctx: &PathCompletionCtx<'db>,
     local_name: hir::Name,
     resolution: ScopeDef<'db>,
 ) -> Builder {
@@ -266,9 +266,9 @@ pub(crate) fn render_pattern_resolution<'db>(
     render_resolution_pat(ctx, pattern_ctx, local_name, None, resolution)
 }
 
-pub(crate) fn render_resolution_with_import(
-    ctx: RenderContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+pub(crate) fn render_resolution_with_import<'db>(
+    ctx: RenderContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     import_edit: LocatedImport,
 ) -> Option<Builder> {
     let resolution = ScopeDef::from(import_edit.original_item);
@@ -279,8 +279,8 @@ pub(crate) fn render_resolution_with_import(
     Some(render_resolution_path(ctx, path_ctx, local_name, Some(import_edit), resolution))
 }
 
-pub(crate) fn render_resolution_with_import_pat(
-    ctx: RenderContext<'_, '_>,
+pub(crate) fn render_resolution_with_import_pat<'db>(
+    ctx: RenderContext<'_, 'db>,
     pattern_ctx: &PatternContext,
     import_edit: LocatedImport,
 ) -> Option<Builder> {
@@ -402,7 +402,7 @@ fn render_resolution_pat<'db>(
 
 fn render_resolution_path<'db>(
     ctx: RenderContext<'_, 'db>,
-    path_ctx: &PathCompletionCtx<'_>,
+    path_ctx: &PathCompletionCtx<'db>,
     local_name: hir::Name,
     import_to_add: Option<LocatedImport>,
     resolution: ScopeDef<'db>,
@@ -608,7 +608,7 @@ fn scope_def_docs<'db>(
     }
 }
 
-fn scope_def_is_deprecated(ctx: &RenderContext<'_, '_>, resolution: ScopeDef<'_>) -> bool {
+fn scope_def_is_deprecated<'db>(ctx: &RenderContext<'_, 'db>, resolution: ScopeDef<'db>) -> bool {
     let db = ctx.db();
     match resolution {
         ScopeDef::ModuleDef(hir::ModuleDef::EnumVariant(it)) => ctx.is_variant_deprecated(it),
@@ -623,9 +623,9 @@ fn scope_def_is_deprecated(ctx: &RenderContext<'_, '_>, resolution: ScopeDef<'_>
     }
 }
 
-pub(crate) fn render_type_keyword_snippet(
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+pub(crate) fn render_type_keyword_snippet<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     label: &str,
     snippet: &str,
 ) -> Builder {
@@ -647,9 +647,9 @@ pub(crate) fn render_type_keyword_snippet(
     item
 }
 
-fn adds_ret_type_arrow(
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+fn adds_ret_type_arrow<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     item: &mut Builder,
     insert_text: String,
 ) {
@@ -666,10 +666,10 @@ fn adds_ret_type_arrow(
 }
 
 // FIXME: This checks types without possible coercions which some completions might want to do
-fn match_types(
-    ctx: &CompletionContext<'_, '_>,
-    ty1: &hir::Type<'_>,
-    ty2: &hir::Type<'_>,
+fn match_types<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+    ty1: &hir::Type<'db>,
+    ty2: &hir::Type<'db>,
 ) -> Option<CompletionRelevanceTypeMatch> {
     if ty1 == ty2 {
         Some(CompletionRelevanceTypeMatch::Exact)
@@ -680,9 +680,9 @@ fn match_types(
     }
 }
 
-fn compute_type_match(
-    ctx: &CompletionContext<'_, '_>,
-    completion_ty: &hir::Type<'_>,
+fn compute_type_match<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+    completion_ty: &hir::Type<'db>,
 ) -> Option<CompletionRelevanceTypeMatch> {
     let expected_type = ctx.expected.ty.as_ref()?;
 
@@ -706,10 +706,10 @@ fn compute_type_match(
     match_types(ctx, expected_type, completion_ty)
 }
 
-fn compute_has_local_inherent_impl(
-    db: &RootDatabase,
-    path_ctx: &PathCompletionCtx<'_>,
-    completion_ty: &hir::Type<'_>,
+fn compute_has_local_inherent_impl<'db>(
+    db: &'db RootDatabase,
+    path_ctx: &PathCompletionCtx<'db>,
+    completion_ty: &hir::Type<'db>,
     curr_module: hir::Module,
 ) -> bool {
     matches!(path_ctx.kind, PathKind::Type { location: TypeLocation::ImplTarget })
@@ -718,7 +718,7 @@ fn compute_has_local_inherent_impl(
             .any(|imp| imp.trait_(db).is_none() && imp.module(db) == curr_module)
 }
 
-fn compute_exact_name_match(ctx: &CompletionContext<'_, '_>, completion_name: &str) -> bool {
+fn compute_exact_name_match<'db>(ctx: &CompletionContext<'_, 'db>, completion_name: &str) -> bool {
     ctx.expected.name.as_ref().is_some_and(|name| {
         let name = name.text().strip_prefix("r#").unwrap_or(name.text());
         let completion_name = completion_name.strip_prefix("r#").unwrap_or(completion_name);
@@ -726,9 +726,9 @@ fn compute_exact_name_match(ctx: &CompletionContext<'_, '_>, completion_name: &s
     })
 }
 
-fn compute_ref_match(
-    ctx: &CompletionContext<'_, '_>,
-    completion_ty: &hir::Type<'_>,
+fn compute_ref_match<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+    completion_ty: &hir::Type<'db>,
 ) -> Option<CompletionItemRefMode> {
     if compute_type_match(ctx, completion_ty).is_some() || completion_ty.is_unit() {
         return None;
@@ -765,10 +765,10 @@ fn compute_ref_match(
     None
 }
 
-fn path_ref_match(
-    completion: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
-    ty: &hir::Type<'_>,
+fn path_ref_match<'db>(
+    completion: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
+    ty: &hir::Type<'db>,
     item: &mut Builder,
 ) {
     if let Some(original_path) = &path_ctx.original_path {

@@ -17,7 +17,7 @@ use rustc_hash::FxBuildHasher;
 use rustc_type_ir::GenericTypeVisitable;
 use triomphe::{Arc, ThinArc};
 
-use crate::{Internable, InternedRef, InternedSliceRef, SliceInternable};
+use crate::{Internable, InternedRef, InternedSliceRef, PoolRef, Pooled, SliceInternable};
 
 trait Storage {
     fn len(&self) -> usize;
@@ -62,6 +62,39 @@ impl<T: Collected> Storage for InternedStorage<T> {
     fn sweep(&self, gc: &GarbageCollector, sole: &salsa::Sole<'_>) {
         let storage = T::storage().get();
         gc.sweep_storage(storage, sole);
+    }
+}
+
+struct PooledStorage<F>(PhantomData<fn() -> F>);
+
+impl<F: Pooled> Storage for PooledStorage<F> {
+    fn len(&self) -> usize {
+        F::storage().at_rest().len()
+    }
+
+    fn mark(&self, gc: &mut GarbageCollector) {
+        for item in F::storage().at_rest() {
+            let item = item.key();
+            let addr = Arc::as_ptr(item).addr();
+            if (salsa::is_pinned(item) || gc.marker.is_traced(addr)) && gc.marker.keep(addr) {
+                (**item).generic_visit_with(&mut gc.marker);
+            }
+        }
+    }
+
+    fn counted_untraced(&self, gc: &GarbageCollector) -> usize {
+        F::storage()
+            .at_rest()
+            .iter()
+            .filter(|item| {
+                let item = item.key();
+                salsa::is_pinned(item) && !gc.marker.is_traced(Arc::as_ptr(item).addr())
+            })
+            .count()
+    }
+
+    fn sweep(&self, gc: &GarbageCollector, sole: &salsa::Sole<'_>) {
+        gc.sweep_storage(F::storage().at_rest(), sole);
     }
 }
 
@@ -135,6 +168,11 @@ pub fn register_storage<T: Collected>() {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(&InternedStorage::<T>(PhantomData));
+}
+
+#[doc(hidden)]
+pub fn register_pool<F: Pooled>() {
+    STORAGES.lock().unwrap_or_else(PoisonError::into_inner).push(&PooledStorage::<F>(PhantomData));
 }
 
 #[doc(hidden)]
@@ -259,6 +297,20 @@ impl MarkInterned for salsa::Marker {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())
+        }
+    }
+}
+
+/// What a visitor of the walk does with the values of a pool that it finds: keeps them, and walks what they reach.
+pub trait MarkPooled {
+    fn visit_pooled<F: Pooled>(&mut self, pooled: PoolRef<'_, F>);
+}
+
+impl MarkPooled for salsa::Marker {
+    fn visit_pooled<F: Pooled>(&mut self, pooled: PoolRef<'_, F>) {
+        // A value that is held is a root, and is walked from there (by the collection, which walks every held value).
+        if !pooled.is_pinned() && self.keep(pooled.address()) {
+            pooled.get().generic_visit_with(self);
         }
     }
 }

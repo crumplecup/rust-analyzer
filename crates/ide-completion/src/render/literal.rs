@@ -19,9 +19,9 @@ use crate::{
     },
 };
 
-pub(crate) fn render_variant_lit(
-    ctx: RenderContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+pub(crate) fn render_variant_lit<'db>(
+    ctx: RenderContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     variant: hir::EnumVariant,
     path: hir::ModPath,
 ) -> Option<Builder> {
@@ -30,9 +30,9 @@ pub(crate) fn render_variant_lit(
     render(ctx, path_ctx, Variant::EnumVariant(variant), path)
 }
 
-pub(crate) fn render_struct_literal(
-    ctx: RenderContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+pub(crate) fn render_struct_literal<'db>(
+    ctx: RenderContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     strukt: hir::Struct,
     path: hir::ModPath,
 ) -> Option<Builder> {
@@ -41,9 +41,9 @@ pub(crate) fn render_struct_literal(
     render(ctx, path_ctx, Variant::Struct(strukt), path)
 }
 
-fn render(
-    ctx @ RenderContext { completion, .. }: RenderContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+fn render<'db>(
+    ctx @ RenderContext { completion, .. }: RenderContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     thing: Variant,
     path: hir::ModPath,
 ) -> Option<Builder> {
@@ -146,7 +146,7 @@ enum Variant {
 }
 
 impl Variant {
-    fn fields(self, ctx: &CompletionContext<'_, '_>) -> Option<Vec<hir::Field>> {
+    fn fields<'db>(self, ctx: &CompletionContext<'_, 'db>) -> Option<Vec<hir::Field>> {
         let fields = match self {
             Variant::Struct(it) => it.fields(ctx.db),
             Variant::EnumVariant(it) => it.fields(ctx.db),
@@ -179,7 +179,7 @@ impl Variant {
         }
     }
 
-    fn is_deprecated(self, ctx: &RenderContext<'_, '_>) -> bool {
+    fn is_deprecated<'db>(self, ctx: &RenderContext<'_, 'db>) -> bool {
         match self {
             Variant::Struct(it) => {
                 ctx.is_deprecated(it, None /* structs can't be assoc items */)

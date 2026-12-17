@@ -41,9 +41,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn generate_single_field_struct_from(
+pub(crate) fn generate_single_field_struct_from<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let strukt_name = ctx.find_node_at_offset::<ast::Name>()?;
     let adt = ast::Adt::cast(strukt_name.syntax().parent()?)?;
@@ -173,8 +173,8 @@ fn make_adt_constructor(
     }
 }
 
-fn make_constructors(
-    ctx: &AssistContext<'_, '_>,
+fn make_constructors<'db>(
+    ctx: &AssistContext<'_, 'db>,
     module: hir::Module,
     types: &[ast::Type],
 ) -> Vec<Option<ast::Expr>> {

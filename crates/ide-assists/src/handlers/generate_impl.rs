@@ -45,7 +45,7 @@ fn insert_impl(editor: &SyntaxEditor, impl_: &ast::Impl, nominal: &impl AstNodeE
 //
 // impl<T: Clone> Ctx<T> {$0}
 // ```
-pub(crate) fn generate_impl(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn generate_impl<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     let nominal = ctx.find_node_at_offset::<ast::Adt>()?;
     let name = nominal.name()?;
     let target = nominal.syntax().text_range();
@@ -93,7 +93,10 @@ pub(crate) fn generate_impl(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> O
 //
 // impl<T: Clone> ${1:_} for Ctx<T> {$0}
 // ```
-pub(crate) fn generate_trait_impl(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn generate_trait_impl<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let nominal = ctx.find_node_at_offset::<ast::Adt>()?;
     let name = nominal.name()?;
     let target = nominal.syntax().text_range();
@@ -149,7 +152,10 @@ pub(crate) fn generate_trait_impl(acc: &mut Assists, ctx: &AssistContext<'_, '_>
 //     }
 // }
 // ```
-pub(crate) fn generate_impl_trait(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn generate_impl_trait<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let name = ctx.find_node_at_offset::<ast::Name>()?;
     let trait_ = ast::Trait::cast(name.syntax().parent()?)?;
     let target_scope = ctx.sema.scope(trait_.syntax())?;

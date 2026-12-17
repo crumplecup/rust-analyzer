@@ -5,10 +5,10 @@ use crate::{
     context::{PathCompletionCtx, Qualified},
 };
 
-pub(crate) fn complete_field_list_tuple_variant(
+pub(crate) fn complete_field_list_tuple_variant<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
 ) {
     if ctx.qualifier_ctx.vis_node.is_some() {
     } else if let PathCompletionCtx {
@@ -26,9 +26,9 @@ pub(crate) fn complete_field_list_tuple_variant(
     }
 }
 
-pub(crate) fn complete_field_list_record_variant(
+pub(crate) fn complete_field_list_record_variant<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
 ) {
     if ctx.qualifier_ctx.vis_node.is_none() {
         let mut add_keyword = |kw, snippet| acc.add_keyword_snippet(ctx, kw, snippet);

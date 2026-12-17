@@ -54,11 +54,14 @@ use crate::{
 // }
 //
 // ```
-pub(crate) fn generate_function(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn generate_function<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     gen_fn(acc, ctx).or_else(|| gen_method(acc, ctx))
 }
 
-fn gen_fn(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+fn gen_fn<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     let path_expr: ast::PathExpr = ctx.find_node_at_offset()?;
     let call = path_expr.syntax().parent().and_then(ast::CallExpr::cast)?;
     let path = path_expr.path()?;
@@ -104,8 +107,8 @@ impl TargetInfo {
     }
 }
 
-fn fn_target_info(
-    ctx: &AssistContext<'_, '_>,
+fn fn_target_info<'db>(
+    ctx: &AssistContext<'_, 'db>,
     path: ast::Path,
     call: &CallExpr,
     fn_name: &str,
@@ -140,7 +143,7 @@ fn fn_target_info(
     }
 }
 
-fn gen_method(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+fn gen_method<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     let call: ast::MethodCallExpr = ctx.find_node_at_offset()?;
     if ctx.sema.resolve_method_call(&call).is_some() {
         return None;
@@ -186,9 +189,9 @@ fn gen_method(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
     add_func_to_accumulator(acc, ctx, text_range, function_builder, file, Some(adt_info), label)
 }
 
-fn add_func_to_accumulator(
+fn add_func_to_accumulator<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     text_range: TextRange,
     function_builder: FunctionBuilder,
     file: FileId,
@@ -209,8 +212,8 @@ fn add_func_to_accumulator(
     })
 }
 
-fn get_adt_source(
-    ctx: &AssistContext<'_, '_>,
+fn get_adt_source<'db>(
+    ctx: &AssistContext<'_, 'db>,
     adt: &hir::Adt,
     fn_name: &str,
 ) -> Option<(Option<ast::Impl>, FileId)> {
@@ -240,9 +243,9 @@ struct FunctionBuilder {
 impl FunctionBuilder {
     /// Prepares a generated function that matches `call`.
     /// The function is generated in `target_module` or next to `call`
-    fn from_call(
+    fn from_call<'db>(
         make: &SyntaxFactory,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         call: &ast::CallExpr,
         fn_name: &str,
         target_module: Option<Module>,
@@ -311,12 +314,12 @@ impl FunctionBuilder {
         })
     }
 
-    fn from_method_call(
+    fn from_method_call<'db>(
         make: &SyntaxFactory,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         call: &ast::MethodCallExpr,
         name: &ast::NameRef,
-        receiver_ty: Type<'_>,
+        receiver_ty: Type<'db>,
         target_module: Module,
         target: GeneratedFunctionTarget,
     ) -> Option<Self> {
@@ -403,9 +406,9 @@ impl FunctionBuilder {
 ///   the correct return type).
 /// * If we could infer the return type, don't focus it (and thus focus the function body) so the
 ///   user can change the `todo!` function body.
-fn make_return_type(
+fn make_return_type<'db>(
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     expr: &ast::Expr,
     target_module: Module,
     necessary_generic_params: &mut FxHashSet<hir::GenericParam>,
@@ -428,9 +431,9 @@ fn make_return_type(
     (ret_type, should_focus_return_type)
 }
 
-fn make_fn_body_as_new_function(
+fn make_fn_body_as_new_function<'db>(
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     fn_name: &str,
     adt_info: &Option<AdtInfo>,
     edition: Edition,
@@ -480,8 +483,8 @@ fn make_fn_body_as_new_function(
     Some(fn_body)
 }
 
-fn get_fn_target_info(
-    ctx: &AssistContext<'_, '_>,
+fn get_fn_target_info<'db>(
+    ctx: &AssistContext<'_, 'db>,
     target_module: Option<Module>,
     call: CallExpr,
 ) -> Option<TargetInfo> {
@@ -489,8 +492,8 @@ fn get_fn_target_info(
     Some(TargetInfo::new(target_module, None, target, file))
 }
 
-fn get_fn_target(
-    ctx: &AssistContext<'_, '_>,
+fn get_fn_target<'db>(
+    ctx: &AssistContext<'_, 'db>,
     target_module: Option<Module>,
     call: CallExpr,
 ) -> Option<(GeneratedFunctionTarget, FileId)> {
@@ -506,8 +509,8 @@ fn get_fn_target(
     Some((target, file))
 }
 
-fn get_method_target(
-    ctx: &AssistContext<'_, '_>,
+fn get_method_target<'db>(
+    ctx: &AssistContext<'_, 'db>,
     impl_: &Option<ast::Impl>,
     adt: &Adt,
 ) -> Option<GeneratedFunctionTarget> {
@@ -518,8 +521,8 @@ fn get_method_target(
     Some(target)
 }
 
-fn assoc_fn_target_info(
-    ctx: &AssistContext<'_, '_>,
+fn assoc_fn_target_info<'db>(
+    ctx: &AssistContext<'_, 'db>,
     call: &CallExpr,
     adt: hir::Adt,
     fn_name: &str,
@@ -560,11 +563,11 @@ impl GeneratedFunctionTarget {
         }
     }
 
-    fn insert_impl_at(
+    fn insert_impl_at<'db>(
         &self,
         edit: &mut SourceChangeBuilder,
         file: FileId,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         function_builder: &FunctionBuilder,
         adt: Adt,
         cap: Option<SnippetCap>,
@@ -722,10 +725,10 @@ impl GeneratedFunctionTarget {
     }
 }
 
-fn insert_rendered_impl(
+fn insert_rendered_impl<'db>(
     editor: &SyntaxEditor,
     edit: &mut SourceChangeBuilder,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     function_builder: &FunctionBuilder,
     adt: Adt,
     position: Position,
@@ -805,9 +808,9 @@ impl AdtInfo {
 }
 
 /// Computes parameter list for the generated function.
-fn fn_args(
+fn fn_args<'db>(
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     target_module: Module,
     call: ast::CallableExpr,
     necessary_generic_params: &mut FxHashSet<hir::GenericParam>,
@@ -841,9 +844,9 @@ fn fn_args(
 /// NOTE: Generic parameters returned from this function may cause name clash at `target`. We don't
 /// currently do anything about it because it's actually easy to resolve it after the assist: just
 /// use the Rename functionality.
-fn fn_generic_params(
+fn fn_generic_params<'db>(
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     necessary_params: FxHashSet<hir::GenericParam>,
     target: &GeneratedFunctionTarget,
 ) -> Option<(Option<ast::GenericParamList>, Option<ast::WhereClause>)> {
@@ -906,8 +909,8 @@ fn fn_generic_params(
     Some((Some(generic_param_list), where_clause))
 }
 
-fn params_and_where_preds_in_scope(
-    ctx: &AssistContext<'_, '_>,
+fn params_and_where_preds_in_scope<'db>(
+    ctx: &AssistContext<'_, 'db>,
 ) -> (Vec<ast::GenericParam>, Vec<ast::WherePred>) {
     let Some(body) = containing_body(ctx) else {
         return Default::default();
@@ -948,7 +951,7 @@ fn params_and_where_preds_in_scope(
     (generic_params, where_clauses)
 }
 
-fn containing_body(ctx: &AssistContext<'_, '_>) -> Option<hir::DefWithBody> {
+fn containing_body<'db>(ctx: &AssistContext<'_, 'db>) -> Option<hir::DefWithBody> {
     let item: ast::Item = ctx.find_node_at_offset()?;
     let def = match item {
         ast::Item::Fn(it) => ctx.sema.to_def(&it)?.into(),
@@ -959,8 +962,8 @@ fn containing_body(ctx: &AssistContext<'_, '_>) -> Option<hir::DefWithBody> {
     Some(def)
 }
 
-fn get_bounds_in_scope<D>(
-    ctx: &AssistContext<'_, '_>,
+fn get_bounds_in_scope<'db, D>(
+    ctx: &AssistContext<'_, 'db>,
     def: D,
 ) -> (impl Iterator<Item = ast::GenericParam>, impl Iterator<Item = ast::WherePred>)
 where
@@ -1025,8 +1028,8 @@ struct WherePredWithParams {
     other_params: FxHashSet<hir::GenericParam>,
 }
 
-fn compute_contained_params_in_generic_param(
-    ctx: &AssistContext<'_, '_>,
+fn compute_contained_params_in_generic_param<'db>(
+    ctx: &AssistContext<'_, 'db>,
     node: ast::GenericParam,
 ) -> Option<ParamBoundWithParams> {
     match &node {
@@ -1054,8 +1057,8 @@ fn compute_contained_params_in_generic_param(
     }
 }
 
-fn compute_contained_params_in_where_pred(
-    ctx: &AssistContext<'_, '_>,
+fn compute_contained_params_in_where_pred<'db>(
+    ctx: &AssistContext<'_, 'db>,
     node: ast::WherePred,
 ) -> Option<WherePredWithParams> {
     let self_ty = node.ty()?;
@@ -1076,8 +1079,8 @@ fn compute_contained_params_in_where_pred(
     Some(WherePredWithParams { node, self_ty_params, other_params })
 }
 
-fn filter_generic_params(
-    ctx: &AssistContext<'_, '_>,
+fn filter_generic_params<'db>(
+    ctx: &AssistContext<'_, 'db>,
     node: SyntaxNode,
 ) -> Option<hir::GenericParam> {
     let path = ast::Path::cast(node)?;
@@ -1171,10 +1174,10 @@ fn filter_unnecessary_bounds(
 
 /// Filters out bounds from impl if we're generating the function into the same impl we're
 /// generating from.
-fn filter_bounds_in_scope(
+fn filter_bounds_in_scope<'db>(
     generic_params: &mut Vec<ParamBoundWithParams>,
     where_preds: &mut Vec<WherePredWithParams>,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     target: &GeneratedFunctionTarget,
 ) -> Option<()> {
     let target_impl = target.parent().ancestors().find_map(ast::Impl::cast)?;
@@ -1267,14 +1270,14 @@ fn fn_arg_name(sema: &Semantics<'_, RootDatabase>, arg_expr: &ast::Expr) -> Stri
     }
 }
 
-fn fn_arg_type(
-    ctx: &AssistContext<'_, '_>,
+fn fn_arg_type<'db>(
+    ctx: &AssistContext<'_, 'db>,
     target_module: Module,
     fn_arg: &ast::Expr,
     generic_params: &mut FxHashSet<hir::GenericParam>,
 ) -> String {
-    fn maybe_displayed_type(
-        ctx: &AssistContext<'_, '_>,
+    fn maybe_displayed_type<'db>(
+        ctx: &AssistContext<'_, 'db>,
         target_module: Module,
         fn_arg: &ast::Expr,
         generic_params: &mut FxHashSet<hir::GenericParam>,
@@ -1366,10 +1369,10 @@ enum Visibility {
     Pub,
 }
 
-fn calculate_necessary_visibility(
+fn calculate_necessary_visibility<'db>(
     current_module: Module,
     target_module: Module,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Visibility {
     let db = ctx.db();
     let current_module = current_module.nearest_non_block_module(db);

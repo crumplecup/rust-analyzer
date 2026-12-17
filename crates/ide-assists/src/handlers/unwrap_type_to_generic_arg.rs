@@ -22,9 +22,9 @@ use crate::{AssistContext, Assists};
 //     todo!()
 // }
 // ```
-pub(crate) fn unwrap_type_to_generic_arg(
+pub(crate) fn unwrap_type_to_generic_arg<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let path_type = ctx.find_node_at_offset::<ast::PathType>()?;
 

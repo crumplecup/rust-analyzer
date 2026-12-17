@@ -41,9 +41,9 @@ const SUPPORTED_CALLING_CONVENTIONS: &[&str] = &[
     "unadjusted",
 ];
 
-pub(crate) fn complete_extern_abi(
+pub(crate) fn complete_extern_abi<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     expanded: &ast::String,
 ) -> Option<()> {
     if !expanded.syntax().parent().is_some_and(|it| ast::Abi::can_cast(it.kind())) {

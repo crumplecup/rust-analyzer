@@ -5,9 +5,9 @@ use syntax::ast;
 
 use crate::{Completions, context::CompletionContext, item::CompletionItem};
 
-pub(super) fn complete_repr(
+pub(super) fn complete_repr<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     existing_reprs: &[ast::Expr],
 ) {
     for &ReprCompletion { label, snippet, lookup, collides } in REPR_COMPLETIONS {

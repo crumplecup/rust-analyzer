@@ -8,11 +8,11 @@ use crate::{
     item::Builder,
 };
 
-pub(crate) fn complete_expr_snippet(
+pub(crate) fn complete_expr_snippet<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
-    &PathExprCtx { in_block_expr, .. }: &PathExprCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
+    &PathExprCtx { in_block_expr, .. }: &PathExprCtx<'db>,
 ) {
     if !matches!(path_ctx.qualified, Qualified::No) {
         return;
@@ -48,10 +48,10 @@ macro_rules! $1 {
     }
 }
 
-pub(crate) fn complete_item_snippet(
+pub(crate) fn complete_item_snippet<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     kind: &ItemListKind,
 ) {
     if !matches!(path_ctx.qualified, Qualified::No) {
@@ -117,8 +117,8 @@ macro_rules! $1 {
     }
 }
 
-fn snippet(
-    ctx: &CompletionContext<'_, '_>,
+fn snippet<'db>(
+    ctx: &CompletionContext<'_, 'db>,
     cap: SnippetCap,
     label: &str,
     snippet: &str,
@@ -129,9 +129,9 @@ fn snippet(
     item
 }
 
-fn add_custom_completions(
+fn add_custom_completions<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     cap: SnippetCap,
     scope: SnippetScope,
 ) -> Option<()> {

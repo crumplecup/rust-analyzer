@@ -27,9 +27,9 @@ use crate::{
 //     if let Some(${0:x1}) = x {}
 // }
 // ```
-pub(crate) fn replace_is_method_with_if_let_method(
+pub(crate) fn replace_is_method_with_if_let_method<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let has_cond = ctx.find_node_at_offset::<Either<ast::IfExpr, ast::WhileExpr>>()?;
 

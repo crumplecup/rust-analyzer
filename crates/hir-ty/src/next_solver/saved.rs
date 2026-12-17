@@ -505,7 +505,7 @@ impl SavedTy {
     /// The type as it is saved: where rows are made (a value that is a memo's is being saved) a type that takes enough bytes is a row,
     /// and what holds it is its number.
     pub(crate) fn of(ty: Ty<'_>) -> Option<Self> {
-        let address = ty.interned.as_raw().addr();
+        let address = ty.interned.address();
         match salsa::rows::known::<Ty<'static>>(address) {
             salsa::rows::Known::Row(row) => return Some(Self::Row(row.get())),
             salsa::rows::Known::Inline | salsa::rows::Known::NoRows => return Self::shallow(ty),

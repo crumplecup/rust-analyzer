@@ -47,9 +47,9 @@ use crate::{
 //     let baz2 = &baz;
 // }
 // ```
-pub(crate) fn destructure_struct_binding(
+pub(crate) fn destructure_struct_binding<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let target = ctx.find_node_at_offset::<Target>()?;
     let data = collect_data(target, ctx)?;
@@ -127,8 +127,8 @@ impl AstNode for Target {
     }
 }
 
-fn destructure_struct_binding_impl(
-    ctx: &AssistContext<'_, '_>,
+fn destructure_struct_binding_impl<'db>(
+    ctx: &AssistContext<'_, 'db>,
     builder: &mut SourceChangeBuilder,
     data: &StructEditData,
 ) {
@@ -182,7 +182,7 @@ impl StructEditData {
     }
 }
 
-fn collect_data(target: Target, ctx: &AssistContext<'_, '_>) -> Option<StructEditData> {
+fn collect_data<'db>(target: Target, ctx: &AssistContext<'_, 'db>) -> Option<StructEditData> {
     let ty = target.ty(&ctx.sema)?;
     let hir::Adt::Struct(struct_type) = ty.strip_references().as_adt()? else { return None };
 
@@ -254,8 +254,8 @@ fn collect_data(target: Target, ctx: &AssistContext<'_, '_>) -> Option<StructEdi
     })
 }
 
-fn get_names_in_scope(
-    ctx: &AssistContext<'_, '_>,
+fn get_names_in_scope<'db>(
+    ctx: &AssistContext<'_, 'db>,
     target: &Target,
     usages: &[FileReference],
 ) -> Option<FxHashSet<SmolStr>> {
@@ -278,8 +278,8 @@ fn get_names_in_scope(
     Some(names)
 }
 
-fn destructure_pat(
-    _ctx: &AssistContext<'_, '_>,
+fn destructure_pat<'db>(
+    _ctx: &AssistContext<'_, 'db>,
     editor: &SyntaxEditor,
     data: &StructEditData,
     field_names: &[(SmolStr, SmolStr)],
@@ -322,8 +322,8 @@ fn destructure_pat(
     data.apply_to_destruct(new_pat, editor);
 }
 
-fn generate_field_names(
-    ctx: &AssistContext<'_, '_>,
+fn generate_field_names<'db>(
+    ctx: &AssistContext<'_, 'db>,
     data: &StructEditData,
 ) -> Vec<(SmolStr, SmolStr)> {
     match data.kind {
@@ -360,8 +360,8 @@ fn new_field_name(base_name: SmolStr, names_in_scope: &FxHashSet<SmolStr>) -> Sm
     name
 }
 
-fn update_usages(
-    ctx: &AssistContext<'_, '_>,
+fn update_usages<'db>(
+    ctx: &AssistContext<'_, 'db>,
     editor: &SyntaxEditor,
     data: &StructEditData,
     field_names: &FxHashMap<SmolStr, SmolStr>,
@@ -382,8 +382,8 @@ fn update_usages(
     }
 }
 
-fn build_usage_edit(
-    ctx: &AssistContext<'_, '_>,
+fn build_usage_edit<'db>(
+    ctx: &AssistContext<'_, 'db>,
     make: &SyntaxFactory,
     data: &StructEditData,
     usage: &FileReference,

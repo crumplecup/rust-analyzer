@@ -41,9 +41,9 @@ static KINDS: &[(&str, &str)] = &[
 ];
 static SNIPPET_RETURNS_NON_UNIT: &[&str] = &["format"];
 
-pub(crate) fn add_format_like_completions(
+pub(crate) fn add_format_like_completions<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     dot_receiver: &ast::Expr,
     cap: SnippetCap,
     receiver_text: &ast::String,

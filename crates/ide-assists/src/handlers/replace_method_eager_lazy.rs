@@ -25,9 +25,9 @@ use crate::{AssistContext, Assists, utils::wrap_paren_in_call};
 //     a.unwrap_or_else(|| 2);
 // }
 // ```
-pub(crate) fn replace_with_lazy_method(
+pub(crate) fn replace_with_lazy_method<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let call: ast::MethodCallExpr = ctx.find_node_at_offset()?;
     let scope = ctx.sema.scope(call.syntax())?;
@@ -135,9 +135,9 @@ fn into_closure(param: &Expr, add_param: bool, make: &SyntaxFactory) -> Expr {
 //     a.unwrap_or(2);
 // }
 // ```
-pub(crate) fn replace_with_eager_method(
+pub(crate) fn replace_with_eager_method<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let call: ast::MethodCallExpr = ctx.find_node_at_offset()?;
     let scope = ctx.sema.scope(call.syntax())?;

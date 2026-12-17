@@ -53,7 +53,7 @@ use super::remove_unused_param::range_to_remove;
 //     name + 2
 // }
 // ```
-pub(crate) fn extract_module(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn extract_module<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     if ctx.has_empty_selection() {
         return None;
     }
@@ -273,9 +273,9 @@ fn extract_child_target(
 }
 
 impl Module {
-    fn get_usages_and_record_fields(
+    fn get_usages_and_record_fields<'db>(
         &self,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         replace_range: TextRange,
     ) -> (FxHashMap<FileId, Vec<(TextRange, String)>>, Vec<SyntaxNode>, FxHashMap<TextSize, ast::Use>)
     {
@@ -506,10 +506,10 @@ impl Module {
         }
     }
 
-    fn resolve_imports(
+    fn resolve_imports<'db>(
         &mut self,
         module: Option<ast::Module>,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         make: &SyntaxFactory,
     ) -> Vec<TextRange> {
         let mut imports_to_remove = vec![];
@@ -750,9 +750,9 @@ fn check_intersection_and_push(
     import_paths_to_be_removed.push(import_path);
 }
 
-fn check_def_in_mod_and_out_sel(
-    def: Definition<'_>,
-    ctx: &AssistContext<'_, '_>,
+fn check_def_in_mod_and_out_sel<'db>(
+    def: Definition<'db>,
+    ctx: &AssistContext<'_, 'db>,
     curr_parent_module: &Option<ast::Module>,
     selection_range: TextRange,
     curr_file_id: FileId,

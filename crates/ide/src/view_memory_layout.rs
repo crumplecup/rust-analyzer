@@ -104,10 +104,10 @@ pub(crate) fn view_memory_layout(
         _ => return None,
     };
 
-    fn read_layout(
+    fn read_layout<'db>(
         nodes: &mut Vec<MemoryLayoutNode>,
-        db: &RootDatabase,
-        ty: &Type<'_>,
+        db: &'db RootDatabase,
+        ty: &Type<'db>,
         layout: &Layout<'_>,
         parent_idx: usize,
         display_target: DisplayTarget,

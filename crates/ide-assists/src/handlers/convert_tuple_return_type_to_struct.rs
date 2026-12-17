@@ -49,9 +49,9 @@ use crate::assist_context::{AssistContext, Assists};
 //     FooResult(1, 2, 3)
 // }
 // ```
-pub(crate) fn convert_tuple_return_type_to_struct(
+pub(crate) fn convert_tuple_return_type_to_struct<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let ret_type = ctx.find_node_at_offset::<ast::RetType>()?;
     let type_ref = ret_type.ty()?;
@@ -102,9 +102,9 @@ pub(crate) fn convert_tuple_return_type_to_struct(
 }
 
 /// Replaces tuple usages with the corresponding tuple struct pattern.
-fn replace_usages(
+fn replace_usages<'db>(
     edit: &mut SourceChangeBuilder,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     usages: &UsageSearchResult,
     struct_name: &str,
     target_module: &hir::Module,
@@ -175,9 +175,9 @@ fn node_to_pats(node: SyntaxNode) -> Option<Vec<ast::Pat>> {
     }
 }
 
-fn augment_references_with_imports(
+fn augment_references_with_imports<'db>(
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     references: &[FileReference],
     struct_name: &str,
     target_module: &hir::Module,
@@ -229,10 +229,10 @@ fn augment_references_with_imports(
 }
 
 // Adds the definition of the tuple struct before the parent function.
-fn add_tuple_struct_def(
+fn add_tuple_struct_def<'db>(
     edit: &mut SourceChangeBuilder,
     syntax_factory: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     usages: &UsageSearchResult,
     parent: &SyntaxNode,
     tuple_ty: &ast::TupleType,

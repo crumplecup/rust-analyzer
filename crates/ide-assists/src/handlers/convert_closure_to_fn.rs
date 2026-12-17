@@ -51,7 +51,10 @@ use crate::assist_context::{AssistContext, Assists};
 //     closure("abc", &mut s);
 // }
 // ```
-pub(crate) fn convert_closure_to_fn(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn convert_closure_to_fn<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let closure = ctx.find_node_at_offset::<ast::ClosureExpr>()?;
     if ctx.find_node_at_offset::<ast::Expr>() != Some(ast::Expr::ClosureExpr(closure.clone())) {
         // Not inside the parameter list.
@@ -348,9 +351,9 @@ pub(crate) fn convert_closure_to_fn(acc: &mut Assists, ctx: &AssistContext<'_, '
     Some(())
 }
 
-fn compute_closure_type_params(
+fn compute_closure_type_params<'db>(
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     mentioned_generic_params: FxHashSet<hir::GenericParam>,
     closure: &ast::ClosureExpr,
 ) -> (Option<ast::GenericParamList>, Option<ast::WhereClause>) {
@@ -532,10 +535,10 @@ fn wrap_capture_in_deref_if_needed(
     make.expr_prefix(T![*], capture_name).into()
 }
 
-fn capture_as_arg(
+fn capture_as_arg<'db>(
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
-    capture: &ClosureCapture<'_>,
+    ctx: &AssistContext<'_, 'db>,
+    capture: &ClosureCapture<'db>,
 ) -> ast::Expr {
     let place = parse_expr_from_str(
         &capture.display_place_source_code(ctx.db(), ctx.edition()),
@@ -555,9 +558,9 @@ fn capture_as_arg(
     make.expr_ref(place, needs_mut)
 }
 
-fn handle_calls(
+fn handle_calls<'db>(
     builder: &mut SourceChangeBuilder,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     closure_name: Option<&ast::IdentPat>,
     captures_as_args: &[ast::Expr],
     closure: &ast::ClosureExpr,
@@ -597,9 +600,9 @@ fn handle_calls(
     }
 }
 
-fn handle_call(
+fn handle_call<'db>(
     builder: &mut SourceChangeBuilder,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     closure_ref: ast::Expr,
     captures_as_args: &[ast::Expr],
 ) -> Option<()> {

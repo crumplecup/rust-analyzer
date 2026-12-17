@@ -24,9 +24,9 @@ use crate::{AssistContext, AssistId, Assists};
 // ```
 // fn new(location: impl AsRef<Path>) -> Self {}
 // ```
-pub(crate) fn replace_named_generic_with_impl(
+pub(crate) fn replace_named_generic_with_impl<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     // finds `<P: AsRef<Path>>`
     let type_param = ctx.find_node_at_offset::<ast::TypeParam>()?;

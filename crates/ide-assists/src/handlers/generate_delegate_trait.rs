@@ -86,9 +86,9 @@ use syntax::{
 //     }
 // }
 // ```
-pub(crate) fn generate_delegate_trait(
+pub(crate) fn generate_delegate_trait<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     if !ctx.config.code_action_grouping {
         return None;
@@ -120,8 +120,8 @@ struct Field {
 }
 
 impl Field {
-    pub(crate) fn new(
-        ctx: &AssistContext<'_, '_>,
+    pub(crate) fn new<'db>(
+        ctx: &AssistContext<'_, 'db>,
         f: Either<ast::RecordField, (ast::TupleField, ast::TupleFieldList)>,
     ) -> Option<Field> {
         let db = ctx.sema.db;
@@ -205,7 +205,12 @@ impl Struct {
         Some(Struct { name, strukt: s })
     }
 
-    pub(crate) fn delegate(&self, field: Field, acc: &mut Assists, ctx: &AssistContext<'_, '_>) {
+    pub(crate) fn delegate<'db>(
+        &self,
+        field: Field,
+        acc: &mut Assists,
+        ctx: &AssistContext<'_, 'db>,
+    ) {
         let db = ctx.db();
 
         for (index, delegee) in field.impls.iter().enumerate() {
@@ -251,8 +256,8 @@ impl Struct {
     }
 }
 
-fn generate_impl(
-    ctx: &AssistContext<'_, '_>,
+fn generate_impl<'db>(
+    ctx: &AssistContext<'_, 'db>,
     strukt: &Struct,
     field_ty: &ast::Type,
     field_name: &str,
@@ -415,8 +420,8 @@ fn generate_impl(
     }
 }
 
-fn transform_impl<N: ast::AstNode>(
-    ctx: &AssistContext<'_, '_>,
+fn transform_impl<'db, N: ast::AstNode>(
+    ctx: &AssistContext<'_, 'db>,
     strukt: &ast::Struct,
     old_impl: &ast::Impl,
     args: &Option<GenericArgList>,
@@ -643,8 +648,8 @@ fn generate_args_for_impl(
     (result, trait_params)
 }
 
-fn rename_strukt_args<N>(
-    ctx: &AssistContext<'_, '_>,
+fn rename_strukt_args<'db, N>(
+    ctx: &AssistContext<'_, 'db>,
     strukt: &ast::Struct,
     item: &N,
     args: &GenericArgList,
@@ -660,7 +665,7 @@ where
     N::cast(transform.apply(item.syntax()))
 }
 
-fn has_self_type(trait_: hir::Trait, ctx: &AssistContext<'_, '_>) -> bool {
+fn has_self_type<'db>(trait_: hir::Trait, ctx: &AssistContext<'_, 'db>) -> bool {
     ctx.sema
         .source(trait_)
         .and_then(|src| {

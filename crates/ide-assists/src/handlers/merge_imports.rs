@@ -27,7 +27,7 @@ use crate::{
 // ```
 // use std::{fmt::Formatter, io};
 // ```
-pub(crate) fn merge_imports(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn merge_imports<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     let (target, editor) = if ctx.has_empty_selection() {
         // Merge a neighbor
         cov_mark::hit!(merge_with_use_item_neighbors);

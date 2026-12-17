@@ -22,12 +22,12 @@ use syntax::SyntaxNodePtr;
 
 use crate::display::{ClosureStyle, DisplayTarget, HirDisplay};
 
-#[extension(pub trait MirLowerErrorPretty)]
-impl MirLowerError<'_> {
+#[extension(pub trait MirLowerErrorPretty<'db>)]
+impl<'db> MirLowerError<'db> {
     fn pretty_print(
         &self,
         f: &mut String,
-        db: &dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         span_formatter: impl Fn(FileId, TextRange) -> String,
         display_target: DisplayTarget,
     ) -> std::result::Result<(), std::fmt::Error> {
@@ -107,12 +107,12 @@ impl MirLowerError<'_> {
     }
 }
 
-#[extension(pub trait MirEvalErrorPretty)]
-impl MirEvalError<'_> {
+#[extension(pub trait MirEvalErrorPretty<'db>)]
+impl<'db> MirEvalError<'db> {
     fn pretty_print(
         &self,
         f: &mut String,
-        db: &dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         span_formatter: impl Fn(FileId, TextRange) -> String,
         display_target: DisplayTarget,
     ) -> std::result::Result<(), std::fmt::Error> {
@@ -248,12 +248,12 @@ impl MirEvalError<'_> {
     }
 }
 
-#[extension(pub trait ConstEvalErrorPretty)]
-impl ConstEvalError<'_> {
+#[extension(pub trait ConstEvalErrorPretty<'db>)]
+impl<'db> ConstEvalError<'db> {
     fn pretty_print(
         &self,
         f: &mut String,
-        db: &dyn HirDatabase,
+        db: &'db dyn HirDatabase,
         span_formatter: impl Fn(span::FileId, span::TextRange) -> String,
         display_target: DisplayTarget,
     ) -> std::result::Result<(), std::fmt::Error> {

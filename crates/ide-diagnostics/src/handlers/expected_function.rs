@@ -5,9 +5,9 @@ use crate::{Diagnostic, DiagnosticCode, DiagnosticsContext};
 // Diagnostic: expected-function
 //
 // This diagnostic is triggered if a call is made on something that is not callable.
-pub(crate) fn expected_function(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::ExpectedFunction<'_>,
+pub(crate) fn expected_function<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::ExpectedFunction<'db>,
 ) -> Diagnostic {
     Diagnostic::new_with_syntax_node_ptr(
         ctx,

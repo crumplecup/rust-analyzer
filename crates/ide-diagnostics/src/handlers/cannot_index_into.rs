@@ -6,9 +6,9 @@ use crate::{Diagnostic, DiagnosticCode, DiagnosticsContext};
 //
 // This diagnostic is triggered if indexing is used on a type that cannot be
 // indexed.
-pub(crate) fn cannot_index_into(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::CannotIndexInto<'_>,
+pub(crate) fn cannot_index_into<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::CannotIndexInto<'db>,
 ) -> Diagnostic {
     Diagnostic::new_with_syntax_node_ptr(
         ctx,

@@ -12,9 +12,9 @@ use syntax::{AstNode, SyntaxKind, ast};
 use crate::{CompletionItem, Completions, context::CompletionContext};
 
 /// Complete mod declaration, i.e. `mod $0;`
-pub(crate) fn complete_mod(
+pub(crate) fn complete_mod<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     mod_under_caret: &ast::Module,
 ) -> Option<()> {
     if mod_under_caret.item_list().is_some() {

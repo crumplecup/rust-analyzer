@@ -13,9 +13,9 @@ use crate::{
     context::{DotAccess, DotAccessExprCtx, DotAccessKind, PatternContext},
 };
 
-pub(crate) fn complete_record_pattern_fields(
+pub(crate) fn complete_record_pattern_fields<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     pattern_ctx: &PatternContext,
 ) {
     if let PatternContext { record_pat: Some(record_pat), .. } = pattern_ctx {
@@ -40,9 +40,9 @@ pub(crate) fn complete_record_pattern_fields(
     }
 }
 
-pub(crate) fn complete_record_expr_fields(
+pub(crate) fn complete_record_expr_fields<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     record_expr: &ast::RecordExpr,
     &dot_prefix: &bool,
 ) {
@@ -90,10 +90,10 @@ pub(crate) fn complete_record_expr_fields(
     complete_fields(acc, ctx, missing_fields);
 }
 
-pub(crate) fn add_default_update(
+pub(crate) fn add_default_update<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    ty: Option<&hir::TypeInfo<'_>>,
+    ctx: &CompletionContext<'_, 'db>,
+    ty: Option<&hir::TypeInfo<'db>>,
 ) {
     let default_trait = ctx.famous_defs().core_default_Default();
     let impls_default_trait = default_trait
@@ -125,10 +125,10 @@ pub(crate) fn add_default_update(
     }
 }
 
-fn complete_fields(
+fn complete_fields<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    missing_fields: Vec<(hir::Field, hir::Type<'_>)>,
+    ctx: &CompletionContext<'_, 'db>,
+    missing_fields: Vec<(hir::Field, hir::Type<'db>)>,
 ) {
     for (field, ty) in missing_fields {
         // This should call something else, we shouldn't be synthesizing a DotAccess here

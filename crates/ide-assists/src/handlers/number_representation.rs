@@ -15,9 +15,9 @@ const MIN_NUMBER_OF_DIGITS_TO_FORMAT: usize = 5;
 // ```
 // const _: i32 = 1_012_345;
 // ```
-pub(crate) fn reformat_number_literal(
+pub(crate) fn reformat_number_literal<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let literal = ctx.find_node_at_offset::<ast::Literal>()?;
     let literal = match literal.kind() {

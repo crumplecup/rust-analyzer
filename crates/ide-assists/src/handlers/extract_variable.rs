@@ -71,7 +71,7 @@ use crate::{
 //     VAR_NAME * 4;
 // }
 // ```
-pub(crate) fn extract_variable(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn extract_variable<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     let node = if ctx.has_empty_selection() {
         if let Some(t) = ctx.token_at_offset().find(|it| it.kind() == T![;]) {
             t.parent().and_then(ast::ExprStmt::cast)?.syntax().clone()
@@ -350,8 +350,8 @@ fn peel_parens(mut expr: ast::Expr) -> ast::Expr {
     expr
 }
 
-fn source_expr(
-    ctx: &AssistContext<'_, '_>,
+fn source_expr<'db>(
+    ctx: &AssistContext<'_, 'db>,
     range: RangeInclusive<SyntaxElement>,
 ) -> Option<ast::Expr> {
     let range = range.start().text_range().cover(range.end().text_range());
@@ -361,7 +361,9 @@ fn source_expr(
 
 /// Check whether the node is a valid expression which can be extracted to a variable.
 /// In general that's true for any expression, but in some cases that would produce invalid code.
-fn valid_target_expr(ctx: &AssistContext<'_, '_>) -> impl Fn(SyntaxNode) -> Option<ast::Expr> {
+fn valid_target_expr<'db>(
+    ctx: &AssistContext<'_, 'db>,
+) -> impl Fn(SyntaxNode) -> Option<ast::Expr> {
     let selection = ctx.selection_trimmed();
     move |node| match node.kind() {
         SyntaxKind::LOOP_EXPR | SyntaxKind::LET_EXPR => None,
@@ -415,9 +417,9 @@ impl ExtractionKind {
         }
     }
 
-    fn get_name_and_expr(
+    fn get_name_and_expr<'db>(
         &self,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         to_extract: &ast::Expr,
     ) -> (String, SyntaxNode) {
         // We only do this sort of extraction for fields because they should have lowercase names
@@ -450,7 +452,7 @@ impl ExtractionKind {
     }
 }
 
-fn get_literal_name(ctx: &AssistContext<'_, '_>, expr: &ast::Expr) -> Option<String> {
+fn get_literal_name<'db>(ctx: &AssistContext<'_, 'db>, expr: &ast::Expr) -> Option<String> {
     let ast::Expr::Literal(literal) = expr else {
         return None;
     };
@@ -546,7 +548,10 @@ impl Anchor {
     }
 }
 
-fn like_const_value(ctx: &AssistContext<'_, '_>, path_resolution: hir::PathResolution<'_>) -> bool {
+fn like_const_value<'db>(
+    ctx: &AssistContext<'_, 'db>,
+    path_resolution: hir::PathResolution<'db>,
+) -> bool {
     let db = ctx.db();
     let adt_like_const_value = |adt: Option<hir::Adt>| matches!(adt, Some(hir::Adt::Struct(s)) if s.kind(db) == hir::StructKind::Unit);
     match path_resolution {

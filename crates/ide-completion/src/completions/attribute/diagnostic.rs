@@ -7,9 +7,9 @@ use crate::{CompletionItem, Completions, context::CompletionContext};
 
 use super::AttrCompletion;
 
-pub(super) fn complete_on_unimplemented(
+pub(super) fn complete_on_unimplemented<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     existing_keys: &[ast::Expr],
 ) {
     for attr in ATTRIBUTE_ARGS {

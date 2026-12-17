@@ -33,7 +33,10 @@ use crate::{
 //     (1 + 2) * 4;
 // }
 // ```
-pub(crate) fn inline_local_variable(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn inline_local_variable<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let file_id = ctx.file_id();
     let source = ctx.source_file().syntax();
     let range = ctx.selection_trimmed();

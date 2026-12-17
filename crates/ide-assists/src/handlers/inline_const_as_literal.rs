@@ -22,9 +22,9 @@ use crate::{AssistContext, AssistId, Assists};
 //     "Hello, World!"
 // }
 // ```
-pub(crate) fn inline_const_as_literal(
+pub(crate) fn inline_const_as_literal<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let variable = ctx.find_node_at_offset::<ast::PathExpr>()?;
 
@@ -59,9 +59,9 @@ pub(crate) fn inline_const_as_literal(
     None
 }
 
-fn validate_type_recursively(
-    ctx: &AssistContext<'_, '_>,
-    ty_hir: Option<&hir::Type<'_>>,
+fn validate_type_recursively<'db>(
+    ctx: &AssistContext<'_, 'db>,
+    ty_hir: Option<&hir::Type<'db>>,
     refed: bool,
     fuel: i32,
 ) -> Option<()> {

@@ -26,9 +26,9 @@ use crate::{
 //     let a: i32 = make();
 // }
 // ```
-pub(crate) fn replace_turbofish_with_explicit_type(
+pub(crate) fn replace_turbofish_with_explicit_type<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let let_stmt = ctx.find_node_at_offset::<LetStmt>()?;
 

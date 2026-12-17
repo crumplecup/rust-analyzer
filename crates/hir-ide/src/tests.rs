@@ -78,12 +78,12 @@ fn leaf_variables_keep_their_interned_identity() {
     for index in [0, 127, 128, 255, 256, 1023, 1024] {
         let ty_vid = TyVid::from_usize(index);
         let infer = InferTy::TyVar(ty_vid);
-        let ty = Ty::new_leaked(TyKind::Infer(infer));
+        let ty = Ty::new_leaked(TyKind::Infer(infer)).shrink();
         assert_eq!(Ty::new_var(interner, ty_vid), ty);
         assert_eq!(Ty::new_infer(interner, infer), ty);
 
         let region_vid = RegionVid::from_usize(index);
-        let region = Region::new_leaked(RegionKind::ReVar(region_vid));
+        let region = Region::new_leaked(RegionKind::ReVar(region_vid)).shrink();
         assert_eq!(Region::new_var(interner, region_vid), region);
 
         let var = BoundVar::from_usize(index);
@@ -92,14 +92,16 @@ fn leaf_variables_keep_their_interned_identity() {
             Ty::new_leaked(TyKind::Bound(
                 BoundVarIndexKind::Canonical,
                 BoundTy { var, kind: BoundTyKind::Anon },
-            )),
+            ))
+            .shrink(),
         );
         assert_eq!(
             Region::new_canonical_bound(interner, var),
             Region::new_leaked(RegionKind::ReBound(
                 BoundVarIndexKind::Canonical,
                 BoundRegion { var, kind: BoundRegionKind::Anon },
-            )),
+            ))
+            .shrink(),
         );
     }
 }
@@ -468,11 +470,9 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
     crate::attach_db(&db, || {
         let mut buf = String::new();
 
-        let mut infer_def = |inference_result: &InferenceResult<'_>,
-                             store: &ExpressionStore,
-                             source_map: &ExpressionStoreSourceMap,
-                             self_param: Option<(BindingId, Option<InFile<SelfParamPtr>>)>,
-                             krate: Crate| {
+        let defs = infer_defs(&db, &[file_id]);
+        for (def, store, source_map, _root_expr, self_param, krate) in defs {
+            let inference_result = InferenceResult::of(&db, def);
             let display_target = DisplayTarget::from_crate(&db, krate);
             let mut types: Vec<(InFile<SyntaxNode>, Ty<'_>)> = Vec::new();
             let type_mismatch_for_node = inference_result
@@ -567,12 +567,6 @@ fn infer_with_mismatches(content: &str, include_mismatches: bool) -> String {
                     );
                 }
             }
-        };
-
-        let defs = infer_defs(&db, &[file_id]);
-        for (def, store, source_map, _root_expr, self_param, krate) in defs {
-            let infer = InferenceResult::of(&db, def);
-            infer_def(infer, store, source_map, self_param, krate);
         }
 
         buf.truncate(buf.trim_end().len());

@@ -40,9 +40,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn generate_enum_is_method(
+pub(crate) fn generate_enum_is_method<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let variant = ctx.find_node_at_offset::<ast::Variant>()?;
     let parent_enum = ast::Adt::Enum(variant.parent_enum());

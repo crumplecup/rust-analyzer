@@ -38,7 +38,10 @@ use crate::{AssistContext, AssistId, Assists, utils};
 //     }
 // }
 // ```
-pub(crate) fn add_missing_match_arms(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn add_missing_match_arms<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let match_expr = ctx.find_node_at_offset_with_descend::<ast::MatchExpr>()?;
     let match_arm_list = match_expr.match_arm_list()?;
     let arm_list_range = ctx.sema.original_range_opt(match_arm_list.syntax())?;
@@ -311,8 +314,8 @@ pub(crate) fn add_missing_match_arms(acc: &mut Assists, ctx: &AssistContext<'_, 
     )
 }
 
-fn cursor_at_trivial_match_arm_list(
-    ctx: &AssistContext<'_, '_>,
+fn cursor_at_trivial_match_arm_list<'db>(
+    ctx: &AssistContext<'_, 'db>,
     match_expr: &MatchExpr,
     match_arm_list: &MatchArmList,
 ) -> Option<()> {
@@ -366,7 +369,7 @@ struct ArmsEdit {
 }
 
 impl ArmsEdit {
-    fn remove_wildcard_arms(&mut self, ctx: &AssistContext<'_, '_>, editor: &SyntaxEditor) {
+    fn remove_wildcard_arms<'db>(&mut self, ctx: &AssistContext<'_, 'db>, editor: &SyntaxEditor) {
         for arm in self.match_arm_list.arms() {
             if !matches!(arm.pat(), Some(Pat::WildcardPat(_))) {
                 self.last_arm = Some(arm);
@@ -424,9 +427,9 @@ impl ArmsEdit {
         }
     }
 
-    fn add_comma_after_last_arm(
+    fn add_comma_after_last_arm<'db>(
         &self,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         make: &SyntaxFactory,
         editor: &SyntaxEditor,
     ) {
@@ -439,9 +442,9 @@ impl ArmsEdit {
         }
     }
 
-    fn cover_edit_range(
+    fn cover_edit_range<'db>(
         &self,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         node: &impl AstNode,
     ) -> Option<std::ops::RangeInclusive<syntax::SyntaxElement>> {
         let range = ctx.sema.original_range_opt(node.syntax())?;
@@ -506,11 +509,11 @@ impl ExtendedVariant {
 }
 
 impl ExtendedEnum {
-    fn enum_(
-        db: &RootDatabase,
+    fn enum_<'db>(
+        db: &'db RootDatabase,
         enum_: hir::Enum,
-        enum_ty: &hir::Type<'_>,
-        self_ty: Option<&hir::Type<'_>>,
+        enum_ty: &hir::Type<'db>,
+        self_ty: Option<&hir::Type<'db>>,
     ) -> Self {
         ExtendedEnum::Enum {
             enum_,
@@ -541,10 +544,10 @@ impl ExtendedEnum {
     }
 }
 
-fn resolve_enum_def(
-    sema: &Semantics<'_, RootDatabase>,
+fn resolve_enum_def<'db>(
+    sema: &Semantics<'db, RootDatabase>,
     expr: &ast::Expr,
-    self_ty: Option<&hir::Type<'_>>,
+    self_ty: Option<&hir::Type<'db>>,
 ) -> Option<ExtendedEnum> {
     sema.type_of_expr(expr)?.adjusted().autoderef(sema.db).find_map(|ty| match ty.as_adt() {
         Some(Adt::Enum(e)) => Some(ExtendedEnum::enum_(sema.db, e, &ty, self_ty)),
@@ -552,10 +555,10 @@ fn resolve_enum_def(
     })
 }
 
-fn resolve_tuple_of_enum_def(
-    sema: &Semantics<'_, RootDatabase>,
+fn resolve_tuple_of_enum_def<'db>(
+    sema: &Semantics<'db, RootDatabase>,
     expr: &ast::Expr,
-    self_ty: Option<&hir::Type<'_>>,
+    self_ty: Option<&hir::Type<'db>>,
 ) -> Option<Vec<ExtendedEnum>> {
     sema.type_of_expr(expr)?
         .adjusted()
@@ -576,10 +579,10 @@ fn resolve_tuple_of_enum_def(
         .filter(|list| !list.is_empty())
 }
 
-fn resolve_array_of_enum_def(
-    sema: &Semantics<'_, RootDatabase>,
+fn resolve_array_of_enum_def<'db>(
+    sema: &Semantics<'db, RootDatabase>,
     expr: &ast::Expr,
-    self_ty: Option<&hir::Type<'_>>,
+    self_ty: Option<&hir::Type<'db>>,
 ) -> Option<(ExtendedEnum, usize)> {
     sema.type_of_expr(expr)?.adjusted().as_array(sema.db).and_then(|(ty, len)| {
         ty.autoderef(sema.db).find_map(|ty| match ty.as_adt() {
@@ -589,8 +592,8 @@ fn resolve_array_of_enum_def(
     })
 }
 
-fn build_pat(
-    ctx: &AssistContext<'_, '_>,
+fn build_pat<'db>(
+    ctx: &AssistContext<'_, 'db>,
     make: &SyntaxFactory,
     module: hir::Module,
     var: ExtendedVariant,

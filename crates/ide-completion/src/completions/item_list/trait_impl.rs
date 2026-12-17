@@ -62,33 +62,33 @@ enum ImplCompletionKind {
     Const,
 }
 
-pub(crate) fn complete_trait_impl_const(
+pub(crate) fn complete_trait_impl_const<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     name: &Option<ast::Name>,
 ) -> Option<()> {
     complete_trait_impl_name(acc, ctx, name, ImplCompletionKind::Const)
 }
 
-pub(crate) fn complete_trait_impl_type_alias(
+pub(crate) fn complete_trait_impl_type_alias<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     name: &Option<ast::Name>,
 ) -> Option<()> {
     complete_trait_impl_name(acc, ctx, name, ImplCompletionKind::TypeAlias)
 }
 
-pub(crate) fn complete_trait_impl_fn(
+pub(crate) fn complete_trait_impl_fn<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     name: &Option<ast::Name>,
 ) -> Option<()> {
     complete_trait_impl_name(acc, ctx, name, ImplCompletionKind::Fn)
 }
 
-fn complete_trait_impl_name(
+fn complete_trait_impl_name<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     name: &Option<ast::Name>,
     kind: ImplCompletionKind,
 ) -> Option<()> {
@@ -128,10 +128,10 @@ fn complete_trait_impl_name(
     Some(())
 }
 
-pub(crate) fn complete_trait_impl_item_by_name(
+pub(crate) fn complete_trait_impl_item_by_name<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     name_ref: &Option<ast::NameRef>,
     impl_: &Option<ast::Impl>,
 ) {
@@ -155,9 +155,9 @@ pub(crate) fn complete_trait_impl_item_by_name(
     }
 }
 
-fn complete_trait_impl(
+fn complete_trait_impl<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     kind: ImplCompletionKind,
     replacement_range: TextRange,
     impl_def: &ast::Impl,
@@ -191,9 +191,9 @@ fn complete_trait_impl(
     }
 }
 
-fn add_function_impl(
+fn add_function_impl<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     replacement_range: TextRange,
     func: hir::Function,
     impl_def: hir::Impl,
@@ -221,9 +221,9 @@ fn add_function_impl(
     }
 }
 
-fn add_function_impl_(
+fn add_function_impl_<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     replacement_range: TextRange,
     func: hir::Function,
     impl_def: hir::Impl,
@@ -287,8 +287,8 @@ enum AsyncSugaring {
 }
 
 /// Transform a relevant associated item to inline generics from the impl, remove attrs and docs, etc.
-fn get_transformed_assoc_item(
-    ctx: &CompletionContext<'_, '_>,
+fn get_transformed_assoc_item<'db>(
+    ctx: &CompletionContext<'_, 'db>,
     assoc_item: ast::AssocItem,
     impl_def: hir::Impl,
     macro_file: Option<MacroCallId>,
@@ -318,8 +318,8 @@ fn get_transformed_assoc_item(
 }
 
 /// Transform a relevant associated item to inline generics from the impl, remove attrs and docs, etc.
-fn get_transformed_fn(
-    ctx: &CompletionContext<'_, '_>,
+fn get_transformed_fn<'db>(
+    ctx: &CompletionContext<'_, 'db>,
     fn_: ast::Fn,
     impl_def: hir::Impl,
     async_: AsyncSugaring,
@@ -400,9 +400,9 @@ fn get_transformed_fn(
     ast::Fn::cast(editor.finish().new_root().clone())
 }
 
-fn add_type_alias_impl(
+fn add_type_alias_impl<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     replacement_range: TextRange,
     type_alias: hir::TypeAlias,
     impl_def: hir::Impl,
@@ -488,9 +488,9 @@ fn add_type_alias_impl(
     }
 }
 
-fn add_const_impl(
+fn add_const_impl<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     replacement_range: TextRange,
     const_: hir::Const,
     impl_def: hir::Impl,
@@ -553,8 +553,8 @@ fn make_const_compl_syntax(const_: &ast::Const) -> SmolStr {
     format_smolstr!("{} =", syntax.trim_end())
 }
 
-fn function_declaration(
-    ctx: &CompletionContext<'_, '_>,
+fn function_declaration<'db>(
+    ctx: &CompletionContext<'_, 'db>,
     node: &ast::Fn,
     macro_file: Option<MacroCallId>,
 ) -> String {

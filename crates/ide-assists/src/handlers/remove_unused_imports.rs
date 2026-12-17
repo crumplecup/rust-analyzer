@@ -33,7 +33,10 @@ use crate::{AssistContext, AssistId, Assists};
 // mod foo {
 // }
 // ```
-pub(crate) fn remove_unused_imports(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn remove_unused_imports<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     // First, grab the uses that intersect with the current selection.
     let selected_el = match ctx.covering_element() {
         syntax::NodeOrToken::Node(n) => n,
@@ -136,11 +139,11 @@ pub(crate) fn remove_unused_imports(acc: &mut Assists, ctx: &AssistContext<'_, '
     }
 }
 
-fn is_path_per_ns_unused_in_scope(
-    ctx: &AssistContext<'_, '_>,
+fn is_path_per_ns_unused_in_scope<'db>(
+    ctx: &AssistContext<'_, 'db>,
     u: &ast::UseTree,
     scope: &[SearchScope],
-    path: &PathResolutionPerNs<'_>,
+    path: &PathResolutionPerNs<'db>,
 ) -> bool {
     if let Some(PathResolution::Def(ModuleDef::Trait(ref t))) = path.type_ns {
         if is_trait_unused_in_scope(ctx, u, scope, t) {
@@ -155,11 +158,11 @@ fn is_path_per_ns_unused_in_scope(
     }
 }
 
-fn is_path_unused_in_scope(
-    ctx: &AssistContext<'_, '_>,
+fn is_path_unused_in_scope<'db>(
+    ctx: &AssistContext<'_, 'db>,
     u: &ast::UseTree,
     scope: &[SearchScope],
-    path: &[Option<PathResolution<'_>>],
+    path: &[Option<PathResolution<'db>>],
 ) -> bool {
     !path
         .iter()
@@ -171,8 +174,8 @@ fn is_path_unused_in_scope(
         .any(|def| used_once_in_scope(ctx, def, u.rename(), scope))
 }
 
-fn is_trait_unused_in_scope(
-    ctx: &AssistContext<'_, '_>,
+fn is_trait_unused_in_scope<'db>(
+    ctx: &AssistContext<'_, 'db>,
     u: &ast::UseTree,
     scope: &[SearchScope],
     t: &hir::Trait,

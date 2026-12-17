@@ -27,9 +27,9 @@ use crate::{AssistContext, AssistId, Assists};
 //     let Bar { y, z } = bar;
 // }
 // ```
-fn expand_record_rest_pattern(
+fn expand_record_rest_pattern<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     record_pat: ast::RecordPat,
     rest_pat: ast::RestPat,
 ) -> Option<()> {
@@ -91,9 +91,9 @@ fn expand_record_rest_pattern(
 //     let Bar(_0, _1) = bar;
 // }
 // ```
-fn expand_tuple_struct_rest_pattern(
+fn expand_tuple_struct_rest_pattern<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     pat: ast::TupleStructPat,
     rest_pat: ast::RestPat,
 ) -> Option<()> {
@@ -164,9 +164,9 @@ fn expand_tuple_struct_rest_pattern(
 //     let (ch, _1, _2) = bar;
 // }
 // ```
-fn expand_tuple_rest_pattern(
+fn expand_tuple_rest_pattern<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     pat: ast::TuplePat,
     rest_pat: ast::RestPat,
 ) -> Option<()> {
@@ -226,9 +226,9 @@ fn expand_tuple_rest_pattern(
 //     let [first, _1, _2] = bar;
 // }
 // ```
-fn expand_slice_rest_pattern(
+fn expand_slice_rest_pattern<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     pat: ast::SlicePat,
     rest_pat: ast::RestPat,
 ) -> Option<()> {
@@ -272,7 +272,10 @@ fn expand_slice_rest_pattern(
     )
 }
 
-pub(crate) fn expand_rest_pattern(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn expand_rest_pattern<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let rest_pat = ctx.find_node_at_offset::<ast::RestPat>()?;
     let parent = rest_pat.syntax().parent()?;
     match_ast! {
@@ -286,11 +289,11 @@ pub(crate) fn expand_rest_pattern(acc: &mut Assists, ctx: &AssistContext<'_, '_>
     }
 }
 
-fn gen_unnamed_pat(
-    ctx: &AssistContext<'_, '_>,
+fn gen_unnamed_pat<'db>(
+    ctx: &AssistContext<'_, 'db>,
     make: &SyntaxFactory,
     name_gen: &mut NameGenerator,
-    ty: &hir::Type<'_>,
+    ty: &hir::Type<'db>,
     index: usize,
 ) -> ast::Pat {
     make.ident_pat(

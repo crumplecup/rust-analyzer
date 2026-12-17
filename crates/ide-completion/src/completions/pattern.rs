@@ -10,9 +10,9 @@ use crate::{
 };
 
 /// Completes constants and paths in unqualified patterns.
-pub(crate) fn complete_pattern(
+pub(crate) fn complete_pattern<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     pattern_ctx: &PatternContext,
 ) {
     let mut add_keyword = |kw, snippet| acc.add_keyword_snippet(ctx, kw, snippet);
@@ -127,10 +127,10 @@ pub(crate) fn complete_pattern(
     });
 }
 
-pub(crate) fn complete_pattern_path(
+pub(crate) fn complete_pattern_path<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'db>,
 ) {
     match qualified {
         Qualified::With { resolution: Some(resolution), super_chain_len, .. } => {

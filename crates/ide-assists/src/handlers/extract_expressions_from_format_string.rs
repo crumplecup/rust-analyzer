@@ -28,9 +28,9 @@ use syntax::{
 // }
 // ```
 
-pub(crate) fn extract_expressions_from_format_string(
+pub(crate) fn extract_expressions_from_format_string<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let fmt_string = ctx.find_token_at_offset::<ast::String>()?;
     let tt = fmt_string.syntax().parent().and_then(ast::TokenTree::cast)?;

@@ -1,21 +1,20 @@
 //! Things related to regions.
 
 use hir_def::LifetimeParamId;
-use intern::{Interned, InternedRef, impl_internable};
+use intern::{PoolRef, impl_pooled};
 use macros::GenericTypeVisitable;
 use rustc_type_ir::{
-    BoundVarIndexKind, DebruijnIndex, Flags, GenericTypeVisitable, INNERMOST, RegionVid, TypeFlags,
-    TypeFoldable, TypeVisitable,
+    BoundVarIndexKind, DebruijnIndex, Flags, INNERMOST, RegionVid, TypeFlags, TypeFoldable,
+    TypeVisitable,
     inherent::{IntoKind, SliceLike},
     relate::Relate,
 };
 
 use crate::next_solver::{
-    GenericArg, OutlivesPredicate, impl_foldable_for_interned_slice, impl_interned_handle,
+    GenericArg, OutlivesPredicate, impl_foldable_for_interned_slice, impl_pooled_handle,
     interned_slice,
 };
 
-use super::relife::Handle;
 use super::{SolverDefId, interner::DbInterner};
 
 pub type RegionKind<'db> = rustc_type_ir::RegionKind<DbInterner<'db>>;
@@ -30,58 +29,38 @@ pub mod region_constraint {
         rustc_type_ir::region_constraint::RegionConstraint<DbInterner<'db>>;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable, GenericTypeVisitable)]
 pub struct Region<'db> {
-    pub(super) interned: InternedRef<'db, RegionInterned>,
+    pub(super) interned: PoolRef<'db, RegionPool>,
 }
 
-#[derive(PartialEq, Eq, Hash, GenericTypeVisitable)]
+#[derive(PartialEq, Eq, Hash, GenericTypeVisitable, salsa::Immutable)]
 #[repr(align(4))] // Required for `GenericArg` bit-tagging.
-pub(super) struct RegionInterned(RegionKind<'static>);
+pub(super) struct RegionInterned<'db>(
+    #[immutable(with = "RegionKindDef::immutable_of")] RegionKind<'db>,
+);
 
-impl_internable!(gc; RegionInterned);
-impl_interned_handle!(RegionInterned, Region);
+/// The values of regions, which a collection frees.
+pub(super) struct RegionPool;
+
+impl_pooled!(RegionPool, RegionInterned);
+impl_pooled_handle!(Region);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}
     is_copy::<Region<'static>>();
 };
 
-crate::next_solver::relife::payload!(RegionPayload<'a> = RegionKind<'a>);
-
-impl<'db> Handle<'db> for Region<'db> {
-    type Payload = RegionPayload;
-
-    #[inline]
-    fn held(&self) -> salsa::Held<'db> {
-        self.interned.held()
-    }
-
-    #[inline]
-    fn stored(&self) -> &RegionKind<'static> {
-        &self.interned.0
-    }
-}
-
 impl<'db> Region<'db> {
     /// You should avoid using this if you can, since we want `Region` to be defined in `rustc_type_ir` and then this method
     /// will become more difficult to use.
     pub fn new_uncollected(evidence: salsa::Uncollected<'db>, kind: RegionKind<'db>) -> Self {
-        Self {
-            interned: Interned::new_gc(
-                RegionInterned(<Self as Handle<'db>>::erase(kind)),
-                evidence,
-            ),
-        }
+        Self { interned: PoolRef::new(RegionInterned(kind), evidence) }
     }
 
     /// A value that is kept for good, for what lives in a static.
     pub fn new_leaked(kind: RegionKind<'static>) -> Region<'static> {
-        Region {
-            interned: Interned::new_leaked(RegionInterned(
-                <Region<'static> as Handle<'static>>::erase(kind),
-            )),
-        }
+        Region { interned: PoolRef::new_leaked(RegionInterned(kind)) }
     }
 
     pub fn new(interner: DbInterner<'db>, kind: RegionKind<'db>) -> Self {
@@ -89,7 +68,7 @@ impl<'db> Region<'db> {
     }
 
     pub fn inner(&self) -> &RegionKind<'db> {
-        Handle::payload(self)
+        &self.interned.get().0
     }
 
     pub fn new_early_param(
@@ -348,15 +327,6 @@ impl<'db> rustc_type_ir::inherent::Region<DbInterner<'db>> for Region<'db> {
     }
 }
 
-// SAFETY: manual impl is required in order to handle interned type
-unsafe impl<'db, V: super::WorldExposer> GenericTypeVisitable<V> for Region<'db> {
-    fn generic_visit_with(&self, visitor: &mut V) {
-        if visitor.on_interned(self.interned).is_continue() {
-            self.kind().generic_visit_with(visitor);
-        }
-    }
-}
-
 type GenericArgOutlivesPredicate<'db> = OutlivesPredicate<'db, GenericArg<'db>>;
 
 interned_slice!(
@@ -417,13 +387,6 @@ pub(crate) struct PlaceholderRegionDef<'db> {
     universe: rustc_type_ir::UniverseIndex,
     #[immutable(with = "BoundRegionDef::immutable_of")]
     bound: BoundRegion<'db>,
-}
-
-impl salsa::Frozen for RegionPayload {
-    #[inline]
-    fn frozen<'a>() -> salsa::NoInteriorMutability<RegionKind<'a>> {
-        RegionKindDef::immutable_of()
-    }
 }
 
 fn generic_arg_outlives_evidence<'db>()

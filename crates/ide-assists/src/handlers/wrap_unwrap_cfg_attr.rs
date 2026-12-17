@@ -106,7 +106,10 @@ fn attempt_get_derive(attr: ast::Attr, ident: SyntaxToken) -> WrapUnwrapOption {
         attempt_attr().unwrap_or_else(|| WrapUnwrapOption::WrapAttr(vec![attr]))
     }
 }
-pub(crate) fn wrap_unwrap_cfg_attr(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn wrap_unwrap_cfg_attr<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let option = if ctx.has_empty_selection() {
         let ident = ctx.find_token_syntax_at_offset(T![ident]);
         let attr = ctx.find_node_at_offset::<ast::Attr>();
@@ -159,9 +162,9 @@ pub(crate) fn wrap_unwrap_cfg_attr(acc: &mut Assists, ctx: &AssistContext<'_, '_
     }
 }
 
-fn wrap_derive(
+fn wrap_derive<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     attr: ast::Attr,
     derive_element: TextRange,
 ) -> Option<()> {
@@ -232,9 +235,9 @@ fn wrap_derive(
     Some(())
 }
 
-fn wrap_cfg_attrs(
+fn wrap_cfg_attrs<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     attrs: Vec<ast::Attr>,
 ) -> Option<()> {
     let (first_attr, last_attr) = (attrs.first()?, attrs.last()?);
@@ -270,9 +273,9 @@ fn wrap_cfg_attrs(
     Some(())
 }
 
-fn unwrap_cfg_attr(
+fn unwrap_cfg_attr<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     meta: ast::CfgAttrMeta,
 ) -> Option<()> {
     let top_attr = ast::Meta::from(meta.clone()).parent_attr()?;

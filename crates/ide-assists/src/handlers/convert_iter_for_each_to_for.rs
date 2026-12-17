@@ -31,9 +31,9 @@ use crate::{AssistContext, AssistId, Assists, utils::wrap_paren};
 //     }
 // }
 // ```
-pub(crate) fn convert_iter_for_each_to_for(
+pub(crate) fn convert_iter_for_each_to_for<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let method = ctx.find_node_at_offset::<ast::MethodCallExpr>()?;
 
@@ -96,9 +96,9 @@ pub(crate) fn convert_iter_for_each_to_for(
 //     });
 // }
 // ```
-pub(crate) fn convert_for_loop_with_for_each(
+pub(crate) fn convert_for_loop_with_for_each<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let for_loop = ctx.find_node_at_offset::<ast::ForExpr>()?;
     let iterable = for_loop.iterable()?;
@@ -204,8 +204,8 @@ fn impls_core_iter(sema: &hir::Semantics<'_, ide_db::RootDatabase>, iterable: &a
     .unwrap_or(false)
 }
 
-fn validate_method_call_expr(
-    ctx: &AssistContext<'_, '_>,
+fn validate_method_call_expr<'db>(
+    ctx: &AssistContext<'_, 'db>,
     expr: ast::MethodCallExpr,
 ) -> Option<(ast::Expr, ast::Expr)> {
     let name_ref = expr.name_ref()?;

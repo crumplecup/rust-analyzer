@@ -18,9 +18,9 @@ macro_rules! format_ty {
 // Diagnostic: invalid-cast
 //
 // This diagnostic is triggered if the code contains an illegal cast
-pub(crate) fn invalid_cast(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::InvalidCast<'_>,
+pub(crate) fn invalid_cast<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::InvalidCast<'db>,
 ) -> Diagnostic {
     let display_range = ctx.sema.diagnostics_display_range(d.expr.map(|it| it.into()));
     let (code, message) = match d.error {
@@ -113,9 +113,9 @@ pub(crate) fn invalid_cast(
 // Diagnostic: cast-to-unsized
 //
 // This diagnostic is triggered when casting to an unsized type
-pub(crate) fn cast_to_unsized(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::CastToUnsized<'_>,
+pub(crate) fn cast_to_unsized<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::CastToUnsized<'db>,
 ) -> Diagnostic {
     let display_range = ctx.sema.diagnostics_display_range(d.expr.map(|it| it.into()));
     Diagnostic::new(

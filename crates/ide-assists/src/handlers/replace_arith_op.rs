@@ -24,9 +24,9 @@ use crate::{
 //   let x = 1.checked_add(2);
 // }
 // ```
-pub(crate) fn replace_arith_with_checked(
+pub(crate) fn replace_arith_with_checked<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     replace_arith(acc, ctx, ArithKind::Checked)
 }
@@ -46,9 +46,9 @@ pub(crate) fn replace_arith_with_checked(
 //   let x = 1.saturating_add(2);
 // }
 // ```
-pub(crate) fn replace_arith_with_saturating(
+pub(crate) fn replace_arith_with_saturating<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     replace_arith(acc, ctx, ArithKind::Saturating)
 }
@@ -68,9 +68,9 @@ pub(crate) fn replace_arith_with_saturating(
 //   let x = 1.strict_add(2);
 // }
 // ```
-pub(crate) fn replace_arith_with_strict(
+pub(crate) fn replace_arith_with_strict<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     replace_arith(acc, ctx, ArithKind::Strict)
 }
@@ -90,14 +90,18 @@ pub(crate) fn replace_arith_with_strict(
 //   let x = 1.wrapping_add(2);
 // }
 // ```
-pub(crate) fn replace_arith_with_wrapping(
+pub(crate) fn replace_arith_with_wrapping<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     replace_arith(acc, ctx, ArithKind::Wrapping)
 }
 
-fn replace_arith(acc: &mut Assists, ctx: &AssistContext<'_, '_>, kind: ArithKind) -> Option<()> {
+fn replace_arith<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+    kind: ArithKind,
+) -> Option<()> {
     let (lhs, op, is_assign, rhs) = parse_binary_op(ctx)?;
     let op_expr = lhs.syntax().parent()?;
 
@@ -144,7 +148,7 @@ fn replace_arith(acc: &mut Assists, ctx: &AssistContext<'_, '_>, kind: ArithKind
     )
 }
 
-fn is_primitive_int_or_ref(ctx: &AssistContext<'_, '_>, expr: &ast::Expr) -> bool {
+fn is_primitive_int_or_ref<'db>(ctx: &AssistContext<'_, 'db>, expr: &ast::Expr) -> bool {
     match ctx.sema.type_of_expr(expr) {
         Some(ty) => ty.original.strip_reference().is_int_or_uint(),
         _ => false,
@@ -152,7 +156,9 @@ fn is_primitive_int_or_ref(ctx: &AssistContext<'_, '_>, expr: &ast::Expr) -> boo
 }
 
 /// Extract the operands of an arithmetic expression (e.g. `1 + 2` or `1.checked_add(2)`)
-fn parse_binary_op(ctx: &AssistContext<'_, '_>) -> Option<(ast::Expr, ArithOp, bool, ast::Expr)> {
+fn parse_binary_op<'db>(
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<(ast::Expr, ArithOp, bool, ast::Expr)> {
     if !ctx.has_empty_selection() {
         return None;
     }

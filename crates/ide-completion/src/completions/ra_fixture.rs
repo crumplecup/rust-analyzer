@@ -12,9 +12,9 @@ use crate::{
     context::CompletionContext, item::CompletionItemLabel,
 };
 
-pub(crate) fn complete_ra_fixture(
+pub(crate) fn complete_ra_fixture<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     original: &ast::String,
     expanded: &ast::String,
 ) -> Option<()> {

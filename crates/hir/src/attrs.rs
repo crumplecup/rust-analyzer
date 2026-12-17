@@ -483,7 +483,7 @@ fn resolve_assoc_item<'db>(
 
 fn resolve_impl_trait_item<'db>(
     db: &'db dyn HirDatabase,
-    resolver: Resolver<'_>,
+    resolver: Resolver<'db>,
     ty: &Type<'db>,
     name: &Name,
     ns: Option<Namespace>,

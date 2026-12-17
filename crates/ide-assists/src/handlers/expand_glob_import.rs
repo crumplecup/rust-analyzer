@@ -41,7 +41,10 @@ use crate::{
 //
 // fn qux(bar: Bar, baz: Baz) {}
 // ```
-pub(crate) fn expand_glob_import(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn expand_glob_import<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let star = ctx.find_token_syntax_at_offset(T![*])?;
     let use_tree = star.parent().and_then(ast::UseTree::cast)?;
     let use_item = star.parent_ancestors().find_map(ast::Use::cast)?;
@@ -99,7 +102,10 @@ pub(crate) fn expand_glob_import(acc: &mut Assists, ctx: &AssistContext<'_, '_>)
 //
 // pub use foo::{Bar, Baz};
 // ```
-pub(crate) fn expand_glob_reexport(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn expand_glob_reexport<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let star = ctx.find_token_syntax_at_offset(T![*])?;
     let use_tree = star.parent().and_then(ast::UseTree::cast)?;
     let use_item = star.parent_ancestors().find_map(ast::Use::cast)?;
@@ -139,8 +145,8 @@ pub(crate) fn expand_glob_reexport(acc: &mut Assists, ctx: &AssistContext<'_, '_
     )
 }
 
-fn build_expanded_import(
-    ctx: &AssistContext<'_, '_>,
+fn build_expanded_import<'db>(
+    ctx: &AssistContext<'_, 'db>,
     builder: &mut SourceChangeBuilder,
     use_tree: UseTree,
     use_item: Use,
@@ -335,8 +341,16 @@ fn find_refs_in_mod<'db>(
     }
 }
 
-fn is_visible_from(ctx: &AssistContext<'_, '_>, expandable: &Expandable, from: Module) -> bool {
-    fn is_mod_visible_from(ctx: &AssistContext<'_, '_>, module: Module, from: Module) -> bool {
+fn is_visible_from<'db>(
+    ctx: &AssistContext<'_, 'db>,
+    expandable: &Expandable,
+    from: Module,
+) -> bool {
+    fn is_mod_visible_from<'db>(
+        ctx: &AssistContext<'_, 'db>,
+        module: Module,
+        from: Module,
+    ) -> bool {
         match module.parent(ctx.db()) {
             Some(parent) => {
                 module.visibility(ctx.db()).is_visible_from(ctx.db(), from.into())

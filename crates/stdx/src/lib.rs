@@ -129,8 +129,7 @@ where
 
         for ch in s.chars() {
             if !buf.is_empty() && buf != "'" && ch.is_uppercase() && !last_upper {
-                words.push(buf);
-                buf = String::new();
+                words.push(std::mem::take(&mut buf));
             }
 
             last_upper = ch.is_uppercase();

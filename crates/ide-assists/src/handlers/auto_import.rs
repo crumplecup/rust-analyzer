@@ -91,7 +91,7 @@ use crate::{AssistContext, AssistId, Assists, GroupLabel};
 // }
 // # pub mod std { pub mod collections { pub struct HashMap { } } }
 // ```
-pub(crate) fn auto_import(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn auto_import<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     let cfg = ctx.config.import_path_config();
 
     let (import_assets, syntax_under_caret, expected) = find_importable_node(ctx)?;
@@ -255,10 +255,10 @@ fn group_label(import_candidate: &ImportCandidate<'_>) -> GroupLabel {
 
 /// Determine how relevant a given import is in the current context. Higher scores are more
 /// relevant.
-pub(crate) fn relevance_score(
-    ctx: &AssistContext<'_, '_>,
+pub(crate) fn relevance_score<'db>(
+    ctx: &AssistContext<'_, 'db>,
     import: &LocatedImport,
-    expected: Option<&Type<'_>>,
+    expected: Option<&Type<'db>>,
     current_module: Option<&Module>,
 ) -> i32 {
     let mut score = 0;

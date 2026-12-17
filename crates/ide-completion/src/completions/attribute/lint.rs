@@ -8,9 +8,9 @@ use syntax::ast;
 
 use crate::{Completions, context::CompletionContext, item::CompletionItem};
 
-pub(super) fn complete_lint(
+pub(super) fn complete_lint<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     is_qualified: bool,
     existing_lints: &[ast::Path],
 ) {

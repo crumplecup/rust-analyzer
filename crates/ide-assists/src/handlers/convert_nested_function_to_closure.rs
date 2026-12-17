@@ -27,9 +27,9 @@ use crate::assist_context::{AssistContext, Assists};
 //     foo("Bar", 100);
 // }
 // ```
-pub(crate) fn convert_nested_function_to_closure(
+pub(crate) fn convert_nested_function_to_closure<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let name = ctx.find_node_at_offset::<ast::Name>()?;
     let function = name.syntax().parent().and_then(ast::Fn::cast)?;

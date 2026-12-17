@@ -448,7 +448,7 @@ pub struct FindUsages<'a, 'db> {
     /// The container of our definition should it be an assoc item
     assoc_item_container: Option<hir::AssocItemContainer>,
     /// whether to search for the `Self` type of the definition
-    include_self_kw_refs: Option<hir::Type<'a>>,
+    include_self_kw_refs: Option<hir::Type<'db>>,
     /// whether to search for the `self` module
     search_self_mod: bool,
     /// categories to include while collecting usages
@@ -1131,7 +1131,7 @@ impl<'a, 'db> FindUsages<'a, 'db> {
 
     fn found_self_ty_name_ref(
         &self,
-        self_ty: &hir::Type<'_>,
+        self_ty: &hir::Type<'db>,
         name_ref: &ast::NameRef,
         sink: &mut dyn FnMut(EditionedFileId, FileReference) -> bool,
     ) -> bool {
@@ -1140,7 +1140,7 @@ impl<'a, 'db> FindUsages<'a, 'db> {
         }
 
         // See https://github.com/rust-lang/rust-analyzer/pull/15864/files/e0276dc5ddc38c65240edb408522bb869f15afb4#r1389848845
-        let ty_eq = |ty: hir::Type<'_>| match (ty.as_adt(), self_ty.as_adt()) {
+        let ty_eq = |ty: hir::Type<'db>| match (ty.as_adt(), self_ty.as_adt()) {
             (Some(ty), Some(self_ty)) => ty == self_ty,
             (None, None) => ty == *self_ty,
             _ => false,

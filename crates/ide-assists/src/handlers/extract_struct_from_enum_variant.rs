@@ -38,9 +38,9 @@ use crate::{AssistContext, AssistId, Assists};
 //
 // enum A { One(One) }
 // ```
-pub(crate) fn extract_struct_from_enum_variant(
+pub(crate) fn extract_struct_from_enum_variant<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let variant = ctx.find_node_at_offset::<ast::Variant>()?;
     let field_list = extract_field_list_if_applicable(&variant)?;
@@ -408,8 +408,8 @@ fn apply_references(
     editor.insert(Position::after(&node), make.token(T![')']));
 }
 
-fn process_references(
-    ctx: &AssistContext<'_, '_>,
+fn process_references<'db>(
+    ctx: &AssistContext<'_, 'db>,
     visited_modules: &mut FxHashSet<Module>,
     enum_module_def: &ModuleDef,
     variant_hir_name: &Name,

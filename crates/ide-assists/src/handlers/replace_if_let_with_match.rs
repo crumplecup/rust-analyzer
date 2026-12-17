@@ -46,9 +46,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn replace_if_let_with_match(
+pub(crate) fn replace_if_let_with_match<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let if_expr: ast::IfExpr = ctx.find_node_at_offset()?;
     let available_range = TextRange::new(
@@ -161,8 +161,8 @@ pub(crate) fn replace_if_let_with_match(
     )
 }
 
-fn make_else_arm(
-    ctx: &AssistContext<'_, '_>,
+fn make_else_arm<'db>(
+    ctx: &AssistContext<'_, 'db>,
     make: &SyntaxFactory,
     else_expr: Option<ast::Expr>,
     conditionals: &[(Option<ast::Pat>, Option<ast::Expr>, ast::BlockExpr)],
@@ -225,9 +225,9 @@ fn make_else_arm(
 //     }
 // }
 // ```
-pub(crate) fn replace_match_with_if_let(
+pub(crate) fn replace_match_with_if_let<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let match_expr: ast::MatchExpr = ctx.find_node_at_offset()?;
     let match_arm_list = match_expr.match_arm_list()?;
@@ -402,9 +402,9 @@ fn is_sad_pat(sema: &hir::Semantics<'_, RootDatabase>, pat: &ast::Pat) -> bool {
         .is_some_and(|it| does_pat_match_variant(pat, &it.sad_pattern()))
 }
 
-fn let_and_guard(
+fn let_and_guard<'db>(
     cond: &ast::Expr,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<(Option<(ast::Pat, ast::Expr)>, Option<ast::Expr>)> {
     if let ast::Expr::ParenExpr(expr) = cond
         && let Some(sub_expr) = expr.expr()
@@ -459,9 +459,9 @@ fn and_bin_expr_left(expr: &ast::BinExpr) -> ast::BinExpr {
     }
 }
 
-fn parse_matches_macro(
+fn parse_matches_macro<'db>(
     expr: &ast::Expr,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<(ast::Pat, ast::Expr, Option<ast::Expr>)> {
     let ast::Expr::MacroExpr(macro_expr) = expr else { return None };
     let macro_call = macro_expr.macro_call()?;

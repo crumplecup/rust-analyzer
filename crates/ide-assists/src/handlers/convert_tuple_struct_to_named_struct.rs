@@ -58,9 +58,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn convert_tuple_struct_to_named_struct(
+pub(crate) fn convert_tuple_struct_to_named_struct<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let strukt_or_variant = ctx
         .find_node_at_offset::<ast::Struct>()
@@ -141,8 +141,8 @@ fn edit_struct_def(
     editor.replace(tuple_fields.syntax(), record_fields.syntax());
 }
 
-fn edit_struct_references(
-    ctx: &AssistContext<'_, '_>,
+fn edit_struct_references<'db>(
+    ctx: &AssistContext<'_, 'db>,
     edit: &mut SourceChangeBuilder,
     strukt: Either<hir::Struct, hir::EnumVariant>,
     names: &[ast::Name],
@@ -168,12 +168,12 @@ fn edit_struct_references(
     }
 }
 
-fn process_struct_name_reference(
-    ctx: &AssistContext<'_, '_>,
+fn process_struct_name_reference<'db>(
+    ctx: &AssistContext<'_, 'db>,
     r: FileReference,
     editor: &SyntaxEditor,
     source: &ast::SourceFile,
-    strukt_def: &Definition<'_>,
+    strukt_def: &Definition<'db>,
     names: &[ast::Name],
 ) -> Option<()> {
     let make = editor.make();
@@ -305,8 +305,8 @@ fn last_token_of(elem: syntax::SyntaxElement) -> Option<syntax::SyntaxToken> {
 
 /// Locates the `(` and `)` delimiting `pat`'s fields, skipping over its path. Unlike
 /// [`ast::ArgList`], a [`ast::TupleStructPat`] has no dedicated field-list node to anchor on.
-fn tuple_struct_pat_parens(
-    ctx: &AssistContext<'_, '_>,
+fn tuple_struct_pat_parens<'db>(
+    ctx: &AssistContext<'_, 'db>,
     source: &ast::SourceFile,
     pat: &ast::TupleStructPat,
 ) -> Option<(syntax::SyntaxToken, syntax::SyntaxToken)> {
@@ -321,8 +321,8 @@ fn tuple_struct_pat_parens(
 
 /// Deletes `rest_pat` along with exactly one neighboring comma, so the surviving fields
 /// keep a single separator between them (the caller re-inserts `..` at the new position).
-fn delete_rest_pat(
-    ctx: &AssistContext<'_, '_>,
+fn delete_rest_pat<'db>(
+    ctx: &AssistContext<'_, 'db>,
     source: &ast::SourceFile,
     editor: &SyntaxEditor,
     rest_pat: &ast::RestPat,
@@ -342,8 +342,8 @@ fn delete_rest_pat(
     Some(())
 }
 
-fn edit_field_references(
-    ctx: &AssistContext<'_, '_>,
+fn edit_field_references<'db>(
+    ctx: &AssistContext<'_, 'db>,
     edit: &mut SourceChangeBuilder,
     fields: impl Iterator<Item = ast::TupleField>,
     names: &[ast::Name],

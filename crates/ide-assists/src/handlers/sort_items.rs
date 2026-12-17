@@ -81,7 +81,7 @@ use crate::{AssistContext, AssistId, Assists, utils::get_methods};
 //   Cat { name: String, weight: f64 },
 // }
 // ```
-pub(crate) fn sort_items(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn sort_items<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     if ctx.has_empty_selection() {
         cov_mark::hit!(not_applicable_if_no_selection);
         return None;
@@ -148,9 +148,9 @@ fn add_sort_field_list_assist(acc: &mut Assists, field_list: Option<ast::FieldLi
     }
 }
 
-fn add_sort_methods_assist(
+fn add_sort_methods_assist<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     item_list: ast::AssocItemList,
 ) -> Option<()> {
     let selection = ctx.selection_trimmed();

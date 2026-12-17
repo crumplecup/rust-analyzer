@@ -196,7 +196,8 @@ impl<'db> ExprValidator<'db> {
     }
 
     fn validate_match(&mut self, match_expr: ExprId, scrutinee_expr: ExprId, arms: &[MatchArm]) {
-        let Some(scrut_ty) = self.infer.type_of_expr_with_adjust(scrutinee_expr) else {
+        let infer = self.infer;
+        let Some(scrut_ty) = infer.type_of_expr_with_adjust(scrutinee_expr) else {
             return;
         };
         if scrut_ty.references_non_lt_error() {
@@ -724,7 +725,7 @@ fn types_of_subpatterns_do_match(pat: PatId, body: &Body, infer: &InferenceResul
 
 fn missing_match_arms<'a, 'db>(
     cx: &MatchCheckCtx<'a, 'db>,
-    scrut_ty: Ty<'a>,
+    scrut_ty: Ty<'db>,
     witnesses: Vec<WitnessPat<'a, 'db>>,
     arms_is_empty: bool,
     krate: Crate,

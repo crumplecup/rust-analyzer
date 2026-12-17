@@ -14,8 +14,8 @@ use crate::{
     },
 };
 
-pub(crate) fn render_struct_pat(
-    ctx: RenderContext<'_, '_>,
+pub(crate) fn render_struct_pat<'db>(
+    ctx: RenderContext<'_, 'db>,
     pattern_ctx: &PatternContext,
     strukt: hir::Struct,
     local_name: Option<Name>,
@@ -43,10 +43,10 @@ pub(crate) fn render_struct_pat(
     Some(build_completion(ctx, label, lookup, pat, strukt, strukt.ty(db), false))
 }
 
-pub(crate) fn render_variant_pat(
-    ctx: RenderContext<'_, '_>,
+pub(crate) fn render_variant_pat<'db>(
+    ctx: RenderContext<'_, 'db>,
     pattern_ctx: &PatternContext,
-    path_ctx: Option<&PathCompletionCtx<'_>>,
+    path_ctx: Option<&PathCompletionCtx<'db>>,
     variant: hir::EnumVariant,
     path: &hir::ModPath,
 ) -> Option<CompletionItem> {
@@ -128,8 +128,8 @@ fn build_completion<'db>(
     item.build(ctx.db())
 }
 
-fn render_pat(
-    ctx: &RenderContext<'_, '_>,
+fn render_pat<'db>(
+    ctx: &RenderContext<'_, 'db>,
     pattern_ctx: &PatternContext,
     name: &str,
     kind: StructKind,

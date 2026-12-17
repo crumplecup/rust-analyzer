@@ -39,9 +39,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn generate_is_empty_from_len(
+pub(crate) fn generate_is_empty_from_len<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let fn_node = ctx.find_node_at_offset_with_descend::<ast::Fn>()?;
     let fn_name = fn_node.name()?;
@@ -94,8 +94,8 @@ pub(crate) fn generate_is_empty_from_len(
     )
 }
 
-fn get_impl_method(
-    ctx: &AssistContext<'_, '_>,
+fn get_impl_method<'db>(
+    ctx: &AssistContext<'_, 'db>,
     impl_: &ast::Impl,
     fn_name: &Name,
 ) -> Option<hir::Function> {

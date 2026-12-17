@@ -7,11 +7,11 @@ use crate::{
 
 pub(crate) mod trait_impl;
 
-pub(crate) fn complete_item_list_in_expr(
+pub(crate) fn complete_item_list_in_expr<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
-    expr_ctx: &PathExprCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
+    expr_ctx: &PathExprCtx<'db>,
 ) {
     if !expr_ctx.in_block_expr {
         return;
@@ -22,10 +22,10 @@ pub(crate) fn complete_item_list_in_expr(
     add_keywords(acc, ctx, None);
 }
 
-pub(crate) fn complete_item_list(
+pub(crate) fn complete_item_list<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'db>,
     kind: &ItemListKind,
 ) {
     let _p = tracing::info_span!("complete_item_list").entered();
@@ -72,9 +72,9 @@ pub(crate) fn complete_item_list(
     }
 }
 
-pub(crate) fn complete_keywords_after_const(
+pub(crate) fn complete_keywords_after_const<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
 ) {
     let mut add_keyword = |kw, snippet| acc.add_keyword_snippet(ctx, kw, snippet);
 
@@ -82,9 +82,9 @@ pub(crate) fn complete_keywords_after_const(
     add_keyword("unsafe", "unsafe $0");
 }
 
-fn add_keywords(
+fn add_keywords<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     kind: Option<&ItemListKind>,
 ) {
     let mut add_keyword = |kw, snippet| acc.add_keyword_snippet(ctx, kw, snippet);

@@ -368,9 +368,49 @@ macro_rules! impl_interned_handle {
 }
 pub(crate) use impl_interned_handle;
 
+/// What a handle to a value of a pool says of itself: where it is, and how it is kept.
+macro_rules! impl_pooled_handle {
+    ( $name:ident $(,)? ) => {
+        impl salsa::Handle for $name<'_> {
+            #[inline]
+            fn address(&self) -> usize {
+                self.interned.address()
+            }
+        }
+
+        salsa::handle! {
+            impl<'db> $name<'db>;
+        }
+
+        impl $name<'_> {
+            /// This value kept for good: it holds a count that is never lowered, so nothing frees it and it
+            /// is valid for any lifetime. It is for what lives in a static.
+            #[inline]
+            pub fn leak(self) -> $name<'static> {
+                $name { interned: self.interned.leak() }
+            }
+
+            /// This value for as long as `evidence` says that interned values are alive.
+            #[inline]
+            pub fn alive<'b>(self, evidence: salsa::Uncollected<'b>) -> $name<'b> {
+                $name { interned: self.interned.alive(evidence) }
+            }
+        }
+
+        impl $name<'static> {
+            /// A value that is kept for good, for the length of any borrow: nothing frees it.
+            #[inline]
+            pub fn shrink<'b>(self) -> $name<'b> {
+                $name { interned: self.interned.shrink() }
+            }
+        }
+    };
+}
+pub(crate) use impl_pooled_handle;
+
 /// This is a visitor trait that treats any interned thing specifically. Visitables are expected to call
 /// the trait's methods when encountering an interned. This is used to implement marking in GC.
-pub trait WorldExposer {
+pub trait WorldExposer: intern::MarkPooled {
     fn on_interned<T: intern::Internable>(
         &mut self,
         interned: InternedRef<'_, T>,

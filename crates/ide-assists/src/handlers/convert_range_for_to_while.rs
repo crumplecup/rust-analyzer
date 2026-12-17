@@ -35,9 +35,9 @@ use crate::assist_context::{AssistContext, Assists};
 //     }
 // }
 // ```
-pub(crate) fn convert_range_for_to_while(
+pub(crate) fn convert_range_for_to_while<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let (editor, _) = SyntaxEditor::new(ctx.source_file().syntax().clone());
     let make = editor.make();

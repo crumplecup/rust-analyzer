@@ -20,9 +20,9 @@ use crate::{
 /// `spam: &mut Spam` insert text/label will be suggested.
 ///
 /// Also complete parameters for closure or local functions from the surrounding defined locals.
-pub(crate) fn complete_fn_param(
+pub(crate) fn complete_fn_param<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     pattern_ctx: &PatternContext,
 ) -> Option<()> {
     let (ParamContext { param_list, kind, param, .. }, impl_or_trait) = match pattern_ctx {
@@ -77,8 +77,8 @@ pub(crate) fn complete_fn_param(
     Some(())
 }
 
-fn fill_fn_params(
-    ctx: &CompletionContext<'_, '_>,
+fn fill_fn_params<'db>(
+    ctx: &CompletionContext<'_, 'db>,
     function: &ast::Fn,
     param_list: &ast::ParamList,
     current_param: &ast::Param,
@@ -138,8 +138,8 @@ fn fill_fn_params(
     file_params.keys().for_each(|whole_param| add_new_item_to_acc(whole_param));
 }
 
-fn params_from_stmt_list_scope(
-    ctx: &CompletionContext<'_, '_>,
+fn params_from_stmt_list_scope<'db>(
+    ctx: &CompletionContext<'_, 'db>,
     stmt_list: ast::StmtList,
     mut cb: impl FnMut(hir::Name, String),
 ) {
@@ -196,7 +196,9 @@ fn should_add_self_completions(
     }
 }
 
-fn comma_wrapper(ctx: &CompletionContext<'_, '_>) -> Option<(impl Fn(&str) -> SmolStr, TextRange)> {
+fn comma_wrapper<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+) -> Option<(impl Fn(&str) -> SmolStr, TextRange)> {
     let param =
         ctx.original_token.parent_ancestors().find(|node| node.kind() == SyntaxKind::PARAM)?;
 

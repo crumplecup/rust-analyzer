@@ -24,9 +24,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn generate_from_impl_for_enum(
+pub(crate) fn generate_from_impl_for_enum<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let variant = ctx.find_node_at_offset::<ast::Variant>()?;
     let adt = ast::Adt::Enum(variant.parent_enum());
@@ -106,8 +106,8 @@ struct VariantInfo {
     ty: ast::Type,
 }
 
-fn selected_variants(
-    ctx: &AssistContext<'_, '_>,
+fn selected_variants<'db>(
+    ctx: &AssistContext<'_, 'db>,
     variant: &ast::Variant,
 ) -> Option<Vec<VariantInfo>> {
     variant

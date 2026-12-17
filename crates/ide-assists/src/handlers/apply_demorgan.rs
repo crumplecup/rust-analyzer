@@ -37,7 +37,7 @@ use crate::{AssistContext, AssistId, Assists, utils::invert_boolean_expression};
 //     if !(x == 4 && y >= 3.14) {}
 // }
 // ```
-pub(crate) fn apply_demorgan(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn apply_demorgan<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     let mut bin_expr = if let Some(not) = ctx.find_token_syntax_at_offset(T![!])
         && let Some(NodeOrToken::Node(next)) = not.next_sibling_or_token()
         && let Some(paren) = ast::ParenExpr::cast(next)
@@ -189,9 +189,9 @@ pub(crate) fn apply_demorgan(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> 
 //     }
 // }
 // ```
-pub(crate) fn apply_demorgan_iterator(
+pub(crate) fn apply_demorgan_iterator<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let method_call: ast::MethodCallExpr = ctx.find_node_at_offset().or_else(|| {
         let parent = ctx.find_token_syntax_at_offset(T![!])?.parent()?;
@@ -255,8 +255,8 @@ pub(crate) fn apply_demorgan_iterator(
 }
 
 /// Ensures that the method call is to `Iterator::all` or `Iterator::any`.
-fn validate_method_call_expr(
-    ctx: &AssistContext<'_, '_>,
+fn validate_method_call_expr<'db>(
+    ctx: &AssistContext<'_, 'db>,
     method_call: &ast::MethodCallExpr,
 ) -> Option<(ast::NameRef, ast::Expr)> {
     let name_ref = method_call.name_ref()?;

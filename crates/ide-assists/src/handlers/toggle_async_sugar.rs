@@ -25,9 +25,9 @@ use crate::{AssistContext, Assists};
 //     async { 0 }
 // }
 // ```
-pub(crate) fn sugar_impl_future_into_async(
+pub(crate) fn sugar_impl_future_into_async<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let ret_type: ast::RetType = ctx.find_node_at_offset()?;
     let function = ret_type.syntax().parent().and_then(ast::Fn::cast)?;
@@ -115,9 +115,9 @@ pub(crate) fn sugar_impl_future_into_async(
 //     0
 // }
 // ```
-pub(crate) fn desugar_async_into_impl_future(
+pub(crate) fn desugar_async_into_impl_future<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let async_token = ctx.find_token_syntax_at_offset(SyntaxKind::ASYNC_KW)?;
     let function = async_token.parent().and_then(ast::Fn::cast)?;

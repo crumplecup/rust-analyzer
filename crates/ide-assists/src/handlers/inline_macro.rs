@@ -37,7 +37,7 @@ use crate::{
 //     println!("{number}");
 // }
 // ```
-pub(crate) fn inline_macro(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn inline_macro<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     let source = ctx.source_file().syntax();
     let sel = ctx.selection_trimmed();
     let (macro_call, text_range) = ctx

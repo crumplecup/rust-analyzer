@@ -31,7 +31,10 @@ use crate::{
 //     frobnicate();
 // }
 // ```
-pub(crate) fn remove_unused_param(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn remove_unused_param<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let param: ast::Param = ctx.find_node_at_offset()?;
     let ident_pat = match param.pat()? {
         ast::Pat::IdentPat(it) => it,
@@ -93,8 +96,8 @@ pub(crate) fn remove_unused_param(acc: &mut Assists, ctx: &AssistContext<'_, '_>
     )
 }
 
-fn process_usages(
-    ctx: &AssistContext<'_, '_>,
+fn process_usages<'db>(
+    ctx: &AssistContext<'_, 'db>,
     builder: &mut SourceChangeBuilder,
     editioned_file_id: EditionedFileId,
     references: Vec<FileReference>,

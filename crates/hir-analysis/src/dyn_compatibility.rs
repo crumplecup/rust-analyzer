@@ -619,7 +619,7 @@ fn receiver_is_dispatchable<'db>(
     trait_def_id: TraitId,
     method: FunctionId,
     receiver_ty: Ty<'db>,
-    clauses: &GenericPredicates<'_>,
+    clauses: &GenericPredicates<'db>,
 ) -> bool {
     debug!("receiver_is_dispatchable: method = {:?}, receiver_ty = {:?}", method, receiver_ty);
 

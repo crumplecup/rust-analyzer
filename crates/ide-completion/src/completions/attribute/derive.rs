@@ -10,10 +10,10 @@ use crate::{
     item::CompletionItem,
 };
 
-pub(crate) fn complete_derive_path(
+pub(crate) fn complete_derive_path<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'db>,
     existing_derives: &ExistingDerives,
 ) {
     let core = ctx.famous_defs().core();

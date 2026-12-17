@@ -12,7 +12,7 @@ use crate::{
 pub(crate) fn complete_type_path<'db>(
     acc: &mut Completions,
     ctx: &CompletionContext<'_, 'db>,
-    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'_>,
+    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'db>,
     location: &TypeLocation,
 ) {
     let _p = tracing::info_span!("complete_type_path").entered();
@@ -215,10 +215,10 @@ pub(crate) fn complete_type_path<'db>(
     }
 }
 
-pub(crate) fn complete_ascribed_type(
+pub(crate) fn complete_ascribed_type<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
     ascription: &TypeAscriptionTarget,
 ) -> Option<()> {
     if !path_ctx.is_trivial_path() {

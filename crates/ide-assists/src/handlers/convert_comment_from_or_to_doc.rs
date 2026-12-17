@@ -21,9 +21,9 @@ use crate::{
 // //! Wow what a nice module
 // //! I sure hope this shows up when I hover over it
 // ```
-pub(crate) fn convert_comment_from_or_to_doc(
+pub(crate) fn convert_comment_from_or_to_doc<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let comment = ctx.find_token_at_offset::<ast::AnyComment>()?;
 

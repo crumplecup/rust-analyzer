@@ -449,7 +449,7 @@ fn discover_sysroot_dir(
 
 fn discover_rust_lib_src_dir(sysroot_path: &AbsPathBuf) -> Option<AbsPathBuf> {
     if let Ok(path) = env::var("RUST_SRC_PATH") {
-        if let Ok(path) = AbsPathBuf::try_from(path.as_str()) {
+        if let Ok(path) = path.as_str().parse::<AbsPathBuf>() {
             let core = path.join("core");
             if fs::metadata(&core).is_ok() {
                 tracing::debug!("Discovered sysroot by RUST_SRC_PATH: {path}");

@@ -87,7 +87,11 @@ impl Completions {
         }
     }
 
-    pub(crate) fn add_keyword(&mut self, ctx: &CompletionContext<'_, '_>, keyword: &'static str) {
+    pub(crate) fn add_keyword<'db>(
+        &mut self,
+        ctx: &CompletionContext<'_, 'db>,
+        keyword: &'static str,
+    ) {
         let item = CompletionItem::new(
             CompletionItemKind::Keyword,
             ctx.source_range(),
@@ -97,7 +101,10 @@ impl Completions {
         item.add_to(self, ctx.db);
     }
 
-    pub(crate) fn add_nameref_keywords_with_colon(&mut self, ctx: &CompletionContext<'_, '_>) {
+    pub(crate) fn add_nameref_keywords_with_colon<'db>(
+        &mut self,
+        ctx: &CompletionContext<'_, 'db>,
+    ) {
         ["self::", "crate::"].into_iter().for_each(|kw| self.add_keyword(ctx, kw));
 
         if ctx.depth_from_crate_root > 0 {
@@ -105,10 +112,10 @@ impl Completions {
         }
     }
 
-    pub(crate) fn add_nameref_keywords_with_type_like(
+    pub(crate) fn add_nameref_keywords_with_type_like<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
     ) {
         let mut add_keyword = |kw| {
             render_type_keyword_snippet(ctx, path_ctx, kw, kw).add_to(self, ctx.db);
@@ -120,7 +127,7 @@ impl Completions {
         }
     }
 
-    pub(crate) fn add_nameref_keywords(&mut self, ctx: &CompletionContext<'_, '_>) {
+    pub(crate) fn add_nameref_keywords<'db>(&mut self, ctx: &CompletionContext<'_, 'db>) {
         ["self", "crate"].into_iter().for_each(|kw| self.add_keyword(ctx, kw));
 
         if ctx.depth_from_crate_root > 0 {
@@ -128,10 +135,10 @@ impl Completions {
         }
     }
 
-    pub(crate) fn add_type_keywords(
+    pub(crate) fn add_type_keywords<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
     ) {
         let mut add_keyword = |kw, snippet| {
             render_type_keyword_snippet(ctx, path_ctx, kw, snippet).add_to(self, ctx.db);
@@ -143,9 +150,9 @@ impl Completions {
         add_keyword("for", "for<$1>");
     }
 
-    pub(crate) fn add_super_keyword(
+    pub(crate) fn add_super_keyword<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         super_chain_len: Option<usize>,
     ) {
         if let Some(len) = super_chain_len
@@ -156,9 +163,9 @@ impl Completions {
         }
     }
 
-    pub(crate) fn add_keyword_snippet_expr(
+    pub(crate) fn add_keyword_snippet_expr<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         incomplete_let: bool,
         kw: &str,
         snippet: &str,
@@ -183,9 +190,9 @@ impl Completions {
         item.add_to(self, ctx.db);
     }
 
-    pub(crate) fn add_keyword_snippet(
+    pub(crate) fn add_keyword_snippet<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         kw: &str,
         snippet: &str,
     ) {
@@ -209,10 +216,10 @@ impl Completions {
         }
     }
 
-    pub(crate) fn add_crate_roots(
+    pub(crate) fn add_crate_roots<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
     ) {
         ctx.process_all_names(&mut |name, res, doc_aliases| match res {
             ScopeDef::ModuleDef(hir::ModuleDef::Module(m)) if m.is_crate_root(ctx.db) => {
@@ -225,7 +232,7 @@ impl Completions {
     pub(crate) fn add_path_resolution<'db>(
         &mut self,
         ctx: &CompletionContext<'_, 'db>,
-        path_ctx: &PathCompletionCtx<'_>,
+        path_ctx: &PathCompletionCtx<'db>,
         local_name: hir::Name,
         resolution: hir::ScopeDef<'db>,
         doc_aliases: Vec<syntax::SmolStr>,
@@ -265,10 +272,10 @@ impl Completions {
         .add_to(self, ctx.db);
     }
 
-    pub(crate) fn add_enum_variants(
+    pub(crate) fn add_enum_variants<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
         e: hir::Enum,
     ) {
         e.variants(ctx.db)
@@ -276,10 +283,10 @@ impl Completions {
             .for_each(|variant| self.add_enum_variant(ctx, path_ctx, variant));
     }
 
-    pub(crate) fn add_module(
+    pub(crate) fn add_module<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
         module: hir::Module,
         local_name: hir::Name,
         doc_aliases: Vec<syntax::SmolStr>,
@@ -293,10 +300,10 @@ impl Completions {
         );
     }
 
-    pub(crate) fn add_macro(
+    pub(crate) fn add_macro<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
         mac: hir::Macro,
         local_name: hir::Name,
     ) {
@@ -314,10 +321,10 @@ impl Completions {
         .add_to(self, ctx.db);
     }
 
-    pub(crate) fn add_function(
+    pub(crate) fn add_function<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
         func: hir::Function,
         local_name: Option<hir::Name>,
     ) {
@@ -336,10 +343,10 @@ impl Completions {
         .add_to(self, ctx.db);
     }
 
-    pub(crate) fn add_method(
+    pub(crate) fn add_method<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        dot_access: &DotAccess<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        dot_access: &DotAccess<'db>,
         func: hir::Function,
         receiver: Option<SmolStr>,
         local_name: Option<hir::Name>,
@@ -360,10 +367,10 @@ impl Completions {
         .add_to(self, ctx.db);
     }
 
-    pub(crate) fn add_method_with_import(
+    pub(crate) fn add_method_with_import<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        dot_access: &DotAccess<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        dot_access: &DotAccess<'db>,
         func: hir::Function,
         import: LocatedImport,
     ) {
@@ -386,7 +393,7 @@ impl Completions {
         .add_to(self, ctx.db);
     }
 
-    pub(crate) fn add_const(&mut self, ctx: &CompletionContext<'_, '_>, konst: hir::Const) {
+    pub(crate) fn add_const<'db>(&mut self, ctx: &CompletionContext<'_, 'db>, konst: hir::Const) {
         let is_private_editable = match ctx.is_visible(&konst) {
             Visible::Yes => false,
             Visible::Editable => true,
@@ -398,9 +405,9 @@ impl Completions {
         ));
     }
 
-    pub(crate) fn add_type_alias(
+    pub(crate) fn add_type_alias<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         type_alias: hir::TypeAlias,
     ) {
         let is_private_editable = match ctx.is_visible(&type_alias) {
@@ -414,9 +421,9 @@ impl Completions {
         ));
     }
 
-    pub(crate) fn add_type_alias_with_eq(
+    pub(crate) fn add_type_alias_with_eq<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         type_alias: hir::TypeAlias,
     ) {
         if !ctx.check_stability(Some(&type_alias.attrs(ctx.db))) {
@@ -425,10 +432,10 @@ impl Completions {
         self.add_opt(render_type_alias_with_eq(RenderContext::new(ctx), type_alias));
     }
 
-    pub(crate) fn add_qualified_enum_variant(
+    pub(crate) fn add_qualified_enum_variant<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
         variant: hir::EnumVariant,
         path: hir::ModPath,
     ) {
@@ -441,10 +448,10 @@ impl Completions {
         }
     }
 
-    pub(crate) fn add_enum_variant(
+    pub(crate) fn add_enum_variant<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
         variant: hir::EnumVariant,
     ) {
         if !ctx.check_stability_and_hidden(variant) {
@@ -464,13 +471,13 @@ impl Completions {
         }
     }
 
-    pub(crate) fn add_field(
+    pub(crate) fn add_field<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        dot_access: &DotAccess<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        dot_access: &DotAccess<'db>,
         receiver: Option<SmolStr>,
         field: hir::Field,
-        ty: &hir::Type<'_>,
+        ty: &hir::Type<'db>,
     ) {
         let is_private_editable = match ctx.is_visible(&field) {
             Visible::Yes => false,
@@ -488,10 +495,10 @@ impl Completions {
         self.add(item);
     }
 
-    pub(crate) fn add_struct_literal(
+    pub(crate) fn add_struct_literal<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
-        path_ctx: &PathCompletionCtx<'_>,
+        ctx: &CompletionContext<'_, 'db>,
+        path_ctx: &PathCompletionCtx<'db>,
         strukt: hir::Struct,
         path: hir::ModPath,
     ) {
@@ -510,9 +517,9 @@ impl Completions {
         }
     }
 
-    pub(crate) fn add_union_literal(
+    pub(crate) fn add_union_literal<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         un: hir::Union,
         path: Option<hir::ModPath>,
         local_name: Option<hir::Name>,
@@ -531,12 +538,12 @@ impl Completions {
         self.add_opt(item);
     }
 
-    pub(crate) fn add_tuple_field(
+    pub(crate) fn add_tuple_field<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         receiver: Option<SmolStr>,
         field: usize,
-        ty: &hir::Type<'_>,
+        ty: &hir::Type<'db>,
     ) {
         // Only used for (unnamed) tuples, whose all fields *are* stable. No need to check
         // stability here.
@@ -544,7 +551,7 @@ impl Completions {
         self.add(item);
     }
 
-    pub(crate) fn add_lifetime(&mut self, ctx: &CompletionContext<'_, '_>, name: hir::Name) {
+    pub(crate) fn add_lifetime<'db>(&mut self, ctx: &CompletionContext<'_, 'db>, name: hir::Name) {
         CompletionItem::new(
             SymbolKind::LifetimeParam,
             ctx.source_range(),
@@ -554,7 +561,7 @@ impl Completions {
         .add_to(self, ctx.db)
     }
 
-    pub(crate) fn add_label(&mut self, ctx: &CompletionContext<'_, '_>, name: hir::Name) {
+    pub(crate) fn add_label<'db>(&mut self, ctx: &CompletionContext<'_, 'db>, name: hir::Name) {
         CompletionItem::new(
             SymbolKind::Label,
             ctx.source_range(),
@@ -564,11 +571,11 @@ impl Completions {
         .add_to(self, ctx.db)
     }
 
-    pub(crate) fn add_variant_pat(
+    pub(crate) fn add_variant_pat<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         pattern_ctx: &PatternContext,
-        path_ctx: Option<&PathCompletionCtx<'_>>,
+        path_ctx: Option<&PathCompletionCtx<'db>>,
         variant: hir::EnumVariant,
         local_name: hir::Name,
     ) {
@@ -585,9 +592,9 @@ impl Completions {
         ));
     }
 
-    pub(crate) fn add_qualified_variant_pat(
+    pub(crate) fn add_qualified_variant_pat<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         pattern_ctx: &PatternContext,
         variant: hir::EnumVariant,
         path: hir::ModPath,
@@ -604,9 +611,9 @@ impl Completions {
         ));
     }
 
-    pub(crate) fn add_struct_pat(
+    pub(crate) fn add_struct_pat<'db>(
         &mut self,
-        ctx: &CompletionContext<'_, '_>,
+        ctx: &CompletionContext<'_, 'db>,
         pattern_ctx: &PatternContext,
         strukt: hir::Struct,
         local_name: Option<hir::Name>,
@@ -624,7 +631,7 @@ impl Completions {
         ));
     }
 
-    pub(crate) fn suggest_name(&mut self, ctx: &CompletionContext<'_, '_>, name: &str) {
+    pub(crate) fn suggest_name<'db>(&mut self, ctx: &CompletionContext<'_, 'db>, name: &str) {
         let item = CompletionItem::new(
             CompletionItemKind::Binding,
             ctx.source_range(),
@@ -637,12 +644,12 @@ impl Completions {
 
 /// Calls the callback for each variant of the provided enum with the path to the variant.
 /// Skips variants that are visible with single segment paths.
-fn enum_variants_with_paths(
+fn enum_variants_with_paths<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     enum_: hir::Enum,
     impl_: Option<&ast::Impl>,
-    cb: impl Fn(&mut Completions, &CompletionContext<'_, '_>, hir::EnumVariant, hir::ModPath),
+    cb: impl Fn(&mut Completions, &CompletionContext<'_, 'db>, hir::EnumVariant, hir::ModPath),
 ) {
     let mut process_variant = |variant: EnumVariant| {
         let self_path = hir::ModPath::from_segments(
@@ -676,9 +683,9 @@ fn enum_variants_with_paths(
     }
 }
 
-pub(super) fn complete_name(
+pub(super) fn complete_name<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     NameContext { name, kind }: &NameContext,
 ) {
     match kind {
@@ -808,9 +815,9 @@ pub(super) fn complete_name_ref<'db>(
     }
 }
 
-fn complete_patterns(
+fn complete_patterns<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     pattern_ctx: &PatternContext,
 ) {
     flyimport::import_on_the_fly_pat(acc, ctx, pattern_ctx);

@@ -16,10 +16,10 @@ use crate::{
 };
 
 /// Complete dot accesses, i.e. fields or methods.
-pub(crate) fn complete_dot(
+pub(crate) fn complete_dot<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    dot_access: &DotAccess<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    dot_access: &DotAccess<'db>,
 ) {
     let receiver_ty = match dot_access {
         DotAccess { receiver_ty: Some(receiver_ty), .. } => &receiver_ty.original,
@@ -127,11 +127,11 @@ pub(crate) fn complete_dot(
     }
 }
 
-pub(crate) fn complete_undotted_self(
+pub(crate) fn complete_undotted_self<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx: &PathCompletionCtx<'_>,
-    expr_ctx: &PathExprCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx: &PathCompletionCtx<'db>,
+    expr_ctx: &PathExprCtx<'db>,
 ) {
     if !ctx.config.enable_self_on_the_fly {
         return;
@@ -182,12 +182,12 @@ pub(crate) fn complete_undotted_self(
     });
 }
 
-fn complete_fields(
+fn complete_fields<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    receiver: &hir::Type<'_>,
-    mut named_field: impl FnMut(&mut Completions, hir::Field, hir::Type<'_>),
-    mut tuple_index: impl FnMut(&mut Completions, usize, hir::Type<'_>),
+    ctx: &CompletionContext<'_, 'db>,
+    receiver: &hir::Type<'db>,
+    mut named_field: impl FnMut(&mut Completions, hir::Field, hir::Type<'db>),
+    mut tuple_index: impl FnMut(&mut Completions, usize, hir::Type<'db>),
     has_parens: bool,
 ) {
     let mut seen_names = FxHashSet::default();
@@ -212,9 +212,9 @@ fn complete_fields(
     }
 }
 
-fn complete_methods(
-    ctx: &CompletionContext<'_, '_>,
-    receiver: &hir::Type<'_>,
+fn complete_methods<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+    receiver: &hir::Type<'db>,
     traits_in_scope: &FxHashSet<hir::TraitId>,
     f: impl FnMut(hir::Function),
 ) {

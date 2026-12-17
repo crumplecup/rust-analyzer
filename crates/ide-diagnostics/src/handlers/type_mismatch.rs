@@ -19,9 +19,9 @@ use crate::{Assist, Diagnostic, DiagnosticCode, DiagnosticsContext, adjusted_dis
 //
 // This diagnostic is triggered when the type of an expression or pattern does not match
 // the expected type.
-pub(crate) fn type_mismatch(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::TypeMismatch<'_>,
+pub(crate) fn type_mismatch<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
 ) -> Option<Diagnostic> {
     if d.expected.is_unknown() || d.actual.is_unknown() {
         return None;
@@ -80,9 +80,9 @@ pub(crate) fn type_mismatch(
 /// Renders both sides of the mismatch with qualified paths, for when their plain names collide.
 /// Returns `None` if either side has no renderable path, in which case both keep their plain
 /// names — mixing a qualified and an unqualified name would be more confusing, not less.
-fn qualified_display(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::TypeMismatch<'_>,
+fn qualified_display<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
 ) -> Option<(String, String)> {
     let root = d.expr_or_pat.file_id.parse_or_expand(ctx.db());
     let module = ctx.sema.scope(d.expr_or_pat.value.to_node(&root).syntax())?.module();
@@ -91,7 +91,10 @@ fn qualified_display(
     Some((expected, actual))
 }
 
-fn fixes(ctx: &DiagnosticsContext<'_, '_>, d: &hir::TypeMismatch<'_>) -> Option<Vec<Assist>> {
+fn fixes<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
+) -> Option<Vec<Assist>> {
     let mut fixes = Vec::new();
 
     if let Some(expr_ptr) = d.expr_or_pat.value.cast::<ast::Expr>() {
@@ -108,9 +111,9 @@ fn fixes(ctx: &DiagnosticsContext<'_, '_>, d: &hir::TypeMismatch<'_>) -> Option<
     if fixes.is_empty() { None } else { Some(fixes) }
 }
 
-fn add_or_fix_reference(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::TypeMismatch<'_>,
+fn add_or_fix_reference<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
     expr_ptr: &InFile<AstPtr<ast::Expr>>,
     acc: &mut Vec<Assist>,
 ) -> Option<()> {
@@ -173,9 +176,9 @@ fn add_or_fix_reference(
     Some(())
 }
 
-fn add_missing_ok_or_some(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::TypeMismatch<'_>,
+fn add_missing_ok_or_some<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
     expr_ptr: &InFile<AstPtr<ast::Expr>>,
     acc: &mut Vec<Assist>,
 ) -> Option<()> {
@@ -267,9 +270,9 @@ fn add_missing_ok_or_some(
     Some(())
 }
 
-fn remove_unnecessary_wrapper(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::TypeMismatch<'_>,
+fn remove_unnecessary_wrapper<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
     expr_ptr: &InFile<AstPtr<ast::Expr>>,
     acc: &mut Vec<Assist>,
 ) -> Option<()> {
@@ -349,9 +352,9 @@ fn remove_unnecessary_wrapper(
     Some(())
 }
 
-fn remove_semicolon(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::TypeMismatch<'_>,
+fn remove_semicolon<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
     expr_ptr: &InFile<AstPtr<ast::Expr>>,
     acc: &mut Vec<Assist>,
 ) -> Option<()> {
@@ -380,9 +383,9 @@ fn remove_semicolon(
     Some(())
 }
 
-fn str_ref_to_owned(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::TypeMismatch<'_>,
+fn str_ref_to_owned<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
     expr_ptr: &InFile<AstPtr<ast::Expr>>,
     acc: &mut Vec<Assist>,
 ) -> Option<()> {
@@ -404,9 +407,9 @@ fn str_ref_to_owned(
     Some(())
 }
 
-fn add_await(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::TypeMismatch<'_>,
+fn add_await<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
     expr_ptr: &InFile<AstPtr<ast::Expr>>,
     acc: &mut Vec<Assist>,
 ) -> Option<()> {
@@ -428,9 +431,9 @@ fn add_await(
     Some(())
 }
 
-fn array_length(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::TypeMismatch<'_>,
+fn array_length<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::TypeMismatch<'db>,
     expr_ptr: &InFile<AstPtr<ast::Expr>>,
     acc: &mut Vec<Assist>,
 ) -> Option<()> {

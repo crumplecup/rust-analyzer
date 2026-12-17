@@ -27,9 +27,9 @@ use crate::{AssistContext, Assists};
 //     (&Foo).foo();
 // }
 // ```
-pub(crate) fn add_explicit_method_call_deref(
+pub(crate) fn add_explicit_method_call_deref<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     if ctx.has_empty_selection() {
         return None;

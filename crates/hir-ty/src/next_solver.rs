@@ -95,6 +95,7 @@ const NUM_PREINTERNED_TY_VARS: usize = 1024;
 const NUM_PREINTERNED_REGION_VARS: usize = 256;
 const NUM_PREINTERNED_CANONICAL_BOUNDS: usize = 128;
 
+#[derive(salsa::Immutable)]
 pub struct DefaultTypes<'db> {
     pub usize: Ty<'db>,
     pub u8: Ty<'db>,
@@ -131,6 +132,7 @@ pub struct DefaultTypes<'db> {
     canonical_bound: [Ty<'db>; NUM_PREINTERNED_CANONICAL_BOUNDS],
 }
 
+#[derive(salsa::Immutable)]
 pub struct DefaultConsts<'db> {
     pub error: Const<'db>,
     pub u8_values: [Const<'db>; 256],
@@ -141,6 +143,7 @@ pub struct DefaultConsts<'db> {
     pub valtree_zst: ValTree<'db>,
 }
 
+#[derive(salsa::Immutable)]
 pub struct DefaultRegions<'db> {
     pub error: Region<'db>,
     pub statik: Region<'db>,
@@ -149,6 +152,7 @@ pub struct DefaultRegions<'db> {
     canonical_bound: [Region<'db>; NUM_PREINTERNED_CANONICAL_BOUNDS],
 }
 
+#[derive(salsa::Immutable)]
 pub struct DefaultEmpty<'db> {
     pub tys: Tys<'db>,
     pub generic_args: GenericArgs<'db>,
@@ -165,6 +169,7 @@ pub struct DefaultEmpty<'db> {
     pub projection: crate::mir::Projection<'db>,
 }
 
+#[derive(salsa::Immutable)]
 pub struct DefaultAny<'db> {
     pub types: DefaultTypes<'db>,
     pub consts: DefaultConsts<'db>,
@@ -216,7 +221,8 @@ impl std::fmt::Debug for DefaultAny<'_> {
 pub fn default_types<'db>() -> &'db DefaultAny<'db> {
     static TYPES: OnceLock<DefaultAny<'static>> = OnceLock::new();
 
-    TYPES.get_or_init(|| {
+    // Every handle in it is kept for good, so it is read at any lifetime.
+    salsa::frozen::shrink::<DefaultAnyFamily>(TYPES.get_or_init(|| {
         let create_ty = |kind| {
             // The refcount is increased (forever), so that the types won't be freed.
             Ty::new_leaked(kind)
@@ -345,5 +351,19 @@ pub fn default_types<'db>() -> &'db DefaultAny<'db> {
                 BoundVariableKind::Region(BoundRegionKind::ClosureEnv),
             ]),
         }
-    })
+    }))
+}
+
+/// The defaults, as a family of the lifetime of what reads them.
+struct DefaultAnyFamily;
+
+impl salsa::Family for DefaultAnyFamily {
+    type At<'db> = DefaultAny<'db>;
+}
+
+impl salsa::Frozen for DefaultAnyFamily {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<DefaultAny<'a>> {
+        <DefaultAny<'a> as salsa::frozen::Immutable>::immutable()
+    }
 }

@@ -900,11 +900,11 @@ fn hint_iterator<'db>(
     None
 }
 
-fn ty_to_text_edit(
-    sema: &Semantics<'_, RootDatabase>,
+fn ty_to_text_edit<'db>(
+    sema: &Semantics<'db, RootDatabase>,
     config: &InlayHintsConfig<'_>,
     node_for_hint: &SyntaxNode,
-    ty: &hir::Type<'_>,
+    ty: &hir::Type<'db>,
     offset_to_insert_ty: TextSize,
     additional_edits: &dyn Fn(&mut TextEditBuilder),
     prefix: impl Into<String>,

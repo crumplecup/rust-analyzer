@@ -38,9 +38,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn generate_enum_try_into_method(
+pub(crate) fn generate_enum_try_into_method<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     generate_enum_projection_method(
         acc,
@@ -85,9 +85,9 @@ pub(crate) fn generate_enum_try_into_method(
 //     }
 // }
 // ```
-pub(crate) fn generate_enum_as_method(
+pub(crate) fn generate_enum_as_method<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     generate_enum_projection_method(
         acc,
@@ -114,9 +114,9 @@ struct ProjectionProps {
     sad_case: &'static str,
 }
 
-fn generate_enum_projection_method(
+fn generate_enum_projection_method<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     assist_id: &'static str,
     assist_description: &str,
     props: ProjectionProps,

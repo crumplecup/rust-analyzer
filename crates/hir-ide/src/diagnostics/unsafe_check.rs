@@ -101,9 +101,9 @@ enum UnsafeDiagnostic {
     DeprecatedSafe2024 { node: ExprId, inside_unsafe_block: InsideUnsafeBlock },
 }
 
-pub fn unsafe_operations(
-    db: &dyn HirDatabase,
-    infer: &InferenceResult<'_>,
+pub fn unsafe_operations<'db>(
+    db: &'db dyn HirDatabase,
+    infer: &InferenceResult<'db>,
     def: ExpressionStoreOwnerId,
     body: &ExpressionStore,
     current: ExprId,
@@ -119,16 +119,16 @@ pub fn unsafe_operations(
     visitor.walk_expr(current);
 }
 
-struct UnsafeVisitor<'db> {
+struct UnsafeVisitor<'a, 'db> {
     db: &'db dyn HirDatabase,
-    infer: &'db InferenceResult<'db>,
-    body: &'db ExpressionStore,
+    infer: &'a InferenceResult<'db>,
+    body: &'a ExpressionStore,
     resolver: Resolver<'db>,
     def: ExpressionStoreOwnerId,
     inside_unsafe_block: InsideUnsafeBlock,
     inside_assignment: bool,
     inside_union_destructure: bool,
-    callback: &'db mut dyn FnMut(UnsafeDiagnostic),
+    callback: &'a mut dyn FnMut(UnsafeDiagnostic),
     def_target_features: TargetFeatures<'db>,
     // FIXME: This needs to be the edition of the span of each call.
     edition: Edition,
@@ -137,13 +137,13 @@ struct UnsafeVisitor<'db> {
     target_feature_is_safe: TargetFeatureIsSafeInTarget,
 }
 
-impl<'db> UnsafeVisitor<'db> {
+impl<'a, 'db> UnsafeVisitor<'a, 'db> {
     fn new(
         db: &'db dyn HirDatabase,
-        infer: &'db InferenceResult<'db>,
-        body: &'db ExpressionStore,
+        infer: &'a InferenceResult<'db>,
+        body: &'a ExpressionStore,
         def: ExpressionStoreOwnerId,
-        unsafe_expr_cb: &'db mut dyn FnMut(UnsafeDiagnostic),
+        unsafe_expr_cb: &'a mut dyn FnMut(UnsafeDiagnostic),
     ) -> Self {
         let resolver = def.resolver(db);
         let def_target_features = match def {

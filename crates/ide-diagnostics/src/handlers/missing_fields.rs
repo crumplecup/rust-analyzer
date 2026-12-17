@@ -32,8 +32,8 @@ use crate::{Diagnostic, DiagnosticCode, DiagnosticsContext, fix};
 //
 // let a = A { a: 10 };
 // ```
-pub(crate) fn missing_fields(
-    ctx: &DiagnosticsContext<'_, '_>,
+pub(crate) fn missing_fields<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
     d: &hir::MissingFields,
 ) -> Diagnostic {
     let mut message = String::from("missing structure fields:\n");
@@ -53,7 +53,7 @@ pub(crate) fn missing_fields(
         .with_fixes(fixes(ctx, d))
 }
 
-fn fixes(ctx: &DiagnosticsContext<'_, '_>, d: &hir::MissingFields) -> Option<Vec<Assist>> {
+fn fixes<'db>(ctx: &DiagnosticsContext<'_, 'db>, d: &hir::MissingFields) -> Option<Vec<Assist>> {
     let db = ctx.db();
 
     // Note that although we could add a diagnostics to
@@ -121,7 +121,7 @@ fn fixes(ctx: &DiagnosticsContext<'_, '_>, d: &hir::MissingFields) -> Option<Vec
             let (editor, _) = SyntaxEditor::new(root);
             let make = editor.make();
 
-            let generate_fill_expr = |ty: &Type<'_>| match ctx.config.expr_fill_default {
+            let generate_fill_expr = |ty: &Type<'db>| match ctx.config.expr_fill_default {
                 ExprFillDefaultMode::Todo => make.expr_todo(),
                 ExprFillDefaultMode::Underscore => make.expr_underscore().into(),
                 ExprFillDefaultMode::Default => {
@@ -201,9 +201,9 @@ fn fixes(ctx: &DiagnosticsContext<'_, '_>, d: &hir::MissingFields) -> Option<Vec
     }
 }
 
-fn make_ty(
-    ty: &hir::Type<'_>,
-    db: &dyn HirDatabase,
+fn make_ty<'db>(
+    ty: &hir::Type<'db>,
+    db: &'db dyn HirDatabase,
     module: hir::Module,
     edition: Edition,
 ) -> ast::Type {
@@ -217,10 +217,10 @@ fn make_ty(
     make::ty(&ty_str)
 }
 
-fn get_default_constructor(
-    ctx: &DiagnosticsContext<'_, '_>,
+fn get_default_constructor<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
     d: &hir::MissingFields,
-    ty: &Type<'_>,
+    ty: &Type<'db>,
 ) -> Option<ast::Expr> {
     if let Some(builtin_ty) = ty.as_builtin() {
         if builtin_ty.is_int() || builtin_ty.is_uint() {

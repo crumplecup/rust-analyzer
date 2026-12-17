@@ -27,9 +27,9 @@ use crate::{AssistContext, AssistId, Assists};
 // # mod std { pub mod collections { pub struct HashMap<T, U>(T, U); } }
 // fn process(map: HashMap<String, String>) {}
 // ```
-pub(crate) fn replace_qualified_name_with_use(
+pub(crate) fn replace_qualified_name_with_use<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let original_path: ast::Path = ctx.find_node_at_offset()?;
     // We don't want to mess with use statements
@@ -101,7 +101,10 @@ pub(crate) fn replace_qualified_name_with_use(
     )
 }
 
-fn target_path(ctx: &AssistContext<'_, '_>, mut original_path: ast::Path) -> Option<ast::Path> {
+fn target_path<'db>(
+    ctx: &AssistContext<'_, 'db>,
+    mut original_path: ast::Path,
+) -> Option<ast::Path> {
     let on_first = original_path.qualifier().is_none();
 
     if on_first {

@@ -47,8 +47,8 @@ where
 pub(crate) fn complete_expr_path<'db>(
     acc: &mut Completions,
     ctx: &CompletionContext<'_, 'db>,
-    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'_>,
-    expr_ctx: &PathExprCtx<'_>,
+    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'db>,
+    expr_ctx: &PathExprCtx<'db>,
 ) {
     let _p = tracing::info_span!("complete_expr_path").entered();
     if !ctx.qualifier_ctx.none() {
@@ -454,10 +454,10 @@ pub(crate) fn complete_expr_path<'db>(
     }
 }
 
-pub(crate) fn complete_expr(
+pub(crate) fn complete_expr<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'db>,
 ) {
     let _p = tracing::info_span!("complete_expr").entered();
 

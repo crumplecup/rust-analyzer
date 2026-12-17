@@ -6,9 +6,9 @@ use crate::{Diagnostic, DiagnosticCode, DiagnosticsContext};
 //
 // This diagnostic is triggered when an array or slice pattern is matched
 // against a type that is neither an array nor a slice.
-pub(crate) fn expected_array_or_slice_pat(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::ExpectedArrayOrSlicePat<'_>,
+pub(crate) fn expected_array_or_slice_pat<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::ExpectedArrayOrSlicePat<'db>,
 ) -> Diagnostic {
     Diagnostic::new_with_syntax_node_ptr(
         ctx,

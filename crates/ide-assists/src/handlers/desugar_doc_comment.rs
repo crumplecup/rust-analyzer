@@ -24,7 +24,10 @@ use crate::{
 // #[doc = r"Multi-line
 // comment"]
 // ```
-pub(crate) fn desugar_doc_comment(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn desugar_doc_comment<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let comment = ctx.find_node_at_offset::<ast::DocComment>()?;
     // Only allow doc comments
     let placement = comment.kind();

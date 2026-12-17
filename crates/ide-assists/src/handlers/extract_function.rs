@@ -64,7 +64,7 @@ use crate::{
 //     let k = m + n;
 // }
 // ```
-pub(crate) fn extract_function(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn extract_function<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
     let range = ctx.selection_trimmed();
     if range.is_empty() {
         return None;
@@ -482,7 +482,7 @@ impl<'db> Function<'db> {
         }
     }
 
-    fn self_param_adt(&self, ctx: &AssistContext<'_, '_>) -> Option<ast::Adt> {
+    fn self_param_adt(&self, ctx: &AssistContext<'_, 'db>) -> Option<ast::Adt> {
         let self_param = self.self_param.as_ref()?;
         let def = ctx.sema.to_def(self_param)?;
         let adt = def.ty(ctx.db()).strip_references().as_adt()?;
@@ -524,7 +524,7 @@ impl<'db> Param<'db> {
     fn to_param(
         &self,
         make: &SyntaxFactory,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         module: hir::Module,
         edition: Edition,
     ) -> ast::Param {
@@ -900,8 +900,8 @@ impl FunctionBody {
                         let expr = cbp.block_expr().map(ast::Expr::BlockExpr);
                         (true, expr.clone(), infer_expr_opt(expr))
                     },
-                    ast::Variant(__) => return None,
-                    ast::Meta(__) => return None,
+                    ast::Variant(_variant) => return None,
+                    ast::Meta(_meta) => return None,
                     ast::LoopExpr(it) => {
                         set_parent_loop(&it);
                         continue;
@@ -1164,8 +1164,8 @@ fn generic_parents(parent: &SyntaxNode) -> Vec<GenericParent> {
 }
 
 /// checks if relevant var is used with `&mut` access inside body
-fn has_exclusive_usages(
-    ctx: &AssistContext<'_, '_>,
+fn has_exclusive_usages<'db>(
+    ctx: &AssistContext<'_, 'db>,
     usages: &LocalUsages,
     body: &FunctionBody,
 ) -> bool {
@@ -1176,7 +1176,7 @@ fn has_exclusive_usages(
 }
 
 /// checks if this reference requires `&mut` access inside node
-fn reference_is_exclusive(reference: &FileReference, ctx: &AssistContext<'_, '_>) -> bool {
+fn reference_is_exclusive<'db>(reference: &FileReference, ctx: &AssistContext<'_, 'db>) -> bool {
     // FIXME: this quite an incorrect way to go about doing this :-)
     // `FileReference` is an IDE-type --- it encapsulates data communicated to the human,
     // but doesn't necessary fully reflect all the intricacies of the underlying language semantics
@@ -1198,7 +1198,10 @@ fn reference_is_exclusive(reference: &FileReference, ctx: &AssistContext<'_, '_>
 }
 
 /// checks if this expr requires `&mut` access, recurses on field/index access
-fn expr_require_exclusive_access(ctx: &AssistContext<'_, '_>, expr: &ast::Expr) -> Option<bool> {
+fn expr_require_exclusive_access<'db>(
+    ctx: &AssistContext<'_, 'db>,
+    expr: &ast::Expr,
+) -> Option<bool> {
     let parent = expr.syntax().parent()?;
 
     if let Some(bin_expr) = ast::BinExpr::cast(parent.clone()) {
@@ -1296,10 +1299,10 @@ fn local_outlives_body<'db>(
 }
 
 /// checks if the relevant local was defined before(outside of) body
-fn is_defined_outside_of_body(
-    ctx: &AssistContext<'_, '_>,
+fn is_defined_outside_of_body<'db>(
+    ctx: &AssistContext<'_, 'db>,
     body: &FunctionBody,
-    src: &LocalSource<'_>,
+    src: &LocalSource<'db>,
 ) -> bool {
     src.original_file(ctx.db()) == ctx.file_id() && !body.contains_node(src.syntax())
 }
@@ -1544,10 +1547,10 @@ impl<'db> FlowHandler<'db> {
     }
 }
 
-fn path_expr_from_local(
+fn path_expr_from_local<'db>(
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
-    var: Local<'_>,
+    ctx: &AssistContext<'_, 'db>,
+    var: Local<'db>,
     edition: Edition,
 ) -> ast::Expr {
     let name = var.name(ctx.db()).display(ctx.db(), edition).to_string();
@@ -1620,8 +1623,8 @@ fn make_generic_param_list<'db>(
     }
 }
 
-fn param_is_required(
-    ctx: &AssistContext<'_, '_>,
+fn param_is_required<'db>(
+    ctx: &AssistContext<'_, 'db>,
     param: &ast::GenericParam,
     used_type_params: &[TypeParam],
 ) -> bool {
@@ -1634,10 +1637,10 @@ fn param_is_required(
     }
 }
 
-fn make_where_clause(
-    ctx: &AssistContext<'_, '_>,
+fn make_where_clause<'db>(
+    ctx: &AssistContext<'_, 'db>,
     make: &SyntaxFactory,
-    fun: &Function<'_>,
+    fun: &Function<'db>,
     used_type_params: &[TypeParam],
 ) -> Option<ast::WhereClause> {
     let mut predicates = fun
@@ -1654,8 +1657,8 @@ fn make_where_clause(
     if predicates.peek().is_some() { Some(make.where_clause(predicates)) } else { None }
 }
 
-fn pred_is_required(
-    ctx: &AssistContext<'_, '_>,
+fn pred_is_required<'db>(
+    ctx: &AssistContext<'_, 'db>,
     pred: &ast::WherePred,
     used_type_params: &[TypeParam],
 ) -> bool {
@@ -1665,7 +1668,10 @@ fn pred_is_required(
     }
 }
 
-fn resolved_type_param(ctx: &AssistContext<'_, '_>, pred: &ast::WherePred) -> Option<TypeParam> {
+fn resolved_type_param<'db>(
+    ctx: &AssistContext<'_, 'db>,
+    pred: &ast::WherePred,
+) -> Option<TypeParam> {
     let path = match pred.ty()? {
         ast::Type::PathType(path_type) => path_type.path(),
         _ => None,
@@ -1692,7 +1698,7 @@ impl<'db> Function<'db> {
     fn make_param_list(
         &self,
         make: &SyntaxFactory,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         module: hir::Module,
         edition: Edition,
     ) -> ast::ParamList {
@@ -1993,7 +1999,11 @@ fn with_tail_expr(
     make.hacky_block_expr(elements, Some(tail_expr))
 }
 
-fn format_type(ty: &hir::Type<'_>, ctx: &AssistContext<'_, '_>, module: hir::Module) -> String {
+fn format_type<'db>(
+    ty: &hir::Type<'db>,
+    ctx: &AssistContext<'_, 'db>,
+    module: hir::Module,
+) -> String {
     ty.display_source_code(ctx.db(), module.into(), true).ok().unwrap_or_else(|| "_".to_owned())
 }
 
@@ -2002,10 +2012,10 @@ fn is_inherit_attr(attr: &ast::Attr) -> bool {
     matches!(name.as_str(), "track_caller" | "cfg")
 }
 
-fn make_ty(
+fn make_ty<'db>(
     make: &SyntaxFactory,
-    ty: &hir::Type<'_>,
-    ctx: &AssistContext<'_, '_>,
+    ty: &hir::Type<'db>,
+    ctx: &AssistContext<'_, 'db>,
     module: hir::Module,
 ) -> ast::Type {
     let ty_str = format_type(ty, ctx, module);

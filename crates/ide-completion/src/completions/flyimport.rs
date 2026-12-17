@@ -153,9 +153,9 @@ pub(crate) fn import_on_the_fly_path<'db>(
     )
 }
 
-pub(crate) fn import_on_the_fly_pat(
+pub(crate) fn import_on_the_fly_pat<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     pattern_ctx: &PatternContext,
 ) -> Option<()> {
     if !ctx.config.enable_imports_on_the_fly {
@@ -393,7 +393,10 @@ fn import_on_the_fly_method<'db>(
     Some(())
 }
 
-fn filter_excluded_flyimport(ctx: &CompletionContext<'_, '_>, import: &LocatedImport) -> bool {
+fn filter_excluded_flyimport<'db>(
+    ctx: &CompletionContext<'_, 'db>,
+    import: &LocatedImport,
+) -> bool {
     let def = import.item_to_import.into_module_def();
     let is_exclude_flyimport = ctx.exclude_flyimport.get(&def).copied();
 
@@ -415,7 +418,7 @@ fn filter_excluded_flyimport(ctx: &CompletionContext<'_, '_>, import: &LocatedIm
     true
 }
 
-fn import_name(ctx: &CompletionContext<'_, '_>) -> String {
+fn import_name<'db>(ctx: &CompletionContext<'_, 'db>) -> String {
     let token_kind = ctx.token.kind();
 
     if token_kind.is_any_identifier() { ctx.token.to_string() } else { String::new() }

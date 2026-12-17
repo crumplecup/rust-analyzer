@@ -29,9 +29,9 @@ use crate::{
 //     let Some(val) = opt else { return };
 // }
 // ```
-pub(crate) fn convert_match_to_let_else(
+pub(crate) fn convert_match_to_let_else<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let let_stmt: ast::LetStmt = ctx.find_node_at_offset()?;
     let pat = let_stmt.pat()?;
@@ -81,8 +81,8 @@ pub(crate) fn convert_match_to_let_else(
 }
 
 // Given a match expression, find extracting and diverging arms.
-fn find_arms(
-    ctx: &AssistContext<'_, '_>,
+fn find_arms<'db>(
+    ctx: &AssistContext<'_, 'db>,
     match_expr: &ast::MatchExpr,
 ) -> Option<(ast::MatchArm, ast::MatchArm)> {
     let arms = match_expr.match_arm_list()?.arms().collect::<Vec<_>>();
@@ -110,7 +110,10 @@ fn find_arms(
 }
 
 // Given an extracting arm, find the extracted variable.
-fn find_extracted_variable(ctx: &AssistContext<'_, '_>, arm: &ast::MatchArm) -> Option<Vec<Name>> {
+fn find_extracted_variable<'db>(
+    ctx: &AssistContext<'_, 'db>,
+    arm: &ast::MatchArm,
+) -> Option<Vec<Name>> {
     match arm.expr()? {
         ast::Expr::PathExpr(path) => {
             let name_ref = path.syntax().descendants().find_map(ast::NameRef::cast)?;

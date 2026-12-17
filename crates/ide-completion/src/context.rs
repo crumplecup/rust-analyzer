@@ -705,7 +705,7 @@ impl<'db> CompletionContext<'_, 'db> {
 
     pub(crate) fn iterate_path_candidates(
         &self,
-        ty: &hir::Type<'_>,
+        ty: &hir::Type<'db>,
         mut cb: impl FnMut(hir::AssocItem),
     ) {
         let mut seen = FxHashSet::default();

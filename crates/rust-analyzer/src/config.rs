@@ -2438,9 +2438,7 @@ impl Config {
         let extra_includes = self
             .vfs_extraIncludes(source_root)
             .iter()
-            .map(String::as_str)
-            .map(AbsPathBuf::try_from)
-            .filter_map(Result::ok)
+            .filter_map(|it| it.parse::<AbsPathBuf>().ok())
             .collect();
 
         CargoConfig {
@@ -3043,7 +3041,7 @@ where
 {
     let path = String::deserialize(de)?;
 
-    AbsPathBuf::try_from(path.as_ref())
+    path.parse::<AbsPathBuf>()
         .map_err(|err| serde::de::Error::custom(format!("invalid path name: {err:?}")))
 }
 

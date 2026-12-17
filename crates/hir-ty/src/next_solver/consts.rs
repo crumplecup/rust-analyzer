@@ -6,25 +6,24 @@ mod valtree;
 use std::hash::Hash;
 
 use hir_def::ConstParamId;
-use intern::{Interned, InternedRef, impl_internable};
+use intern::{PoolRef, impl_pooled};
 use macros::{GenericTypeVisitable, TypeFoldable, TypeVisitable};
 use rustc_abi::TargetDataLayout;
 use rustc_ast_ir::visit::VisitorResult;
 use rustc_type_ir::{
-    BoundVar, BoundVarIndexKind, ConstVid, DebruijnIndex, FlagComputation, Flags,
-    GenericTypeVisitable, InferConst, TypeFoldable, TypeSuperFoldable, TypeSuperVisitable,
-    TypeVisitable, TypeVisitableExt, WithCachedTypeInfo, inherent::IntoKind, relate::Relate,
+    BoundVar, BoundVarIndexKind, ConstVid, DebruijnIndex, FlagComputation, Flags, InferConst,
+    TypeFoldable, TypeSuperFoldable, TypeSuperVisitable, TypeVisitable, TypeVisitableExt,
+    WithCachedTypeInfo, inherent::IntoKind, relate::Relate,
 };
 
 use crate::{
     ParamEnvAndCrate,
     next_solver::{
-        AllocationData, ClauseKind, ParamEnv, impl_foldable_for_interned_slice,
-        impl_interned_handle, interned_slice,
+        AllocationData, ClauseKind, ParamEnv, impl_foldable_for_interned_slice, impl_pooled_handle,
+        interned_slice,
     },
 };
 
-use super::relife::Handle;
 use super::{DbInterner, ErrorGuaranteed, GeneralConstIdWrapper, GenericArgs, Ty};
 
 pub use self::{int::*, valtree::*};
@@ -32,60 +31,50 @@ pub use self::{int::*, valtree::*};
 pub type ConstKind<'db> = rustc_type_ir::ConstKind<DbInterner<'db>>;
 pub type UnevaluatedConst<'db> = rustc_type_ir::UnevaluatedConst<DbInterner<'db>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, salsa::Immutable, GenericTypeVisitable)]
 pub struct Const<'db> {
-    pub(super) interned: InternedRef<'db, ConstInterned>,
+    pub(super) interned: PoolRef<'db, ConstPool>,
 }
 
-#[derive(PartialEq, Eq, Hash, GenericTypeVisitable)]
+#[derive(PartialEq, Eq, Hash, GenericTypeVisitable, salsa::Immutable)]
 #[repr(align(4))] // Required for `GenericArg` bit-tagging.
-pub(super) struct ConstInterned(pub(super) WithCachedTypeInfo<ConstKind<'static>>);
+pub(super) struct ConstInterned<'db>(
+    #[immutable(with = "ConstWithInfoDef::immutable_of")]
+    pub(super)  WithCachedTypeInfo<ConstKind<'db>>,
+);
 
-impl_internable!(gc; ConstInterned);
-impl_interned_handle!(ConstInterned, Const);
+/// The values of constants, which a collection frees.
+pub(super) struct ConstPool;
+
+impl_pooled!(ConstPool, ConstInterned);
+impl_pooled_handle!(Const);
 
 const _: () = {
     const fn is_copy<T: Copy>() {}
     is_copy::<Const<'static>>();
 };
 
-crate::next_solver::relife::payload!(ConstPayload<'a> = WithCachedTypeInfo<ConstKind<'a>>);
-
-impl<'db> Handle<'db> for Const<'db> {
-    type Payload = ConstPayload;
-
-    #[inline]
-    fn held(&self) -> salsa::Held<'db> {
-        self.interned.held()
-    }
-
-    #[inline]
-    fn stored(&self) -> &WithCachedTypeInfo<ConstKind<'static>> {
-        &self.interned.0
-    }
-}
-
 impl<'db> Const<'db> {
     /// You should avoid using this if you can, since we want `Const` to be defined in `rustc_type_ir` and then this method
     /// will become more difficult to use.
     #[inline]
     pub fn new_uncollected(evidence: salsa::Uncollected<'db>, kind: ConstKind<'db>) -> Self {
-        Self { interned: Interned::new_gc(Self::stored_of(kind), evidence) }
+        Self { interned: PoolRef::new(Self::stored_of(kind), evidence) }
     }
 
-    fn stored_of(kind: ConstKind<'db>) -> ConstInterned {
+    fn stored_of(kind: ConstKind<'db>) -> ConstInterned<'db> {
         let flags = FlagComputation::for_const_kind(&kind);
         let cached = WithCachedTypeInfo {
             internee: kind,
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         };
-        ConstInterned(<Self as Handle<'db>>::erase(cached))
+        ConstInterned(cached)
     }
 
     /// A value that is kept for good, for what lives in a static.
     pub fn new_leaked(kind: ConstKind<'static>) -> Const<'static> {
-        Const { interned: Interned::new_leaked(Const::<'static>::stored_of(kind)) }
+        Const { interned: PoolRef::new_leaked(Const::<'static>::stored_of(kind)) }
     }
 
     pub fn new(interner: DbInterner<'db>, kind: ConstKind<'db>) -> Self {
@@ -93,7 +82,7 @@ impl<'db> Const<'db> {
     }
 
     pub fn inner(&self) -> &WithCachedTypeInfo<ConstKind<'db>> {
-        Handle::payload(self)
+        &self.interned.get().0
     }
 
     pub fn error(interner: DbInterner<'db>) -> Self {
@@ -279,15 +268,6 @@ impl<'db> IntoKind for Const<'db> {
     }
 }
 
-// SAFETY: manual impl is required in order to handle interned type
-unsafe impl<'db, V: super::WorldExposer> GenericTypeVisitable<V> for Const<'db> {
-    fn generic_visit_with(&self, visitor: &mut V) {
-        if visitor.on_interned(self.interned).is_continue() {
-            self.kind().generic_visit_with(visitor);
-        }
-    }
-}
-
 impl<'db> TypeVisitable<DbInterner<'db>> for Const<'db> {
     fn visit_with<V: rustc_type_ir::TypeVisitor<DbInterner<'db>>>(
         &self,
@@ -451,7 +431,18 @@ impl<'db> rustc_type_ir::inherent::ExprConst<DbInterner<'db>> for ExprConst {
     }
 }
 
-interned_slice!(ConstsStorage, Consts, consts, Const<'db>, Const<'static>);
+interned_slice!(
+    ConstsStorage,
+    Consts,
+    consts,
+    Const<'db>,
+    Const<'static>,
+    invariant(const_evidence)
+);
+
+fn const_evidence<'a>() -> salsa::NoInteriorMutability<Const<'a>> {
+    <Const<'a> as salsa::frozen::Immutable>::immutable()
+}
 impl_foldable_for_interned_slice!(Consts);
 
 #[derive(salsa::Immutable)]
@@ -512,11 +503,4 @@ struct ConstWithInfoDef<'db> {
     flags: rustc_type_ir::TypeFlags,
     #[immutable(plain)]
     outer_exclusive_binder: rustc_type_ir::DebruijnIndex,
-}
-
-impl salsa::Frozen for ConstPayload {
-    #[inline]
-    fn frozen<'a>() -> salsa::NoInteriorMutability<WithCachedTypeInfo<ConstKind<'a>>> {
-        ConstWithInfoDef::immutable_of()
-    }
 }

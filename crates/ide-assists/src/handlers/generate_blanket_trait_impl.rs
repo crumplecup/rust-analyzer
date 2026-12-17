@@ -56,9 +56,9 @@ use syntax::{
 //     }
 // }
 // ```
-pub(crate) fn generate_blanket_trait_impl(
+pub(crate) fn generate_blanket_trait_impl<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let name = ctx.find_node_at_offset::<ast::Name>()?;
     let traitd = ast::Trait::cast(name.syntax().parent()?)?;

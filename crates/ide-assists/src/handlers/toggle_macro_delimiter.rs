@@ -26,7 +26,10 @@ use crate::{AssistContext, Assists};
 //
 // sth!{ }
 // ```
-pub(crate) fn toggle_macro_delimiter(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn toggle_macro_delimiter<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     #[derive(Debug)]
     enum MacroDelims {
         LPar,

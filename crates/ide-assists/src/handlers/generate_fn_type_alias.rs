@@ -36,7 +36,10 @@ use crate::{AssistContext, Assists};
 // unsafe fn foo(n: i32) -> i32 { 42i32 }
 // ```
 
-pub(crate) fn generate_fn_type_alias(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn generate_fn_type_alias<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let name = ctx.find_node_at_offset::<ast::Name>()?;
     let func = &name.syntax().parent()?;
     let func_node = ast::Fn::cast(func.clone())?;
@@ -46,7 +49,7 @@ pub(crate) fn generate_fn_type_alias(acc: &mut Assists, ctx: &AssistContext<'_, 
     // This is where we'll insert the type alias, since type aliases in `impl`s or `trait`s are not supported
     let insertion_node = assoc_owner
         .as_ref()
-        .map_or_else(|| func, |impl_| impl_.as_ref().either(AstNode::syntax, AstNode::syntax));
+        .map_or(func, |impl_| impl_.as_ref().either(AstNode::syntax, AstNode::syntax));
 
     for style in ParamStyle::ALL {
         acc.add_group(

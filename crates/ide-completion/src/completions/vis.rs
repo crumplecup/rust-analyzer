@@ -5,10 +5,10 @@ use crate::{
     context::{CompletionContext, PathCompletionCtx, Qualified},
 };
 
-pub(crate) fn complete_vis_path(
+pub(crate) fn complete_vis_path<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx @ PathCompletionCtx { qualified, .. }: &PathCompletionCtx<'db>,
     &has_in_token: &bool,
 ) {
     match qualified {

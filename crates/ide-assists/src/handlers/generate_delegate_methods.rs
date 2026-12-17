@@ -48,9 +48,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn generate_delegate_methods(
+pub(crate) fn generate_delegate_methods<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     if !ctx.config.code_action_grouping {
         return None;

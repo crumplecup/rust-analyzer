@@ -22,9 +22,9 @@ use crate::{AssistContext, AssistId, Assists, utils::string_suffix};
 //     find('{');
 // }
 // ```
-pub(crate) fn replace_string_with_char(
+pub(crate) fn replace_string_with_char<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let token = ctx.find_token_syntax_at_offset(STRING).and_then(ast::String::cast)?;
     let value = token.value().ok()?;
@@ -67,9 +67,9 @@ pub(crate) fn replace_string_with_char(
 //     find("{");
 // }
 // ```
-pub(crate) fn replace_char_with_string(
+pub(crate) fn replace_char_with_string<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let token = ctx.find_token_syntax_at_offset(CHAR)?;
     let target = token.text_range();

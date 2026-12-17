@@ -6,9 +6,9 @@ use crate::{Diagnostic, DiagnosticCode, DiagnosticsContext};
 //
 // This diagnostic is triggered if the operand of a dereference expression
 // cannot be dereferenced.
-pub(crate) fn cannot_be_dereferenced(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::CannotBeDereferenced<'_>,
+pub(crate) fn cannot_be_dereferenced<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::CannotBeDereferenced<'db>,
 ) -> Diagnostic {
     Diagnostic::new_with_syntax_node_ptr(
         ctx,

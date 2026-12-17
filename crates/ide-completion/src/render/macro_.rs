@@ -13,9 +13,9 @@ use crate::{
     render::RenderContext,
 };
 
-pub(crate) fn render_macro(
-    ctx: RenderContext<'_, '_>,
-    PathCompletionCtx { kind, has_macro_bang, has_call_parens, .. }: &PathCompletionCtx<'_>,
+pub(crate) fn render_macro<'db>(
+    ctx: RenderContext<'_, 'db>,
+    PathCompletionCtx { kind, has_macro_bang, has_call_parens, .. }: &PathCompletionCtx<'db>,
 
     name: hir::Name,
     macro_: hir::Macro,
@@ -24,8 +24,8 @@ pub(crate) fn render_macro(
     render(ctx, *kind == PathKind::Use, *has_macro_bang, *has_call_parens, name, macro_)
 }
 
-pub(crate) fn render_macro_pat(
-    ctx: RenderContext<'_, '_>,
+pub(crate) fn render_macro_pat<'db>(
+    ctx: RenderContext<'_, 'db>,
     _pattern_ctx: &PatternContext,
     name: hir::Name,
     macro_: hir::Macro,
@@ -34,8 +34,8 @@ pub(crate) fn render_macro_pat(
     render(ctx, false, false, false, name, macro_)
 }
 
-fn render(
-    ctx @ RenderContext { completion, .. }: RenderContext<'_, '_>,
+fn render<'db>(
+    ctx @ RenderContext { completion, .. }: RenderContext<'_, 'db>,
     is_use_path: bool,
     has_macro_bang: bool,
     has_call_parens: bool,
@@ -93,8 +93,8 @@ fn render(
     item
 }
 
-fn label(
-    ctx: &RenderContext<'_, '_>,
+fn label<'db>(
+    ctx: &RenderContext<'_, 'db>,
     needs_bang: bool,
     bra: &str,
     ket: &str,

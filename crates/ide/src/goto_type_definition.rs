@@ -13,8 +13,8 @@ use crate::{FilePosition, NavigationTarget, RangeInfo, TryToNav};
 // | VS Code | **Go to Type Definition** |
 //
 // ![Go to Type Definition](https://user-images.githubusercontent.com/48062697/113020657-b560f500-917a-11eb-9007-0f809733a338.gif)
-pub(crate) fn goto_type_definition(
-    db: &RootDatabase,
+pub(crate) fn goto_type_definition<'db>(
+    db: &'db RootDatabase,
     FilePosition { file_id, offset }: FilePosition,
 ) -> Option<RangeInfo<Vec<NavigationTarget>>> {
     let sema = hir::Semantics::new(db);
@@ -38,7 +38,7 @@ pub(crate) fn goto_type_definition(
             }
         }
     };
-    let mut process_ty = |ty: hir::Type<'_>| {
+    let mut process_ty = |ty: hir::Type<'db>| {
         // collect from each `ty` into the `res` result vec
         let ty = ty.strip_references();
         ty.walk(db, |t| {

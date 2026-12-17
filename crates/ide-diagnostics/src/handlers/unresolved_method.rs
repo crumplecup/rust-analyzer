@@ -16,9 +16,9 @@ use crate::{Diagnostic, DiagnosticCode, DiagnosticsContext, adjusted_display_ran
 // Diagnostic: unresolved-method
 //
 // This diagnostic is triggered if a method does not exist on a given type.
-pub(crate) fn unresolved_method(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::UnresolvedMethodCall<'_>,
+pub(crate) fn unresolved_method<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::UnresolvedMethodCall<'db>,
 ) -> Diagnostic {
     let suffix = if d.field_with_same_name.is_some() {
         ", but a field with a similar name exists"
@@ -49,9 +49,9 @@ pub(crate) fn unresolved_method(
     .with_fixes(fixes(ctx, d))
 }
 
-fn fixes(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::UnresolvedMethodCall<'_>,
+fn fixes<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::UnresolvedMethodCall<'db>,
 ) -> Option<Vec<Assist>> {
     let field_fix = if let Some(ty) = &d.field_with_same_name {
         field_fix(ctx, d, ty)
@@ -73,10 +73,10 @@ fn fixes(
     if fixes.is_empty() { None } else { Some(fixes) }
 }
 
-fn field_fix(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::UnresolvedMethodCall<'_>,
-    ty: &hir::Type<'_>,
+fn field_fix<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::UnresolvedMethodCall<'db>,
+    ty: &hir::Type<'db>,
 ) -> Option<Assist> {
     if !ty.impls_fnonce(ctx.sema.db) {
         return None;
@@ -110,9 +110,9 @@ fn field_fix(
     })
 }
 
-fn assoc_func_fix(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::UnresolvedMethodCall<'_>,
+fn assoc_func_fix<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::UnresolvedMethodCall<'db>,
 ) -> Option<Assist> {
     if let Some(f) = d.assoc_func_with_same_name {
         let db = ctx.sema.db;

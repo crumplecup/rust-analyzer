@@ -1953,7 +1953,39 @@ impl<'db> Param<'db> {
     }
 
     pub fn name(&self, db: &dyn HirDatabase) -> Option<Name> {
-        Some(self.as_local(db)?.name(db))
+        let (owner, binding_id) = self.binding(db)?;
+        Some(ExpressionStore::of(db, owner)[binding_id].name.clone())
+    }
+
+    /// The body that binds the parameter, and the binding: what a name needs, with no lifetime of the database.
+    fn binding(&self, db: &dyn HirDatabase) -> Option<(ExpressionStoreOwnerId, BindingId)> {
+        match self.func {
+            Callee::Def(CallableDefId::FunctionId(it)) => {
+                let parent = DefWithBodyId::FunctionId(it);
+                let body = Body::of(db, parent);
+                if let Some(self_param) = body.self_param.filter(|_| self.idx == 0) {
+                    Some((parent.into(), self_param.user_written))
+                } else if let Pat::Bind { id, .. } =
+                    &body[body.params[self.idx - body.self_param.is_some() as usize].user_written]
+                {
+                    Some((parent.into(), *id))
+                } else {
+                    None
+                }
+            }
+            Callee::Closure(closure, _) => {
+                let c = closure.loc(db);
+                let body_owner = c.owner.expression_store_owner(db);
+                let store = ExpressionStore::of(db, body_owner);
+                if let Expr::Closure { args, .. } = &store[c.expr]
+                    && let Pat::Bind { id, .. } = &store[args[self.idx]]
+                {
+                    return Some((body_owner, *id));
+                }
+                None
+            }
+            _ => None,
+        }
     }
 
     pub fn as_local(&self, db: &'db dyn HirDatabase) -> Option<Local<'db>> {
@@ -4057,7 +4089,7 @@ impl<'db> TraitRef<'db> {
         Trait { id: self.trait_ref.def_id.0 }
     }
 
-    pub fn self_ty(&self) -> Type<'_> {
+    pub fn self_ty(&self) -> Type<'db> {
         let ty = self.trait_ref.self_ty();
         Type { owner: self.owner, ty: EarlyBinder::bind(ty) }
     }
@@ -4924,7 +4956,7 @@ impl<'db> Type<'db> {
         self.ty.skip_binder().is_ty_error()
     }
 
-    fn krate(&self, db: &'db dyn HirDatabase) -> base_db::Crate {
+    fn krate(&self, db: &dyn HirDatabase) -> base_db::Crate {
         self.owner.krate(db)
     }
 
@@ -5430,7 +5462,7 @@ impl<'db> Type<'db> {
     pub fn iterate_method_candidates_with_traits<T>(
         &self,
         db: &'db dyn HirDatabase,
-        scope: &SemanticsScope<'_>,
+        scope: &SemanticsScope<'db>,
         traits_in_scope: &FxHashSet<TraitId>,
         name: Option<&Name>,
         mut callback: impl FnMut(Function) -> Option<T>,
@@ -5452,7 +5484,7 @@ impl<'db> Type<'db> {
     pub fn iterate_method_candidates<T>(
         &self,
         db: &'db dyn HirDatabase,
-        scope: &SemanticsScope<'_>,
+        scope: &SemanticsScope<'db>,
         name: Option<&Name>,
         callback: impl FnMut(Function) -> Option<T>,
     ) -> Option<T> {
@@ -5506,7 +5538,7 @@ impl<'db> Type<'db> {
     pub fn iterate_method_candidates_split_inherent(
         &self,
         db: &'db dyn HirDatabase,
-        scope: &SemanticsScope<'_>,
+        scope: &SemanticsScope<'db>,
         traits_in_scope: &FxHashSet<TraitId>,
         name: Option<&Name>,
         mut callback: impl MethodCandidateCallback,
@@ -5586,7 +5618,7 @@ impl<'db> Type<'db> {
     pub fn iterate_path_candidates<T>(
         &self,
         db: &'db dyn HirDatabase,
-        scope: &SemanticsScope<'_>,
+        scope: &SemanticsScope<'db>,
         traits_in_scope: &FxHashSet<TraitId>,
         name: Option<&Name>,
         mut callback: impl FnMut(AssocItem) -> Option<T>,
@@ -5615,7 +5647,7 @@ impl<'db> Type<'db> {
     pub fn iterate_path_candidates_split_inherent(
         &self,
         db: &'db dyn HirDatabase,
-        scope: &SemanticsScope<'_>,
+        scope: &SemanticsScope<'db>,
         traits_in_scope: &FxHashSet<TraitId>,
         name: Option<&Name>,
         mut callback: impl PathCandidateCallback,

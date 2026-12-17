@@ -414,21 +414,21 @@ pub(crate) fn does_pat_match_variant(pat: &ast::Pat, var: &ast::Pat) -> bool {
     pat_head == var_head
 }
 
-pub(crate) fn does_pat_variant_nested_or_literal(
-    ctx: &AssistContext<'_, '_>,
+pub(crate) fn does_pat_variant_nested_or_literal<'db>(
+    ctx: &AssistContext<'_, 'db>,
     pat: &ast::Pat,
 ) -> bool {
     check_pat_variant_nested_or_literal_with_depth(ctx, pat, 0)
 }
 
-fn check_pat_variant_from_enum(ctx: &AssistContext<'_, '_>, pat: &ast::Pat) -> bool {
+fn check_pat_variant_from_enum<'db>(ctx: &AssistContext<'_, 'db>, pat: &ast::Pat) -> bool {
     ctx.sema.type_of_pat(pat).is_none_or(|ty: hir::TypeInfo<'_>| {
         ty.adjusted().as_adt().is_some_and(|adt| matches!(adt, hir::Adt::Enum(_)))
     })
 }
 
-fn check_pat_variant_nested_or_literal_with_depth(
-    ctx: &AssistContext<'_, '_>,
+fn check_pat_variant_nested_or_literal_with_depth<'db>(
+    ctx: &AssistContext<'_, 'db>,
     pat: &ast::Pat,
     depth_after_refutable: usize,
 ) -> bool {
@@ -517,8 +517,8 @@ pub(crate) fn expr_fill_default(config: &AssistConfig) -> ast::Expr {
 ///  - `None`: an impl exists, but one of the function names within the impl matches one of the provided names.
 ///  - `Some(None)`: no impl exists.
 ///  - `Some(Some(_))`: an impl exists, with no matching function names.
-pub(crate) fn find_struct_impl(
-    ctx: &AssistContext<'_, '_>,
+pub(crate) fn find_struct_impl<'db>(
+    ctx: &AssistContext<'_, 'db>,
     adt: &ast::Adt,
     names: &[String],
 ) -> Option<Option<ast::Impl>> {
@@ -870,22 +870,26 @@ pub(crate) fn convert_reference_type<'db>(
         .map(|(conversion, impls_deref)| ReferenceConversion { ty, conversion, impls_deref })
 }
 
-fn could_deref_to_target(ty: &hir::Type<'_>, target: &hir::Type<'_>, db: &dyn HirDatabase) -> bool {
+fn could_deref_to_target<'db>(
+    ty: &hir::Type<'db>,
+    target: &hir::Type<'db>,
+    db: &'db dyn HirDatabase,
+) -> bool {
     let ty_ref = ty.add_reference(db, hir::Mutability::Shared);
     let target_ref = target.add_reference(db, hir::Mutability::Shared);
     ty_ref.could_coerce_to(db, &target_ref)
 }
 
-fn handle_copy(
-    ty: &hir::Type<'_>,
-    db: &dyn HirDatabase,
+fn handle_copy<'db>(
+    ty: &hir::Type<'db>,
+    db: &'db dyn HirDatabase,
 ) -> Option<(ReferenceConversionType, bool)> {
     ty.is_copy(db).then_some((ReferenceConversionType::Copy, true))
 }
 
-fn handle_as_ref_str(
-    ty: &hir::Type<'_>,
-    db: &dyn HirDatabase,
+fn handle_as_ref_str<'db>(
+    ty: &hir::Type<'db>,
+    db: &'db dyn HirDatabase,
     famous_defs: &FamousDefs<'_, '_>,
 ) -> Option<(ReferenceConversionType, bool)> {
     let str_type = hir::BuiltinType::str().ty(db);
@@ -894,9 +898,9 @@ fn handle_as_ref_str(
         .then_some((ReferenceConversionType::AsRefStr, could_deref_to_target(ty, &str_type, db)))
 }
 
-fn handle_as_ref_slice(
-    ty: &hir::Type<'_>,
-    db: &dyn HirDatabase,
+fn handle_as_ref_slice<'db>(
+    ty: &hir::Type<'db>,
+    db: &'db dyn HirDatabase,
     famous_defs: &FamousDefs<'_, '_>,
 ) -> Option<(ReferenceConversionType, bool)> {
     let type_argument = ty.type_arguments().next()?;
@@ -908,9 +912,9 @@ fn handle_as_ref_slice(
     ))
 }
 
-fn handle_dereferenced(
-    ty: &hir::Type<'_>,
-    db: &dyn HirDatabase,
+fn handle_dereferenced<'db>(
+    ty: &hir::Type<'db>,
+    db: &'db dyn HirDatabase,
     famous_defs: &FamousDefs<'_, '_>,
 ) -> Option<(ReferenceConversionType, bool)> {
     let type_argument = ty.type_arguments().next()?;
@@ -922,9 +926,9 @@ fn handle_dereferenced(
         ))
 }
 
-fn handle_option_as_ref(
-    ty: &hir::Type<'_>,
-    db: &dyn HirDatabase,
+fn handle_option_as_ref<'db>(
+    ty: &hir::Type<'db>,
+    db: &'db dyn HirDatabase,
     famous_defs: &FamousDefs<'_, '_>,
 ) -> Option<(ReferenceConversionType, bool)> {
     if ty.as_adt() == famous_defs.core_option_Option()?.ty(db).as_adt() {
@@ -934,9 +938,9 @@ fn handle_option_as_ref(
     }
 }
 
-fn handle_result_as_ref(
-    ty: &hir::Type<'_>,
-    db: &dyn HirDatabase,
+fn handle_result_as_ref<'db>(
+    ty: &hir::Type<'db>,
+    db: &'db dyn HirDatabase,
     famous_defs: &FamousDefs<'_, '_>,
 ) -> Option<(ReferenceConversionType, bool)> {
     if ty.as_adt() == famous_defs.core_result_Result()?.ty(db).as_adt() {
@@ -1065,8 +1069,8 @@ pub(crate) fn add_group_separators(s: &str, group_size: usize) -> String {
 }
 
 /// Replaces the record expression, handling field shorthands including inside macros.
-pub(crate) fn replace_record_field_expr(
-    ctx: &AssistContext<'_, '_>,
+pub(crate) fn replace_record_field_expr<'db>(
+    ctx: &AssistContext<'_, 'db>,
     edit: &mut SourceChangeBuilder,
     record_field: ast::RecordExprField,
     initializer: ast::Expr,

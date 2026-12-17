@@ -13,8 +13,8 @@ use crate::{
     },
 };
 
-pub(crate) fn render_union_literal(
-    ctx: RenderContext<'_, '_>,
+pub(crate) fn render_union_literal<'db>(
+    ctx: RenderContext<'_, 'db>,
     un: hir::Union,
     path: Option<hir::ModPath>,
     local_name: Option<Name>,

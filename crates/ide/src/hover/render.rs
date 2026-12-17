@@ -71,7 +71,7 @@ pub(super) fn try_expr(
         break match_ast! {
             match next {
                 ast::Fn(fn_) => sema.to_def(&fn_)?.ret_type(sema.db),
-                ast::Item(__) => return None,
+                ast::Item(_item) => return None,
                 ast::ClosureExpr(closure) => sema.type_of_expr(&closure.body()?)?.original,
                 ast::BlockExpr(block_expr) => if matches!(block_expr.modifier(), Some(ast::BlockModifier::Async(_) | ast::BlockModifier::Try { .. } | ast::BlockModifier::Const(_))) {
                     sema.type_of_expr(&block_expr.into())?.original
@@ -336,9 +336,9 @@ pub(super) fn try_for_lint(attr: &ast::Attr, token: &SyntaxToken) -> Option<Hove
     })
 }
 
-pub(super) fn process_markup(
-    db: &RootDatabase,
-    def: Definition<'_>,
+pub(super) fn process_markup<'db>(
+    db: &'db RootDatabase,
+    def: Definition<'db>,
     markup: &Markup,
     markup_range_map: Option<hir::Docs>,
     config: &HoverConfig<'_>,
@@ -352,9 +352,9 @@ pub(super) fn process_markup(
     Markup::from(markup)
 }
 
-fn definition_owner_name(
-    db: &RootDatabase,
-    def: Definition<'_>,
+fn definition_owner_name<'db>(
+    db: &'db RootDatabase,
+    def: Definition<'db>,
     edition: Edition,
 ) -> Option<String> {
     match def {
@@ -443,15 +443,15 @@ pub(super) fn path(
     crate_name.into_iter().chain(module_path).chain(item_name).join("::")
 }
 
-pub(super) fn definition(
-    db: &RootDatabase,
-    def: Definition<'_>,
-    famous_defs: Option<&FamousDefs<'_, '_>>,
-    notable_traits: &[(Trait, Vec<(Option<Type<'_>>, Name)>)],
+pub(super) fn definition<'db>(
+    db: &'db RootDatabase,
+    def: Definition<'db>,
+    famous_defs: Option<&FamousDefs<'_, 'db>>,
+    notable_traits: &[(Trait, Vec<(Option<Type<'db>>, Name)>)],
     macro_arm: Option<u32>,
     render_extras: bool,
     render_private_fields: bool,
-    subst_types: Option<&Vec<(Symbol, Type<'_>)>>,
+    subst_types: Option<&Vec<(Symbol, Type<'db>)>>,
     config: &HoverConfig<'_>,
     edition: Edition,
     display_target: DisplayTarget,
@@ -933,9 +933,9 @@ pub(super) fn literal(
     Some(s.into())
 }
 
-fn render_notable_trait(
-    db: &RootDatabase,
-    notable_traits: &[(Trait, Vec<(Option<Type<'_>>, Name)>)],
+fn render_notable_trait<'db>(
+    db: &'db RootDatabase,
+    notable_traits: &[(Trait, Vec<(Option<Type<'db>>, Name)>)],
     edition: Edition,
     display_target: DisplayTarget,
 ) -> Option<String> {
@@ -973,10 +973,10 @@ fn render_notable_trait(
     }
 }
 
-fn type_info(
-    sema: &Semantics<'_, RootDatabase>,
+fn type_info<'db>(
+    sema: &Semantics<'db, RootDatabase>,
     config: &HoverConfig<'_>,
-    ty: TypeInfo<'_>,
+    ty: TypeInfo<'db>,
     edition: Edition,
     display_target: DisplayTarget,
 ) -> Option<HoverResult> {
@@ -1032,10 +1032,10 @@ fn type_info(
     Some(res)
 }
 
-fn closure_ty(
-    sema: &Semantics<'_, RootDatabase>,
+fn closure_ty<'db>(
+    sema: &Semantics<'db, RootDatabase>,
     config: &HoverConfig<'_>,
-    TypeInfo { original, adjusted }: &TypeInfo<'_>,
+    TypeInfo { original, adjusted }: &TypeInfo<'db>,
     edition: Edition,
     display_target: DisplayTarget,
 ) -> Option<HoverResult> {
@@ -1102,7 +1102,11 @@ fn closure_ty(
     Some(res)
 }
 
-fn definition_path(db: &RootDatabase, &def: &Definition<'_>, edition: Edition) -> Option<String> {
+fn definition_path<'db>(
+    db: &'db RootDatabase,
+    &def: &Definition<'db>,
+    edition: Edition,
+) -> Option<String> {
     if matches!(
         def,
         Definition::TupleField(_)

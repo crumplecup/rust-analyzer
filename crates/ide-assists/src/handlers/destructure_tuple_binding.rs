@@ -35,9 +35,9 @@ use crate::{
 //     let v = _0;
 // }
 // ```
-pub(crate) fn destructure_tuple_binding(
+pub(crate) fn destructure_tuple_binding<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     destructure_tuple_binding_impl(acc, ctx, false)
 }
@@ -60,9 +60,9 @@ pub(crate) fn destructure_tuple_binding(
 //     let v = _0;
 // }
 // ```
-pub(crate) fn destructure_tuple_binding_impl(
+pub(crate) fn destructure_tuple_binding_impl<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     with_sub_pattern: bool,
 ) -> Option<()> {
     let ident_pat = ctx.find_node_at_offset::<ast::IdentPat>()?;
@@ -87,8 +87,8 @@ pub(crate) fn destructure_tuple_binding_impl(
     Some(())
 }
 
-fn destructure_tuple_edit_impl(
-    ctx: &AssistContext<'_, '_>,
+fn destructure_tuple_edit_impl<'db>(
+    ctx: &AssistContext<'_, 'db>,
     edit: &mut SourceChangeBuilder,
     data: &TupleData,
     in_sub_pattern: bool,
@@ -106,7 +106,7 @@ fn destructure_tuple_edit_impl(
     edit.add_file_edits(ctx.vfs_file_id(), editor);
 }
 
-fn collect_data(ident_pat: IdentPat, ctx: &AssistContext<'_, '_>) -> Option<TupleData> {
+fn collect_data<'db>(ident_pat: IdentPat, ctx: &AssistContext<'_, 'db>) -> Option<TupleData> {
     if ident_pat.at_token().is_some() {
         // Cannot destructure pattern with sub-pattern:
         // Only IdentPat can have sub-pattern,
@@ -171,8 +171,8 @@ struct TupleData {
     field_names: Vec<String>,
     usages: Option<Vec<FileReference>>,
 }
-fn edit_tuple_assignment(
-    ctx: &AssistContext<'_, '_>,
+fn edit_tuple_assignment<'db>(
+    ctx: &AssistContext<'_, 'db>,
     edit: &mut SourceChangeBuilder,
     editor: &SyntaxEditor,
     data: &TupleData,
@@ -237,9 +237,9 @@ impl AssignmentEdit {
     }
 }
 
-fn edit_tuple_usages(
+fn edit_tuple_usages<'db>(
     data: &TupleData,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     make: &SyntaxFactory,
     in_sub_pattern: bool,
 ) -> Option<Vec<EditTupleUsage>> {
@@ -256,7 +256,6 @@ fn edit_tuple_usages(
     let edits = data
         .usages
         .as_ref()?
-        .as_slice()
         .iter()
         .filter(|r| seen.insert(r.range))
         .filter_map(|r| edit_tuple_usage(ctx, make, r, data, in_sub_pattern))
@@ -264,8 +263,8 @@ fn edit_tuple_usages(
 
     Some(edits)
 }
-fn edit_tuple_usage(
-    ctx: &AssistContext<'_, '_>,
+fn edit_tuple_usage<'db>(
+    ctx: &AssistContext<'_, 'db>,
     make: &SyntaxFactory,
     usage: &FileReference,
     data: &TupleData,
@@ -281,8 +280,8 @@ fn edit_tuple_usage(
     }
 }
 
-fn edit_tuple_field_usage(
-    ctx: &AssistContext<'_, '_>,
+fn edit_tuple_field_usage<'db>(
+    ctx: &AssistContext<'_, 'db>,
     make: &SyntaxFactory,
     data: &TupleData,
     index: TupleIndex,
@@ -310,9 +309,9 @@ enum EditTupleUsage {
 }
 
 impl EditTupleUsage {
-    fn apply(
+    fn apply<'db>(
         self,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         edit: &mut SourceChangeBuilder,
         syntax_editor: &SyntaxEditor,
     ) {
@@ -378,7 +377,7 @@ mod tests {
     // Tests for direct tuple destructure:
     // `let $0t = (1,2);` -> `let (_0, _1) = (1,2);`
 
-    fn assist(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+    fn assist<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
         destructure_tuple_binding_impl(acc, ctx, false)
     }
 
@@ -1187,10 +1186,10 @@ fn main {
         use super::*;
         use crate::tests::check_assist_by_label;
 
-        fn assist(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+        fn assist<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
             destructure_tuple_binding_impl(acc, ctx, true)
         }
-        fn in_place_assist(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+        fn in_place_assist<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
             destructure_tuple_binding_impl(acc, ctx, false)
         }
 
@@ -1254,7 +1253,7 @@ fn main() {
 
         #[test]
         fn trigger_both_destructure_tuple_assists() {
-            fn assist(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+            fn assist<'db>(acc: &mut Assists, ctx: &AssistContext<'_, 'db>) -> Option<()> {
                 destructure_tuple_binding_impl(acc, ctx, true)
             }
             let text = r#"

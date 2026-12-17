@@ -6,9 +6,9 @@ use crate::{Diagnostic, DiagnosticCode, DiagnosticsContext};
 //
 // This diagnostic is triggered when a pointer to a trait object is implicitly
 // dereferenced by a pattern.
-pub(crate) fn cannot_implicitly_deref_trait_object(
-    ctx: &DiagnosticsContext<'_, '_>,
-    d: &hir::CannotImplicitlyDerefTraitObject<'_>,
+pub(crate) fn cannot_implicitly_deref_trait_object<'db>(
+    ctx: &DiagnosticsContext<'_, 'db>,
+    d: &hir::CannotImplicitlyDerefTraitObject<'db>,
 ) -> Diagnostic {
     Diagnostic::new_with_syntax_node_ptr(
         ctx,

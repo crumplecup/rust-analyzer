@@ -45,9 +45,9 @@ const CARGO_DEFINED_VARS: &[(&str, &str)] = &[
     ),
 ];
 
-pub(crate) fn complete_cargo_env_vars(
+pub(crate) fn complete_cargo_env_vars<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     original: &ast::String,
     expanded: &ast::String,
 ) -> Option<()> {

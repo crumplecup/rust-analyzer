@@ -10,10 +10,10 @@ use crate::{
     item::Builder,
 };
 
-pub(crate) fn complete_use_path(
+pub(crate) fn complete_use_path<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
-    path_ctx @ PathCompletionCtx { qualified, use_tree_parent, .. }: &PathCompletionCtx<'_>,
+    ctx: &CompletionContext<'_, 'db>,
+    path_ctx @ PathCompletionCtx { qualified, use_tree_parent, .. }: &PathCompletionCtx<'db>,
     name_ref: &Option<ast::NameRef>,
 ) {
     match qualified {

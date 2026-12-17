@@ -10,7 +10,7 @@ use std::{hint::unreachable_unchecked, marker::PhantomData, ptr::NonNull};
 
 use arrayvec::ArrayVec;
 use hir_def::{GenericDefId, GenericParamId, hir::generics::LifetimeParamData};
-use intern::InternedRef;
+use intern::PoolRef;
 use rustc_type_ir::{
     ClosureArgs, ConstVid, CoroutineArgs, CoroutineClosureArgs, FallibleTypeFolder,
     GenericTypeVisitable, Interner, TyVid, TypeFoldable, TypeFolder, TypeVisitable, TypeVisitor,
@@ -36,11 +36,10 @@ pub type TermKind<'db> = rustc_type_ir::TermKind<DbInterner<'db>>;
 struct GenericArgImpl<'db> {
     /// # Invariant
     ///
-    /// Contains an [`InternedRef`] of a [`Ty`], [`Const`] or [`Region`], bit-tagged as per the consts below.
+    /// Contains a [`PoolRef`] of a [`Ty`], [`Const`] or [`Region`], bit-tagged as per the consts below. The handle
+    /// is of `'db`, which the type of this is too: that is what the handle rebuilt from it is of.
     #[immutable(plain)]
     ptr: NonNull<()>,
-    /// The evidence of the value that `ptr` points to, which the handle rebuilt from it carries.
-    held: salsa::Held<'db>,
     _marker: PhantomData<(Ty<'db>, Const<'db>, Region<'db>)>,
 }
 
@@ -59,7 +58,6 @@ impl<'db> GenericArgImpl<'db> {
     fn new_ty(ty: Ty<'db>) -> Self {
         Self {
             ptr: ty.interned.as_non_null().cast::<()>().map_addr(|addr| addr | Self::TY_TAG),
-            held: ty.interned.held(),
             _marker: PhantomData,
         }
     }
@@ -68,7 +66,6 @@ impl<'db> GenericArgImpl<'db> {
     fn new_const(ty: Const<'db>) -> Self {
         Self {
             ptr: ty.interned.as_non_null().cast::<()>().map_addr(|addr| addr | Self::CONST_TAG),
-            held: ty.interned.held(),
             _marker: PhantomData,
         }
     }
@@ -77,7 +74,6 @@ impl<'db> GenericArgImpl<'db> {
     fn new_region(ty: Region<'db>) -> Self {
         Self {
             ptr: ty.interned.as_non_null().cast::<()>().map_addr(|addr| addr | Self::REGION_TAG),
-            held: ty.interned.held(),
             _marker: PhantomData,
         }
     }
@@ -89,13 +85,19 @@ impl<'db> GenericArgImpl<'db> {
         unsafe {
             match self.ptr.addr().get() & Self::KIND_MASK {
                 Self::TY_TAG => GenericArgKind::Type(Ty {
-                    interned: InternedRef::from_raw(ptr.cast::<TyInterned>(), self.held),
+                    interned: PoolRef::from_non_null(NonNull::new_unchecked(
+                        ptr.cast::<TyInterned<'db>>(),
+                    )),
                 }),
                 Self::CONST_TAG => GenericArgKind::Const(Const {
-                    interned: InternedRef::from_raw(ptr.cast::<ConstInterned>(), self.held),
+                    interned: PoolRef::from_non_null(NonNull::new_unchecked(
+                        ptr.cast::<ConstInterned<'db>>(),
+                    )),
                 }),
                 Self::REGION_TAG => GenericArgKind::Lifetime(Region {
-                    interned: InternedRef::from_raw(ptr.cast::<RegionInterned>(), self.held),
+                    interned: PoolRef::from_non_null(NonNull::new_unchecked(
+                        ptr.cast::<RegionInterned<'db>>(),
+                    )),
                 }),
                 _ => unreachable_unchecked(),
             }
@@ -111,10 +113,14 @@ impl<'db> GenericArgImpl<'db> {
         unsafe {
             match self.ptr.addr().get() & Self::KIND_MASK {
                 Self::TY_TAG => TermKind::Ty(Ty {
-                    interned: InternedRef::from_raw(ptr.cast::<TyInterned>(), self.held),
+                    interned: PoolRef::from_non_null(NonNull::new_unchecked(
+                        ptr.cast::<TyInterned<'db>>(),
+                    )),
                 }),
                 Self::CONST_TAG => TermKind::Const(Const {
-                    interned: InternedRef::from_raw(ptr.cast::<ConstInterned>(), self.held),
+                    interned: PoolRef::from_non_null(NonNull::new_unchecked(
+                        ptr.cast::<ConstInterned<'db>>(),
+                    )),
                 }),
                 _ => unreachable_unchecked(),
             }
@@ -409,8 +415,13 @@ interned_slice!(
     generic_args,
     GenericArg<'db>,
     GenericArg<'static>,
+    invariant(generic_arg_evidence),
 );
 impl_foldable_for_interned_slice!(GenericArgs);
+
+fn generic_arg_evidence<'a>() -> salsa::NoInteriorMutability<GenericArg<'a>> {
+    <GenericArg<'a> as salsa::frozen::Immutable>::immutable()
+}
 
 impl<'db> rustc_type_ir::inherent::GenericArg<DbInterner<'db>> for GenericArg<'db> {}
 

@@ -220,11 +220,11 @@ enum Value {
     );
 }
 
-/// Checks if client config can be modified.
-/// FIXME @alibektas : This test is atm not valid.
-/// Asking for client config from the client is a 2 way communication
-/// which we cannot imitate with the current slow-tests infrastructure.
-/// See rust-analyzer::handlers::notifications#197
+// Checks if client config can be modified.
+// FIXME @alibektas : This test is atm not valid.
+// Asking for client config from the client is a 2 way communication
+// which we cannot imitate with the current slow-tests infrastructure.
+// See rust-analyzer::handlers::notifications#197
 //     #[test]
 //     fn client_config_update() {
 //         setup();
@@ -828,11 +828,11 @@ fn ratoml_multiple_ratoml_in_single_source_root() {
     );
 }
 
-/// If a root is non-local, so we cannot find what its parent is
-/// in our `config.local_root_parent_map`. So if any config should
-/// apply, it must be looked for starting from the client level.
-/// FIXME @alibektas : "locality" is according to ra that, which is simply in the file system.
-/// This doesn't really help us with what we want to achieve here.
+// If a root is non-local, so we cannot find what its parent is
+// in our `config.local_root_parent_map`. So if any config should
+// apply, it must be looked for starting from the client level.
+// FIXME @alibektas : "locality" is according to ra that, which is simply in the file system.
+// This doesn't really help us with what we want to achieve here.
 //     #[test]
 //     fn ratoml_non_local_crates_start_inheriting_from_client() {
 //         let server = RatomlTest::new(

@@ -115,7 +115,7 @@ fn args<'db>(ev: salsa::Uncollected<'db>, args: &[GenericArg<'db>]) -> GenericAr
 }
 
 /// Written, and read as a restore reads: it is the same type.
-fn assert_round_trips(db: &TestDB, types: &[Ty<'_>]) {
+fn assert_round_trips<'db>(db: &'db TestDB, types: &[Ty<'db>]) {
     for &it in types {
         let bytes = rmp_serde::to_vec(&it).expect("a type can be saved");
         let back = restore_ty(&bytes, db).expect("a type can be restored");

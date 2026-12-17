@@ -45,9 +45,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn add_missing_impl_members(
+pub(crate) fn add_missing_impl_members<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     add_missing_impl_members_inner(
         acc,
@@ -90,9 +90,9 @@ pub(crate) fn add_missing_impl_members(
 //     $0fn bar(&self) {}
 // }
 // ```
-pub(crate) fn add_missing_default_members(
+pub(crate) fn add_missing_default_members<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     add_missing_impl_members_inner(
         acc,
@@ -104,9 +104,9 @@ pub(crate) fn add_missing_default_members(
     )
 }
 
-fn add_missing_impl_members_inner(
+fn add_missing_impl_members_inner<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     mode: DefaultMethods,
     ignore_items: IgnoreAssocItems,
     assist_id: &'static str,
@@ -227,11 +227,11 @@ fn add_missing_impl_members_inner(
     })
 }
 
-fn try_gen_trait_body(
+fn try_gen_trait_body<'db>(
     make: &SyntaxFactory,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     func: &ast::Fn,
-    trait_ref: hir::TraitRef<'_>,
+    trait_ref: hir::TraitRef<'db>,
     impl_def: &ast::Impl,
     edition: Edition,
 ) -> Option<ast::BlockExpr> {

@@ -53,7 +53,10 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn convert_bool_to_enum(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn convert_bool_to_enum<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let BoolNodeData { target_node, name, ty_annotation, initializer, definition } =
         find_bool_node(ctx)?;
     let target_module = ctx.sema.scope(&target_node)?.module().nearest_non_block_module(ctx.db());
@@ -209,11 +212,11 @@ fn bool_expr_to_enum_expr(expr: ast::Expr, make: &SyntaxFactory) -> ast::Expr {
 }
 
 /// Replaces all usages of the target identifier, both when read and written to.
-fn replace_usages(
+fn replace_usages<'db>(
     edit: &mut SourceChangeBuilder,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     usages: UsageSearchResult,
-    target_definition: Definition<'_>,
+    target_definition: Definition<'db>,
     target_module: &hir::Module,
     delayed_mutations: &mut Vec<(FileId, ImportScope, ast::Path)>,
     make: &SyntaxFactory,
@@ -340,8 +343,8 @@ struct FileReferenceWithImport {
     import_data: Option<(ImportScope, ast::Path)>,
 }
 
-fn augment_references_with_imports(
-    ctx: &AssistContext<'_, '_>,
+fn augment_references_with_imports<'db>(
+    ctx: &AssistContext<'_, 'db>,
     references: Vec<FileReference>,
     target_module: &hir::Module,
     make: &SyntaxFactory,
@@ -470,9 +473,9 @@ fn find_method_call_expr_usage(name: &ast::NameLike) -> Option<ast::Expr> {
 }
 
 /// Adds the definition of the new enum before the target node.
-fn add_enum_def(
+fn add_enum_def<'db>(
     edit: &mut SourceChangeBuilder,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     usages: &UsageSearchResult,
     target_node: SyntaxNode,
     target_module: &hir::Module,

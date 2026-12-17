@@ -15,9 +15,9 @@ use crate::{
 };
 
 /// Completes lifetimes.
-pub(crate) fn complete_lifetime(
+pub(crate) fn complete_lifetime<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     lifetime_ctx: &LifetimeContext,
 ) {
     let &LifetimeContext { kind: LifetimeKind::Lifetime { in_lifetime_param_bound, def }, .. } =
@@ -42,9 +42,9 @@ pub(crate) fn complete_lifetime(
 }
 
 /// Completes labels.
-pub(crate) fn complete_label(
+pub(crate) fn complete_label<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     lifetime_ctx: &LifetimeContext,
 ) {
     if !matches!(lifetime_ctx, LifetimeContext { kind: LifetimeKind::LabelRef, .. }) {

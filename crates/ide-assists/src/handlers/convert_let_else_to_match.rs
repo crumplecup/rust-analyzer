@@ -24,9 +24,9 @@ use crate::{AssistContext, AssistId, Assists};
 //     };
 // }
 // ```
-pub(crate) fn convert_let_else_to_match(
+pub(crate) fn convert_let_else_to_match<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let (editor, _) = SyntaxEditor::new(ctx.source_file().syntax().clone());
     // Should focus on the `else` token to trigger

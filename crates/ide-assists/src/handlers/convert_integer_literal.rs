@@ -13,9 +13,9 @@ use crate::{AssistContext, AssistId, Assists, GroupLabel};
 // ```
 // const _: i32 = 0b1010;
 // ```
-pub(crate) fn convert_integer_literal(
+pub(crate) fn convert_integer_literal<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     if !ctx.has_empty_selection() {
         return None;

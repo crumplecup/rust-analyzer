@@ -42,9 +42,9 @@ use crate::{
 //     }
 // }
 // ```
-pub(crate) fn replace_derive_with_manual_impl(
+pub(crate) fn replace_derive_with_manual_impl<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
 ) -> Option<()> {
     let attr = ctx.find_node_at_offset_with_descend::<ast::Attr>()?;
     let path = attr.path()?;
@@ -126,9 +126,9 @@ pub(crate) fn replace_derive_with_manual_impl(
     Some(())
 }
 
-fn add_assist(
+fn add_assist<'db>(
     acc: &mut Assists,
-    ctx: &AssistContext<'_, '_>,
+    ctx: &AssistContext<'_, 'db>,
     attr: &ast::Attr,
     old_derives: &[ast::Path],
     old_tree: &ast::TokenTree,

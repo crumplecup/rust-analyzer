@@ -32,7 +32,10 @@ use crate::assist_context::{AssistContext, Assists};
 //     let country = Countries::Lesotho;
 // }
 // ```
-pub(crate) fn generate_enum_variant(acc: &mut Assists, ctx: &AssistContext<'_, '_>) -> Option<()> {
+pub(crate) fn generate_enum_variant<'db>(
+    acc: &mut Assists,
+    ctx: &AssistContext<'_, 'db>,
+) -> Option<()> {
     let path: ast::Path = ctx.find_node_at_offset()?;
     let parent = PathParent::new(&path)?;
 
@@ -105,9 +108,9 @@ impl PathParent {
         }
     }
 
-    fn make_field_list(
+    fn make_field_list<'db>(
         &self,
-        ctx: &AssistContext<'_, '_>,
+        ctx: &AssistContext<'_, 'db>,
         make: &SyntaxFactory,
     ) -> Option<ast::FieldList> {
         let scope = ctx.sema.scope(self.syntax())?;
@@ -158,11 +161,11 @@ fn name_from_field_shorthand(field: &ast::RecordExprField) -> Option<String> {
     Some(path.as_single_name_ref()?.to_string())
 }
 
-fn expr_ty(
-    ctx: &AssistContext<'_, '_>,
+fn expr_ty<'db>(
+    ctx: &AssistContext<'_, 'db>,
     make: &SyntaxFactory,
     arg: ast::Expr,
-    scope: &hir::SemanticsScope<'_>,
+    scope: &hir::SemanticsScope<'db>,
 ) -> Option<ast::Type> {
     let ty = ctx.sema.type_of_expr(&arg).map(|it| it.adjusted())?;
     let text = ty.display_source_code(ctx.db(), scope.module().into(), false).ok()?;

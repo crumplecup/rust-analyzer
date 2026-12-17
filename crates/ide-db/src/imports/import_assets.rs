@@ -590,9 +590,9 @@ fn filter_by_definition_kind(
     }
 }
 
-fn filter_candidates_by_after_path(
-    db: &RootDatabase,
-    scope: &SemanticsScope<'_>,
+fn filter_candidates_by_after_path<'db>(
+    db: &'db RootDatabase,
+    scope: &SemanticsScope<'db>,
     path_candidate: &PathImportCandidate,
     imports: &mut FxIndexSet<LocatedImport>,
 ) {
@@ -622,7 +622,7 @@ fn filter_candidates_by_after_path(
                 .collect::<SmallVec<[_; 3]>>()
         };
         items.into_iter().any(|item| {
-            let has_last_method = |ty: hir::Type<'_>| {
+            let has_last_method = |ty: hir::Type<'db>| {
                 ty.iterate_path_candidates(db, scope, &traits_in_scope, Some(last_after), |_| {
                     Some(())
                 })

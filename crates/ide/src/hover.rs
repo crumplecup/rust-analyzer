@@ -456,11 +456,11 @@ fn hover_ranged(
 }
 
 // FIXME: Why is this pub(crate)?
-pub(crate) fn hover_for_definition(
-    sema: &Semantics<'_, RootDatabase>,
+pub(crate) fn hover_for_definition<'db>(
+    sema: &Semantics<'db, RootDatabase>,
     file_id: FileId,
-    def: Definition<'_>,
-    subst: Option<GenericSubstitution<'_>>,
+    def: Definition<'db>,
+    subst: Option<GenericSubstitution<'db>>,
     scope_node: &SyntaxNode,
     macro_arm: Option<u32>,
     render_extras: bool,
@@ -575,9 +575,9 @@ fn notable_traits<'db>(
         .collect::<Vec<_>>()
 }
 
-fn show_implementations_action(
-    sema: &Semantics<'_, RootDatabase>,
-    def: Definition<'_>,
+fn show_implementations_action<'db>(
+    sema: &Semantics<'db, RootDatabase>,
+    def: Definition<'db>,
 ) -> Option<HoverAction> {
     fn to_action(nav_target: NavigationTarget) -> HoverAction {
         HoverAction::Implementation(FilePosition {
@@ -597,9 +597,9 @@ fn show_implementations_action(
     adt.try_to_nav(sema).map(UpmappingResult::call_site).map(to_action)
 }
 
-fn show_fn_references_action(
-    sema: &Semantics<'_, RootDatabase>,
-    def: Definition<'_>,
+fn show_fn_references_action<'db>(
+    sema: &Semantics<'db, RootDatabase>,
+    def: Definition<'db>,
 ) -> Option<HoverAction> {
     match def {
         Definition::Function(it) => {
@@ -614,9 +614,9 @@ fn show_fn_references_action(
     }
 }
 
-fn runnable_action(
-    sema: &hir::Semantics<'_, RootDatabase>,
-    def: Definition<'_>,
+fn runnable_action<'db>(
+    sema: &hir::Semantics<'db, RootDatabase>,
+    def: Definition<'db>,
     file_id: FileId,
 ) -> Option<HoverAction> {
     match def {
@@ -635,11 +635,11 @@ fn runnable_action(
     }
 }
 
-fn goto_type_action_for_def(
-    sema: &Semantics<'_, RootDatabase>,
-    def: Definition<'_>,
-    notable_traits: &[(hir::Trait, Vec<(Option<hir::Type<'_>>, hir::Name)>)],
-    subst_types: Option<Vec<(hir::Symbol, hir::Type<'_>)>>,
+fn goto_type_action_for_def<'db>(
+    sema: &Semantics<'db, RootDatabase>,
+    def: Definition<'db>,
+    notable_traits: &[(hir::Trait, Vec<(Option<hir::Type<'db>>, hir::Name)>)],
+    subst_types: Option<Vec<(hir::Symbol, hir::Type<'db>)>>,
     edition: Edition,
 ) -> Option<HoverAction> {
     let db = sema.db;
@@ -692,9 +692,9 @@ fn goto_type_action_for_def(
     HoverAction::goto_type_from_targets(sema, targets, edition)
 }
 
-fn walk_and_push_ty(
-    db: &RootDatabase,
-    ty: &hir::Type<'_>,
+fn walk_and_push_ty<'db>(
+    db: &'db RootDatabase,
+    ty: &hir::Type<'db>,
     push_new_def: &mut dyn FnMut(hir::ModuleDef),
 ) {
     ty.walk(db, |t| {

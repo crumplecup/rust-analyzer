@@ -5,9 +5,9 @@ use syntax::ast;
 
 use crate::{Completions, context::CompletionContext, item::CompletionItem};
 
-pub(super) fn complete_macro_use(
+pub(super) fn complete_macro_use<'db>(
     acc: &mut Completions,
-    ctx: &CompletionContext<'_, '_>,
+    ctx: &CompletionContext<'_, 'db>,
     extern_crate: Option<&ast::ExternCrate>,
     existing_imports: &[ast::Path],
 ) {
