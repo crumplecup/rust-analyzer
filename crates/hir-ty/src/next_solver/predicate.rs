@@ -505,6 +505,7 @@ pub struct Clause<'db>(pub(crate) Predicate<'db>);
     TypeFoldable,
     GenericTypeVisitable,
     salsa::SalsaValue,
+    salsa::Immutable,
 )]
 pub struct ParamEnv<'db> {
     pub clauses: Clauses<'db>,

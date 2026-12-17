@@ -46,6 +46,137 @@ const _: () = {
 
 crate::next_solver::relife::payload!(ExternalConstraintsPayload<'a> = ExternalConstraintsData<'a>);
 
+type Goal<'db> = rustc_type_ir::solve::Goal<DbInterner<'db>, super::Predicate<'db>>;
+type OldRegionConstraint<'db> = rustc_type_ir::RegionConstraint<DbInterner<'db>>;
+type RegionConstraint<'db> = rustc_type_ir::region_constraint::RegionConstraint<DbInterner<'db>>;
+type ExternalRegionConstraints<'db> =
+    rustc_type_ir::solve::ExternalRegionConstraints<DbInterner<'db>>;
+type NestedNormalizationGoals<'db> =
+    rustc_type_ir::solve::NestedNormalizationGoals<DbInterner<'db>>;
+
+fn opaque_types_evidence<'db>()
+-> salsa::NoInteriorMutability<Vec<(OpaqueTypeKey<'db>, super::Ty<'db>)>> {
+    salsa::frozen::vec(salsa::frozen::pair(
+        OpaqueTypeKeyDef::immutable_of(),
+        <super::Ty<'db> as salsa::frozen::Immutable>::immutable(),
+    ))
+}
+
+fn old_constraints_evidence<'db>() -> salsa::NoInteriorMutability<
+    Vec<(OldRegionConstraint<'db>, rustc_type_ir::solve::VisibleForLeakCheck)>,
+> {
+    salsa::frozen::vec(salsa::frozen::pair(
+        OldRegionConstraintDef::immutable_of(),
+        salsa::frozen::plain::<rustc_type_ir::solve::VisibleForLeakCheck>(),
+    ))
+}
+
+fn nested_goals_evidence<'db>()
+-> salsa::NoInteriorMutability<Vec<(rustc_type_ir::solve::GoalSource, Goal<'db>)>> {
+    salsa::frozen::vec(salsa::frozen::pair(
+        salsa::frozen::plain::<rustc_type_ir::solve::GoalSource>(),
+        GoalDef::immutable_of(),
+    ))
+}
+
+fn alias_ty_and_region_binder<'db>() -> salsa::NoInteriorMutability<
+    super::Binder<'db, (rustc_type_ir::AliasTy<DbInterner<'db>>, super::Region<'db>)>,
+> {
+    super::binder::binder_evidence(salsa::frozen::pair(
+        super::ty::alias_ty_evidence(),
+        <super::Region<'db> as salsa::frozen::Immutable>::immutable(),
+    ))
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ExternalConstraintsData<'db>")]
+#[allow(dead_code)]
+struct ExternalConstraintsDataDef<'db> {
+    #[immutable(with = "ExternalRegionConstraintsDef::immutable_of")]
+    region_constraints: ExternalRegionConstraints<'db>,
+    #[immutable(with = "opaque_types_evidence")]
+    opaque_types: Vec<(OpaqueTypeKey<'db>, super::Ty<'db>)>,
+    #[immutable(with = "NestedNormalizationGoalsDef::immutable_of")]
+    normalization_nested_goals: NestedNormalizationGoals<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ExternalRegionConstraints<'db>")]
+#[allow(dead_code)]
+enum ExternalRegionConstraintsDef<'db> {
+    Old(
+        #[immutable(with = "old_constraints_evidence")]
+        Vec<(OldRegionConstraint<'db>, rustc_type_ir::solve::VisibleForLeakCheck)>,
+    ),
+    NextGen(#[immutable(with = "RegionConstraintDef::immutable_of")] RegionConstraint<'db>),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "OldRegionConstraint<'db>")]
+#[allow(dead_code)]
+enum OldRegionConstraintDef<'db> {
+    Outlives(#[immutable(with = "ArgOutlivesDef::immutable_of")] super::ArgOutlivesPredicate<'db>),
+    Eq(
+        #[immutable(with = "RegionEqDef::immutable_of")]
+        rustc_type_ir::RegionEqPredicate<DbInterner<'db>>,
+    ),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "rustc_type_ir::OutlivesPredicate<DbInterner<'db>, super::GenericArg<'db>>")]
+#[allow(dead_code)]
+struct ArgOutlivesDef<'db>(super::GenericArg<'db>, super::Region<'db>);
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "rustc_type_ir::RegionEqPredicate<DbInterner<'db>>")]
+#[allow(dead_code)]
+struct RegionEqDef<'db>(super::Region<'db>, super::Region<'db>);
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "RegionConstraint<'db>")]
+#[allow(dead_code)]
+enum RegionConstraintDef<'db> {
+    Ambiguity,
+    RegionOutlives(super::Region<'db>, super::Region<'db>),
+    AliasTyOutlivesViaEnv(
+        #[immutable(with = "alias_ty_and_region_binder")]
+        super::Binder<'db, (rustc_type_ir::AliasTy<DbInterner<'db>>, super::Region<'db>)>,
+    ),
+    PlaceholderTyOutlives(super::Ty<'db>, super::Region<'db>),
+    And(#[immutable(recursive)] Box<[RegionConstraint<'db>]>),
+    Or(#[immutable(recursive)] Box<[RegionConstraint<'db>]>),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "OpaqueTypeKey<'db>")]
+#[allow(dead_code)]
+struct OpaqueTypeKeyDef<'db> {
+    def_id: super::OpaqueTyIdWrapper<'db>,
+    args: super::GenericArgs<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "Goal<'db>")]
+#[allow(dead_code)]
+struct GoalDef<'db> {
+    param_env: super::ParamEnv<'db>,
+    predicate: super::Predicate<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "rustc_type_ir::solve::NestedNormalizationGoals<DbInterner<'db>>")]
+#[allow(dead_code)]
+struct NestedNormalizationGoalsDef<'db>(
+    #[immutable(with = "nested_goals_evidence")] Vec<(rustc_type_ir::solve::GoalSource, Goal<'db>)>,
+);
+
+impl salsa::Frozen for ExternalConstraintsPayload {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<ExternalConstraintsData<'a>> {
+        ExternalConstraintsDataDef::immutable_of()
+    }
+}
+
 impl<'db> Handle<'db> for ExternalConstraints<'db> {
     type Payload = ExternalConstraintsPayload;
 

@@ -17,6 +17,13 @@ pub struct Allocation<'db> {
 
 crate::next_solver::relife::payload!(AllocationPayload<'a> = AllocationData<'a>);
 
+impl salsa::Frozen for AllocationPayload {
+    #[inline]
+    fn frozen<'a>() -> salsa::NoInteriorMutability<AllocationData<'a>> {
+        <AllocationData<'a> as salsa::frozen::Immutable>::immutable()
+    }
+}
+
 impl<'db> Handle<'db> for Allocation<'db> {
     type Payload = AllocationPayload;
 
@@ -74,9 +81,10 @@ impl fmt::Debug for Allocation<'_> {
 #[derive(PartialEq, Eq, Hash, GenericTypeVisitable)]
 pub(super) struct AllocationInterned(AllocationData<'static>);
 
-#[derive(Debug, PartialEq, Eq, GenericTypeVisitable)]
+#[derive(Debug, PartialEq, Eq, GenericTypeVisitable, salsa::Immutable)]
 pub struct AllocationData<'db> {
     pub ty: Ty<'db>,
+    #[immutable(static_type)]
     pub memory: Box<[u8]>,
     pub memory_map: MemoryMap<'db>,
 }

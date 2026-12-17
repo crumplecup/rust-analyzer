@@ -123,16 +123,17 @@ type ThinFxHashSet<T> = stdx::thin_map::ThinHashSet<T, FxBuildHasher>;
 /// A constant can have reference to other things. Memory map job is holding
 /// the necessary bits of memory of the const eval session to keep the constant
 /// meaningful.
-#[derive(Debug, Default, Clone, PartialEq, Eq, GenericTypeVisitable)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, GenericTypeVisitable, salsa::Immutable)]
 pub enum MemoryMap<'db> {
     #[default]
     Empty,
-    Simple(Box<[u8]>),
+    Simple(#[immutable(static_type)] Box<[u8]>),
     Complex(Box<ComplexMemoryMap<'db>>),
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, GenericTypeVisitable)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, GenericTypeVisitable, salsa::Immutable)]
 pub struct ComplexMemoryMap<'db> {
+    #[immutable(static_type)]
     memory: IndexMap<usize, Box<[u8]>, FxBuildHasher>,
     vtable: VTableMap<'db>,
 }

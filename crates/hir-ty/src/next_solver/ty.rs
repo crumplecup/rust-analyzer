@@ -1531,6 +1531,11 @@ fn fn_sig_kind_evidence<'db>() -> salsa::NoInteriorMutability<FnSigKind<'db>> {
     salsa::frozen::of_part(salsa::frozen::plain::<u8>(), salsa::same_size!(FnSigKind<'db>, u8))
 }
 
+pub(super) fn alias_ty_evidence<'db>()
+-> salsa::NoInteriorMutability<rustc_type_ir::AliasTy<DbInterner<'db>>> {
+    AliasTyDef::immutable_of()
+}
+
 type FnSigTys<'db> = rustc_type_ir::FnSigTys<DbInterner<'db>>;
 type UnsafeBinderInner<'db> = rustc_type_ir::UnsafeBinderInner<DbInterner<'db>>;
 

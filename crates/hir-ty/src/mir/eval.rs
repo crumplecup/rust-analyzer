@@ -83,7 +83,7 @@ macro_rules! not_supported {
 }
 use not_supported;
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, GenericTypeVisitable)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, GenericTypeVisitable, salsa::Immutable)]
 pub struct VTableMap<'db> {
     ty_to_id: FxHashMap<Ty<'db>, usize>,
     id_to_ty: Vec<Ty<'db>>,
