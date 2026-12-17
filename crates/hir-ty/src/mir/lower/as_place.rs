@@ -68,7 +68,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                     else {
                         return Ok(None);
                     };
-                    it.0 = it.0.project(ProjectionElem::Deref);
+                    it.0 = it.0.project(self.interner(), ProjectionElem::Deref);
                     Ok(Some(it))
                 }
                 Adjust::Deref(Some(od)) => {
@@ -155,7 +155,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                             Operand { kind: OperandKind::Static(s), span: None }.into(),
                             expr_id.into(),
                         );
-                        Ok(Some((temp.project(ProjectionElem::Deref), current)))
+                        Ok(Some((temp.project(self.interner(), ProjectionElem::Deref), current)))
                     }
                     _ => try_rvalue(self),
                 }
@@ -189,7 +189,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                 let Some((mut r, current)) = self.lower_expr_as_place(current, *expr, true)? else {
                     return Ok(None);
                 };
-                r = r.project(ProjectionElem::Deref);
+                r = r.project(self.interner(), ProjectionElem::Deref);
                 Ok(Some((r, current)))
             }
             Expr::UnaryOp { .. } => try_rvalue(self),
@@ -252,7 +252,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                 else {
                     return Ok(None);
                 };
-                p_base = p_base.project(ProjectionElem::Index(l_index));
+                p_base = p_base.project(self.interner(), ProjectionElem::Index(l_index));
                 Ok(Some((p_base, current)))
             }
             _ => try_rvalue(self),
@@ -295,7 +295,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         else {
             return Ok(None);
         };
-        result = result.project(ProjectionElem::Deref);
+        result = result.project(self.interner(), ProjectionElem::Deref);
         Ok(Some((result, current)))
     }
 
@@ -329,7 +329,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
             Ty::new_fn_def(
                 self.interner(),
                 CallableDefId::FunctionId(deref_fn).into(),
-                GenericArgs::new_from_slice(&[source_ty.into()]),
+                GenericArgs::new_from_slice(self.interner(), &[source_ty.into()]),
             ),
         );
         let mut result = self.temp(target_ty_ref, current, span)?.into();
@@ -344,7 +344,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         else {
             return Ok(None);
         };
-        result = result.project(ProjectionElem::Deref);
+        result = result.project(self.interner(), ProjectionElem::Deref);
         Ok(Some((result, current)))
     }
 }

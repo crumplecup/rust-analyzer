@@ -232,8 +232,8 @@ unsafe impl<W: crate::next_solver::WorldExposer> GenericTypeVisitable<W> for Pla
 interned_slice!(ProjectionStorage, Projection, projection, PlaceElem, PlaceElem);
 
 impl<'db> Projection<'db> {
-    pub fn project(self, projection: PlaceElem) -> Projection<'db> {
-        Projection::new_from_iter(self.as_slice().iter().copied().chain([projection]))
+    pub fn project(self, interner: DbInterner<'db>, projection: PlaceElem) -> Projection<'db> {
+        Projection::new_from_iter(interner, self.as_slice().iter().copied().chain([projection]))
     }
 }
 
@@ -250,16 +250,19 @@ impl<'db> Place<'db> {
     }
 
     /// The place itself is not included
-    fn iterate_over_parents<'a>(&'a self) -> impl Iterator<Item = Place<'db>> + 'a {
+    fn iterate_over_parents<'a>(
+        &'a self,
+        interner: DbInterner<'db>,
+    ) -> impl Iterator<Item = Place<'db>> + 'a {
         let projection = self.projection.as_slice();
         (0..projection.len()).map(move |x| Place {
             local: self.local,
-            projection: Projection::new_from_slice(&projection[0..x]),
+            projection: Projection::new_from_slice(interner, &projection[0..x]),
         })
     }
 
-    fn project(&self, projection: PlaceElem) -> Place<'db> {
-        Place { local: self.local, projection: self.projection.project(projection) }
+    fn project(&self, interner: DbInterner<'db>, projection: PlaceElem) -> Place<'db> {
+        Place { local: self.local, projection: self.projection.project(interner, projection) }
     }
 
     pub fn ty(
@@ -278,8 +281,7 @@ impl<'db> Place<'db> {
 
 impl<'db> From<LocalId> for Place<'db> {
     fn from(local: LocalId) -> Self {
-        let empty: &[PlaceElem] = &[];
-        Place { local, projection: Projection::new_from_slice(empty) }
+        Place { local, projection: Projection::empty() }
     }
 }
 

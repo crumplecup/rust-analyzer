@@ -224,71 +224,20 @@ pub fn default_types<'db>() -> &'db DefaultAny<'db> {
         let create_const = |kind| Const::new_leaked(kind);
         let create_valtree = |kind| ValTree::new_leaked(kind);
         let create_region = |kind| Region::new_leaked(kind);
-        let create_generic_args = |slice| {
-            let ty = GenericArgs::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_bound_var_kinds = |slice| {
-            let ty = BoundVarKinds::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_canonical_vars = |slice| {
-            let ty = CanonicalVarKinds::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_variances_of = |slice| {
-            let ty = VariancesOf::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_pat_list = |slice| {
-            let ty = PatList::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_predefined_opaques = |slice| {
-            let ty = PredefinedOpaques::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_solver_def_ids = |slice| {
-            let ty = SolverDefIds::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_bound_existential_predicates = |slice| {
-            let ty = BoundExistentialPredicates::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_clauses = |slice| {
-            let ty = Clauses::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_region_assumptions = |slice| {
-            let ty = RegionAssumptions::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_tys = |slice| {
-            let ty = Tys::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_consts = |slice| {
-            let ty = Consts::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            ty.leak()
-        };
-        let create_projection = |slice| {
-            let it = crate::mir::Projection::new_from_slice_no_empty_check(slice);
-            // We need to increase the refcount (forever), so that the types won't be freed.
-            it.leak()
-        };
+        let create_generic_args = |slice| GenericArgs::new_leaked_from_slice(slice);
+        let create_bound_var_kinds = |slice| BoundVarKinds::new_leaked_from_slice(slice);
+        let create_canonical_vars = |slice| CanonicalVarKinds::new_leaked_from_slice(slice);
+        let create_variances_of = |slice| VariancesOf::new_leaked_from_slice(slice);
+        let create_pat_list = |slice| PatList::new_leaked_from_slice(slice);
+        let create_predefined_opaques = |slice| PredefinedOpaques::new_leaked_from_slice(slice);
+        let create_solver_def_ids = |slice| SolverDefIds::new_leaked_from_slice(slice);
+        let create_bound_existential_predicates =
+            |slice| BoundExistentialPredicates::new_leaked_from_slice(slice);
+        let create_clauses = |slice| Clauses::new_leaked_from_slice(slice);
+        let create_region_assumptions = |slice| RegionAssumptions::new_leaked_from_slice(slice);
+        let create_tys = |slice| Tys::new_leaked_from_slice(slice);
+        let create_consts = |slice| Consts::new_leaked_from_slice(slice);
+        let create_projection = |slice| crate::mir::Projection::new_leaked_from_slice(slice);
 
         let str = create_ty(TyKind::Str);
         let statik = create_region(RegionKind::ReStatic);

@@ -1852,7 +1852,11 @@ impl<'db> InferenceContext<'db> {
             let region = self.table.next_region_var(
                 params.last().expect("variadic function must have parameters").user_written.into(),
             );
-            Ty::new_adt(self.interner(), va_list, GenericArgs::new_from_slice(&[region.into()]))
+            Ty::new_adt(
+                self.interner(),
+                va_list,
+                GenericArgs::new_from_slice(self.interner(), &[region.into()]),
+            )
         });
 
         let mut param_tys = sig.inputs().iter().copied();

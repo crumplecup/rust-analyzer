@@ -853,7 +853,7 @@ impl<'db> SourceAnalyzer<'db> {
         let poll_fn = self.lang_items(db).FuturePoll?;
         // HACK: subst for `poll()` coincides with that for `Future` because `poll()` itself
         // doesn't have any generic parameters, so we skip building another subst for `poll()`.
-        let substs = GenericArgs::new_from_slice(&[ty.into()]);
+        let substs = GenericArgs::new_from_slice(db, &[ty.into()]);
         Some(self.resolve_impl_method_or_trait_def(db, poll_fn, substs))
     }
 
@@ -887,7 +887,7 @@ impl<'db> SourceAnalyzer<'db> {
 
         // HACK: subst for all methods coincides with that for their trait because the methods
         // don't have any generic parameters, so we skip building another subst for the methods.
-        let substs = GenericArgs::new_from_slice(&[ty.into()]);
+        let substs = GenericArgs::new_from_slice(db, &[ty.into()]);
 
         Some(self.resolve_impl_method_or_trait_def(db, op_fn, substs))
     }
@@ -914,7 +914,7 @@ impl<'db> SourceAnalyzer<'db> {
             .unwrap_or(index_fn);
         // HACK: subst for all methods coincides with that for their trait because the methods
         // don't have any generic parameters, so we skip building another subst for the methods.
-        let substs = GenericArgs::new_from_slice(&[base_ty.into(), index_ty.into()]);
+        let substs = GenericArgs::new_from_slice(db, &[base_ty.into(), index_ty.into()]);
         Some(self.resolve_impl_method_or_trait_def(db, op_fn, substs))
     }
 
@@ -931,7 +931,7 @@ impl<'db> SourceAnalyzer<'db> {
             .and_then(|(method, trait_)| method.zip(trait_))?;
         // HACK: subst for `index()` coincides with that for `Index` because `index()` itself
         // doesn't have any generic parameters, so we skip building another subst for `index()`.
-        let substs = GenericArgs::new_from_slice(&[lhs.into(), rhs.into()]);
+        let substs = GenericArgs::new_from_slice(db, &[lhs.into(), rhs.into()]);
 
         Some(self.resolve_impl_method_or_trait_def(db, op_fn, substs))
     }
@@ -946,7 +946,7 @@ impl<'db> SourceAnalyzer<'db> {
         let op_fn = self.lang_items(db).TryTraitBranch?;
         // HACK: subst for `branch()` coincides with that for `Try` because `branch()` itself
         // doesn't have any generic parameters, so we skip building another subst for `branch()`.
-        let substs = GenericArgs::new_from_slice(&[ty.into()]);
+        let substs = GenericArgs::new_from_slice(db, &[ty.into()]);
 
         Some(self.resolve_impl_method_or_trait_def(db, op_fn, substs))
     }

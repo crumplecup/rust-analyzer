@@ -450,7 +450,12 @@ impl<'db> GenericArgs<'db> {
     }
 
     #[cold]
-    fn fill_vec_builder<F>(defs: &Generics<'db>, count: usize, mk_kind: F) -> GenericArgs<'db>
+    fn fill_vec_builder<F>(
+        interner: DbInterner<'db>,
+        defs: &Generics<'db>,
+        count: usize,
+        mk_kind: F,
+    ) -> GenericArgs<'db>
     where
         F: FnMut(
             u32,
@@ -461,7 +466,7 @@ impl<'db> GenericArgs<'db> {
     {
         let mut args = Vec::with_capacity(count);
         Self::fill_builder(&mut args, defs, mk_kind);
-        GenericArgs::new_from_slice(&args)
+        GenericArgs::new_from_slice(interner, &args)
     }
 
     /// Creates an `GenericArgs` for generic parameter definitions,
@@ -490,9 +495,9 @@ impl<'db> GenericArgs<'db> {
         } else if count <= 10 {
             let mut args = ArrayVec::<_, 10>::new();
             Self::fill_builder(&mut args, &defs, mk_kind);
-            GenericArgs::new_from_slice(&args)
+            GenericArgs::new_from_slice(interner, &args)
         } else {
-            Self::fill_vec_builder(&defs, count, mk_kind)
+            Self::fill_vec_builder(interner, &defs, count, mk_kind)
         }
     }
 
@@ -575,9 +580,17 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for GenericArgs<'db> {
         a: Self,
         b: Self,
     ) -> rustc_type_ir::relate::RelateResult<DbInterner<'db>, Self> {
-        GenericArgs::new_from_iter(std::iter::zip(a.iter(), b.iter()).map(|(a, b)| {
-            relation.relate_with_variance(Variance::Invariant, VarianceDiagInfo::default(), a, b)
-        }))
+        GenericArgs::new_from_iter(
+            relation.cx(),
+            std::iter::zip(a.iter(), b.iter()).map(|(a, b)| {
+                relation.relate_with_variance(
+                    Variance::Invariant,
+                    VarianceDiagInfo::default(),
+                    a,
+                    b,
+                )
+            }),
+        )
     }
 }
 
@@ -780,7 +793,7 @@ impl From<ConstVid> for TermVid {
 
 impl<'db> DbInterner<'db> {
     pub(super) fn mk_args(self, args: &[GenericArg<'db>]) -> GenericArgs<'db> {
-        GenericArgs::new_from_slice(args)
+        GenericArgs::new_from_slice(self, args)
     }
 
     pub(super) fn mk_args_from_iter<I, T>(self, iter: I) -> T::Output

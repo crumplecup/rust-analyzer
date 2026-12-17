@@ -538,7 +538,8 @@ impl<'db> ItemBounds<'db> {
         let non_self_bounds = all_bounds.filter(|bound| !self_bounds.contains(bound));
 
         let non_self_bounds_start = self_bounds.len() as u32;
-        let bounds = Clauses::new_from_iter(self_bounds.iter().copied().chain(non_self_bounds));
+        let bounds =
+            Clauses::new_from_iter(interner, self_bounds.iter().copied().chain(non_self_bounds));
 
         ItemBounds { bounds, non_self_bounds_start }
     }
@@ -557,7 +558,7 @@ pub(crate) fn impl_super_outlives<'db>(db: &'db dyn HirDatabase, impl_: ImplId) 
             )
         })
     });
-    Clauses::new_from_iter(result.skip_binder())
+    Clauses::new_from_iter(interner, result.skip_binder())
 }
 
 pub struct ContainsTypeErrors;

@@ -311,8 +311,8 @@ mod tests {
             assert_ne!(b.as_ref(), c.as_ref());
             assert_eq!(c.as_ref().0, "def");
 
-            let d = InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456]);
-            let e = InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456]);
+            let d = InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456], evidence);
+            let e = InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456], evidence);
             assert_eq!(d, e);
             assert_eq!(d.to_owned(), e.to_owned());
             assert_eq!(d.header.length, 2);
@@ -371,10 +371,13 @@ mod tests {
             fn visit_slice(_slice: &[Self::SliceType], _gc: &mut GarbageCollector) {}
         }
 
-        let database = salsa::DatabaseImpl::new();
-        let evidence = salsa::Uncollected::of_database(&database);
+        // The handle is stored without a lifetime, so the evidence is of a database that is never dropped.
+        let database: &'static salsa::DatabaseImpl =
+            Box::leak(Box::new(salsa::DatabaseImpl::new()));
+        let evidence = salsa::Uncollected::of_database(database);
         let outer = {
-            let inner = InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456, 789]);
+            let inner =
+                InternedSlice::from_header_and_slice("abc".to_owned(), &[123, 456, 789], evidence);
             Interned::new_gc(GcInterned(inner), evidence).to_owned()
         };
 

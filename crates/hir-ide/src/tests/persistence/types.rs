@@ -110,8 +110,8 @@ fn region<'db>(evidence: salsa::Uncollected<'db>, kind: RegionKind<'db>) -> Regi
     Region::new_uncollected(evidence, kind)
 }
 
-fn args<'db>(args: &[GenericArg<'db>]) -> GenericArgs<'db> {
-    GenericArgs::new_from_slice(args)
+fn args<'db>(ev: salsa::Uncollected<'db>, args: &[GenericArg<'db>]) -> GenericArgs<'db> {
+    GenericArgs::new_from_slice(ev, args)
 }
 
 /// Written, and read as a restore reads: it is the same type.
@@ -123,8 +123,8 @@ fn assert_round_trips(db: &TestDB, types: &[Ty<'_>]) {
     }
 }
 
-fn sig<'db>(tys: &[Ty<'db>]) -> FnSigTys<DbInterner<'db>> {
-    FnSigTys { inputs_and_output: Tys::new_from_slice(tys) }
+fn sig<'db>(ev: salsa::Uncollected<'db>, tys: &[Ty<'db>]) -> FnSigTys<DbInterner<'db>> {
+    FnSigTys { inputs_and_output: Tys::new_from_slice(ev, tys) }
 }
 
 fn object<'db>(
@@ -137,7 +137,7 @@ fn object<'db>(
     ty(
         ev,
         TyKind::Dynamic(
-            BoundExistentialPredicates::new_from_slice(&predicates),
+            BoundExistentialPredicates::new_from_slice(ev, &predicates),
             region(ev, RegionKind::ReStatic),
         ),
     )
@@ -155,7 +155,7 @@ fn the_types_of_the_language_are_restored_as_they_were_saved() {
     let i128 = ty(ev, TyKind::Int(IntTy::I128));
     let slice = ty(ev, TyKind::Slice(u8));
     let reference = ty(ev, TyKind::Ref(region(ev, RegionKind::ReStatic), slice, Mutability::Not));
-    let tuple = ty(ev, TyKind::Tuple(Tys::new_from_slice(&[u8, i128, reference])));
+    let tuple = ty(ev, TyKind::Tuple(Tys::new_from_slice(ev, &[u8, i128, reference])));
     let error_len = Const::new_uncollected(ev, ConstKind::Error(ErrorGuaranteed));
     restoring(&db, || {
         assert_round_trips(
@@ -172,7 +172,7 @@ fn the_types_of_the_language_are_restored_as_they_were_saved() {
                 ty(ev, TyKind::RawPtr(tuple, Mutability::Mut)),
                 ty(ev, TyKind::Array(tuple, error_len)),
                 tuple,
-                ty(ev, TyKind::Tuple(Tys::new_from_slice(&[]))),
+                ty(ev, TyKind::Tuple(Tys::new_from_slice(ev, &[]))),
                 ty(ev, TyKind::Error(ErrorGuaranteed)),
             ],
         );
@@ -190,14 +190,14 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
         let mut types = Vec::new();
         for &id in &items.adts {
             let def = AdtDef::new(id, interner);
-            types.push(ty(ev, TyKind::Adt(def, args(&[]))));
+            types.push(ty(ev, TyKind::Adt(def, args(ev, &[]))));
             types.push(ty(
                 ev,
-                TyKind::Adt(def, args(&[u8.into(), region(ev, RegionKind::ReStatic).into()])),
+                TyKind::Adt(def, args(ev, &[u8.into(), region(ev, RegionKind::ReStatic).into()])),
             ));
         }
         let function = CallableIdWrapper(CallableDefId::FunctionId(items.function));
-        types.push(ty(ev, TyKind::FnDef(function, args(&[u8.into()]))));
+        types.push(ty(ev, TyKind::FnDef(function, args(ev, &[u8.into()]))));
         types.push(ty(ev, TyKind::Foreign(TypeAliasIdWrapper(items.alias))));
         for kind in [
             AliasTyKind::Projection { def_id: TraitAssocTyId(items.alias) },
@@ -206,7 +206,7 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
         ] {
             types.push(ty(
                 ev,
-                TyKind::Alias(AliasTy::new_from_args(interner, kind, args(&[u8.into()]))),
+                TyKind::Alias(AliasTy::new_from_args(interner, kind, args(ev, &[u8.into()]))),
             ));
         }
         assert_round_trips(&db, &types);
@@ -220,7 +220,7 @@ fn a_type_of_an_item_is_restored_as_it_was_saved_with_what_its_signature_said() 
             .map(|id| AdtDef::new(id, interner))
             .find(|def| def.is_packed())
             .expect("the packed struct");
-        let bytes = rmp_serde::to_vec(&ty(ev, TyKind::Adt(packed, args(&[])))).unwrap();
+        let bytes = rmp_serde::to_vec(&ty(ev, TyKind::Adt(packed, args(ev, &[])))).unwrap();
         let back = restore_ty(&bytes, &db).unwrap();
         let TyKind::Adt(restored, _) = back.kind() else { panic!("an ADT") };
         assert!(restored.is_packed());
@@ -323,13 +323,18 @@ fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
     let interner = crate::tests::test_interner(db);
     let u8 = ty(ev, TyKind::Uint(UintTy::U8));
     let never = ty(ev, TyKind::Never);
-    let vars = BoundVarKinds::new_from_slice(&[
-        BoundVariableKind::Region(BoundRegionKind::Anon),
-        BoundVariableKind::Ty(BoundTyKind::Anon),
-        BoundVariableKind::Ty(BoundTyKind::Param(SolverDefId::TraitId(items.tr))),
-        BoundVariableKind::Region(BoundRegionKind::Named(SolverDefId::FunctionId(items.function))),
-        BoundVariableKind::Const,
-    ]);
+    let vars = BoundVarKinds::new_from_slice(
+        interner,
+        &[
+            BoundVariableKind::Region(BoundRegionKind::Anon),
+            BoundVariableKind::Ty(BoundTyKind::Anon),
+            BoundVariableKind::Ty(BoundTyKind::Param(SolverDefId::TraitId(items.tr))),
+            BoundVariableKind::Region(BoundRegionKind::Named(SolverDefId::FunctionId(
+                items.function,
+            ))),
+            BoundVariableKind::Const,
+        ],
+    );
     let header =
         |abi, safety, variadic| FnHeader { fn_sig_kind: FnSigKind::new(abi, safety, variadic) };
     let mut types = Vec::new();
@@ -339,7 +344,7 @@ fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
                 types.push(ty(
                     ev,
                     TyKind::FnPtr(
-                        Binder::bind_with_vars(sig(&[u8, never]), vars),
+                        Binder::bind_with_vars(sig(ev, &[u8, never]), vars),
                         header(abi, safety, variadic),
                     ),
                 ));
@@ -349,17 +354,20 @@ fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
     types.push(ty(
         ev,
         TyKind::FnPtr(
-            Binder::bind_with_vars(sig(&[]), BoundVarKinds::new_from_slice(&[])),
+            Binder::bind_with_vars(sig(ev, &[]), BoundVarKinds::new_from_slice(ev, &[])),
             header(ExternAbi::Rust, Safety::Safe, false),
         ),
     ));
 
-    let trait_ref =
-        ExistentialTraitRef::new_from_args(interner, TraitIdWrapper(items.tr), args(&[u8.into()]));
+    let trait_ref = ExistentialTraitRef::new_from_args(
+        interner,
+        TraitIdWrapper(items.tr),
+        args(ev, &[u8.into()]),
+    );
     let projection = ExistentialProjection::new_from_args(
         interner,
         TraitAssocTermId(TermId::TypeAliasId(items.alias)),
-        args(&[]),
+        args(ev, &[]),
         u8.into(),
     );
     types.push(object(ev, &[ExistentialPredicate::Trait(trait_ref)], vars));
@@ -386,10 +394,13 @@ fn marker_types<'db>(db: &'db TestDB, items: &Items) -> Vec<Ty<'db>> {
     let patterns = [
         PatternKind::NotNull,
         PatternKind::Range { start: five, end: five },
-        PatternKind::Or(PatList::new_from_slice(&[
-            Pattern::new(ev, PatternKind::NotNull),
-            Pattern::new(ev, PatternKind::Range { start: five, end: five }),
-        ])),
+        PatternKind::Or(PatList::new_from_slice(
+            interner,
+            &[
+                Pattern::new(ev, PatternKind::NotNull),
+                Pattern::new(ev, PatternKind::Range { start: five, end: five }),
+            ],
+        )),
     ];
     types.extend(patterns.map(|kind| ty(ev, TyKind::Pat(u8, Pattern::new(ev, kind)))));
     types.push(ty(ev, TyKind::UnsafeBinder(Binder::bind_with_vars(u8, vars).into())));
@@ -464,20 +475,20 @@ fn constants_with_values_and_unevaluated_ones_are_restored_as_they_were_saved() 
             leaf,
             big,
             value(u8, scalar(0, 1)),
-            value(u8, ValTreeKind::Branch(Consts::new_from_slice(&[leaf, big]))),
-            value(u8, ValTreeKind::Branch(Consts::new_from_slice(&[]))),
+            value(u8, ValTreeKind::Branch(Consts::new_from_slice(ev, &[leaf, big]))),
+            value(u8, ValTreeKind::Branch(Consts::new_from_slice(ev, &[]))),
             Const::new_uncollected(
                 ev,
                 ConstKind::Unevaluated(UnevaluatedConst::new(
                     GeneralConstIdWrapper(GeneralConstId::ConstId(items.konst)),
-                    args(&[u8.into(), leaf.into()]),
+                    args(ev, &[u8.into(), leaf.into()]),
                 )),
             ),
             Const::new_uncollected(
                 ev,
                 ConstKind::Unevaluated(UnevaluatedConst::new(
                     GeneralConstIdWrapper(GeneralConstId::StaticId(items.static_)),
-                    args(&[]),
+                    args(ev, &[]),
                 )),
             ),
         ];
@@ -563,7 +574,7 @@ fn closures_coroutines_opaque_types_and_anonymous_constants_are_restored_as_they
     let ids = solver_ids(&db);
     restoring(&db, || {
         let u8 = ty(ev, TyKind::Uint(UintTy::U8));
-        let one = args(&[u8.into()]);
+        let one = args(ev, &[u8.into()]);
         let unevaluated = Const::new_uncollected(
             ev,
             ConstKind::Unevaluated(UnevaluatedConst::new(

@@ -173,7 +173,7 @@ impl<'db> Evaluator<'db> {
                 self.exec_fn_with_args(
                     def,
                     args,
-                    GenericArgs::new_from_slice(&[self_ty.into()]),
+                    GenericArgs::new_from_slice(self.interner(), &[self_ty.into()]),
                     locals,
                     destination,
                     None,

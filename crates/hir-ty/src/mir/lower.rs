@@ -808,9 +808,10 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                                     .map(|(i, it)| match it {
                                         Some(it) => it,
                                         None => {
-                                            let p = sp.project(ProjectionElem::Field(FieldIndex(
-                                                i as u32,
-                                            )));
+                                            let p = sp.project(
+                                                self.interner(),
+                                                ProjectionElem::Field(FieldIndex(i as u32)),
+                                            );
                                             Operand { kind: OperandKind::Copy(p), span: None }
                                         }
                                     })
@@ -834,7 +835,8 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                         };
                         let local_id =
                             variant_fields.field(name).ok_or(MirLowerError::UnresolvedField)?;
-                        let place = place.project(PlaceElem::Field(local_id.into()));
+                        let place =
+                            place.project(self.interner(), PlaceElem::Field(local_id.into()));
                         self.lower_expr_to_place(*expr, place, current)
                     }
                 }
@@ -1120,9 +1122,10 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                     };
                     Ok(Place {
                         local: this.binding_local(local)?,
-                        projection: Projection::new_from_iter(convert_closure_capture_projections(
-                            self.db, place,
-                        )),
+                        projection: Projection::new_from_iter(
+                            this.interner(),
+                            convert_closure_capture_projections(self.db, place),
+                        ),
                     })
                 };
 
@@ -1256,14 +1259,14 @@ impl<'a, 'db> MirLowerCtx<'a, 'db> {
                 if tys.get(index as usize).is_none() {
                     return Err(MirLowerError::TypeError("tuple field index out of range"));
                 }
-                *place = place.project(ProjectionElem::Field(FieldIndex(index)));
+                *place = place.project(self.interner(), ProjectionElem::Field(FieldIndex(index)));
             } else {
                 let field = self
                     .infer
                     .field_resolution(expr_id)
                     .ok_or(MirLowerError::UnresolvedField)?
                     .either(|f| f.local_id.into(), |t| FieldIndex(t.index));
-                *place = place.project(ProjectionElem::Field(field));
+                *place = place.project(self.interner(), ProjectionElem::Field(field));
             }
         } else {
             not_supported!("")
@@ -2046,10 +2049,12 @@ pub fn mir_body_for_closure_query<'db>(
             projections.push(ProjectionElem::Deref);
         }
         projections.push(ProjectionElem::Field(FieldIndex(capture_idx as u32)));
-        let capture_param_place =
-            Place { local: closure_local, projection: Projection::new_from_slice(&projections) };
+        let capture_param_place = Place {
+            local: closure_local,
+            projection: Projection::new_from_slice(db, &projections),
+        };
         let capture_local_place =
-            Place { local: capture_local, projection: Projection::new_from_slice(&[]) };
+            Place { local: capture_local, projection: Projection::new_from_slice(db, &[]) };
         let capture_local_rvalue =
             Rvalue::Use(Operand { kind: OperandKind::Move(capture_param_place), span: None });
         ctx.push_assignment(current, capture_local_place, capture_local_rvalue, MirSpan::Unknown);
@@ -2111,6 +2116,7 @@ pub fn mir_body_for_closure_query<'db>(
                     let maybe_deref: &[PlaceElem] =
                         if hir_place.is_by_ref() { &[ProjectionElem::Deref] } else { &[] };
                     mir_place.projection = Projection::new_from_iter(
+                        db,
                         maybe_deref
                             .iter()
                             .copied()

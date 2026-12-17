@@ -389,10 +389,12 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
     }
 
     fn push_bound_vars(&mut self, binder: &[Name]) {
-        let bound_vars =
-            BoundVarKinds::new_from_iter(binder.iter().map(|_| {
+        let bound_vars = BoundVarKinds::new_from_iter(
+            self.interner,
+            binder.iter().map(|_| {
                 BoundVariableKind::Region(BoundRegionKind::Named(self.generic_def.into()))
-            }));
+            }),
+        );
         self.bound_vars.push((binder.to_vec(), bound_vars));
     }
 
@@ -422,7 +424,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
             }
         });
 
-        BoundVarKinds::new_from_iter(args)
+        BoundVarKinds::new_from_iter(db, args)
     }
 
     fn take_defined_opaques(&mut self) -> ThinVec<SelfAndAssocBounds<'db>> {
@@ -759,6 +761,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
             hir_def::hir::Pat::NotNull => rustc_type_ir::PatternKind::NotNull,
             hir_def::hir::Pat::Or(ref pats) => rustc_type_ir::PatternKind::Or(
                 PatList::new_from_iter(
+                    self.interner,
                     pats.iter().map(|&pat| self.lower_pattern_type(pat, ty).ok_or(())),
                 )
                 .ok()?,
@@ -797,7 +800,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
                         fn_.is_varargs,
                         // FIXME(splat): handle splatted arguments
                     ),
-                    inputs_and_output: Tys::new_from_slice(&args),
+                    inputs_and_output: Tys::new_from_slice(interner, &args),
                 },
                 binder,
             ),
@@ -1284,6 +1287,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
 
             // N.b. principal, projections, auto traits
             Some(BoundExistentialPredicates::new_from_iter(
+                interner,
                 principal.into_iter().chain(projections).chain(auto_traits),
             ))
         };
@@ -1333,7 +1337,7 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
                 let trait_ref = TraitRef::new_from_args(
                     interner,
                     trait_id.into(),
-                    GenericArgs::new_from_slice(&[self_ty.into()]),
+                    GenericArgs::new_from_slice(interner, &[self_ty.into()]),
                 );
                 Clause(Predicate::new(
                     interner,
@@ -1352,7 +1356,10 @@ impl<'db, 'a> TyLoweringContext<'db, 'a> {
         predicates.extend(assoc_ty_bounds);
 
         self.is_lowering_impl_trait_bounds = prev_is_lowering_impl_trait_bounds;
-        SelfAndAssocBounds { bounds: Clauses::new_from_slice(&predicates), assoc_ty_bounds_start }
+        SelfAndAssocBounds {
+            bounds: Clauses::new_from_slice(interner, &predicates),
+            assoc_ty_bounds_start,
+        }
     }
 
     pub(crate) fn lower_lifetime(&mut self, lifetime: LifetimeRefId) -> Region<'db> {
@@ -2358,7 +2365,7 @@ pub(crate) fn type_alias_bounds_with_diagnostics<'db>(
             let trait_ref = TraitRef::new_from_args(
                 interner,
                 sized_trait.into(),
-                GenericArgs::new_from_slice(&[interner_ty.into()]),
+                GenericArgs::new_from_slice(interner, &[interner_ty.into()]),
             );
             bounds.push(trait_ref.upcast(interner));
         };
@@ -2368,7 +2375,10 @@ pub(crate) fn type_alias_bounds_with_diagnostics<'db>(
     bounds.extend(assoc_ty_bounds);
 
     TyLoweringResult::from_ctx(
-        SelfAndAssocBounds { bounds: Clauses::new_from_slice(&bounds), assoc_ty_bounds_start },
+        SelfAndAssocBounds {
+            bounds: Clauses::new_from_slice(interner, &bounds),
+            assoc_ty_bounds_start,
+        },
         ctx,
     )
 }
@@ -2482,8 +2492,11 @@ fn remap_gat_vars_and_recurse_into_nested_projections<'db>(
     let pred = clause.kind().skip_binder().fold_with(&mut folder);
 
     Some((
-        Binder::bind_with_vars(pred, BoundVarKinds::new_from_slice(&folder.still_bound_vars))
-            .upcast(interner),
+        Binder::bind_with_vars(
+            pred,
+            BoundVarKinds::new_from_slice(interner, &folder.still_bound_vars),
+        )
+        .upcast(interner),
         predicate_source,
     ))
 }
@@ -2811,7 +2824,7 @@ pub(crate) fn param_env_from_predicates<'db>(
         interner,
         predicates.all_predicates().iter_identity().map(Unnormalized::skip_norm_wip),
     );
-    let clauses = Clauses::new_from_iter(clauses);
+    let clauses = Clauses::new_from_iter(interner, clauses);
 
     // FIXME: We should normalize projections here, like rustc does.
     ParamEnv { clauses }
@@ -2902,7 +2915,7 @@ fn generic_predicates<'db>(
             let trait_ref = TraitRef::new_from_args(
                 interner,
                 sized_trait.into(),
-                GenericArgs::new_from_slice(&[param_ty.into()]),
+                GenericArgs::new_from_slice(interner, &[param_ty.into()]),
             );
             let clause = Clause(Predicate::new(
                 interner,
@@ -2942,7 +2955,7 @@ fn generic_predicates<'db>(
         self_has_trait_implied_predicate,
         own_predicates_start,
         own_assoc_ty_bounds_start,
-        predicates: Clauses::new_from_iter(predicates),
+        predicates: Clauses::new_from_iter(interner, predicates),
     };
     return TyLoweringResult::new(predicates, diagnostics, defined_anon_consts);
 
@@ -3147,7 +3160,7 @@ pub(crate) fn fn_sig_for_fn<'db>(
     };
     let impl_traits = ctx_ret.take_defined_opaques();
 
-    let inputs_and_output = Tys::new_from_iter(params.chain(Some(ret)));
+    let inputs_and_output = Tys::new_from_iter(interner, params.chain(Some(ret)));
     ctx_params.diagnostics.extend(ctx_ret.diagnostics);
     ctx_params.defined_anon_consts.extend(ctx_ret.defined_anon_consts);
 
@@ -3182,7 +3195,7 @@ fn ctor_signature<'db>(
     let params = field_tys.iter().map(|(_, field)| field.ty().skip_binder());
     let ret = type_for_adt(db, adt).skip_binder();
 
-    let inputs_and_output = Tys::new_from_iter(params.chain(Some(ret)));
+    let inputs_and_output = Tys::new_from_iter(db, params.chain(Some(ret)));
     HeldPolyFnSig::new(Binder::dummy(FnSig {
         fn_sig_kind: FnSigKind::new(ExternAbi::Rust, Safety::Safe, false),
         inputs_and_output,

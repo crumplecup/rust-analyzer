@@ -348,7 +348,7 @@ where
     Canonical {
         value,
         max_universe: rustc_type_ir::UniverseIndex::ZERO,
-        var_kinds: CanonicalVarKinds::new_from_slice(&error_replacer.vars),
+        var_kinds: CanonicalVarKinds::new_from_slice(interner, &error_replacer.vars),
     }
 }
 
@@ -413,7 +413,7 @@ pub fn callable_sig_from_fn_trait<'db>(
     let impls_trait = |trait_: FnTrait| {
         let mut ocx = ObligationCtxt::new(&infcx);
         let tupled_args = infcx.next_ty_var(Span::Dummy);
-        let args = GenericArgs::new_from_slice(&[self_ty.into(), tupled_args.into()]);
+        let args = GenericArgs::new_from_slice(interner, &[self_ty.into(), tupled_args.into()]);
         let trait_id = trait_.get_id(lang_items)?;
         let trait_ref = TraitRef::new_from_args(interner, trait_id.into(), args);
         let obligation = Obligation::new(interner, cause, param_env, trait_ref);

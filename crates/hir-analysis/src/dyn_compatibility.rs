@@ -688,7 +688,7 @@ fn receiver_is_dispatchable<'db>(
         //     ty::ParamEnv::new(db.mk_clauses(&clauses)),
         //     ObligationCause::dummy_with_span(db.def_span(method.def_id)),
         // )
-        ParamEnv { clauses: Clauses::new_from_slice(&clauses) }
+        ParamEnv { clauses: Clauses::new_from_slice(interner, &clauses) }
     };
 
     // Receiver: DispatchFromDyn<Receiver[Self => U]>

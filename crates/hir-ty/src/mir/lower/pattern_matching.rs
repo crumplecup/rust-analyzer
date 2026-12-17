@@ -124,6 +124,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
     ) -> Result<'db, (BasicBlockId, Option<BasicBlockId>)> {
         let cnt = self.infer.pat_adjustments.get(&pattern).map(|x| x.len()).unwrap_or_default();
         cond_place.projection = Projection::new_from_iter(
+            self.interner(),
             cond_place
                 .projection
                 .as_slice()
@@ -321,10 +322,10 @@ impl<'db> MirLowerCtx<'_, 'db> {
                     }
                 }
                 for (i, &pat) in prefix.iter().enumerate() {
-                    let next_place = cond_place.project(ProjectionElem::ConstantIndex {
-                        offset: i as u64,
-                        from_end: false,
-                    });
+                    let next_place = cond_place.project(
+                        self.interner(),
+                        ProjectionElem::ConstantIndex { offset: i as u64, from_end: false },
+                    );
                     (current, current_else) =
                         self.pattern_match_inner(current, current_else, next_place, pat, mode)?;
                 }
@@ -332,10 +333,13 @@ impl<'db> MirLowerCtx<'_, 'db> {
                     && mode != MatchingMode::Check
                     && let Pat::Bind { id, subpat: _ } = self.store[slice]
                 {
-                    let next_place = cond_place.project(ProjectionElem::Subslice {
-                        from: prefix.len() as u64,
-                        to: suffix.len() as u64,
-                    });
+                    let next_place = cond_place.project(
+                        self.interner(),
+                        ProjectionElem::Subslice {
+                            from: prefix.len() as u64,
+                            to: suffix.len() as u64,
+                        },
+                    );
                     let mode = self.infer.binding_modes[slice];
                     (current, current_else) = self.pattern_match_binding(
                         id,
@@ -347,10 +351,10 @@ impl<'db> MirLowerCtx<'_, 'db> {
                     )?;
                 }
                 for (i, &pat) in suffix.iter().enumerate() {
-                    let next_place = cond_place.project(ProjectionElem::ConstantIndex {
-                        offset: i as u64,
-                        from_end: true,
-                    });
+                    let next_place = cond_place.project(
+                        self.interner(),
+                        ProjectionElem::ConstantIndex { offset: i as u64, from_end: true },
+                    );
                     (current, current_else) =
                         self.pattern_match_inner(current, current_else, next_place, pat, mode)?;
                 }
@@ -489,7 +493,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
                         "non reference type matched with reference pattern",
                     ));
                 }
-                let cond_place = cond_place.project(ProjectionElem::Deref);
+                let cond_place = cond_place.project(self.interner(), ProjectionElem::Deref);
                 self.pattern_match_inner(current, current_else, cond_place, *pat, mode)?
             }
             &Pat::Expr(expr) => {
@@ -660,7 +664,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         mode: MatchingMode,
     ) -> Result<'db, (BasicBlockId, Option<BasicBlockId>)> {
         let downcast_place = if matches!(v, VariantId::EnumVariantId(_)) {
-            cond_place.project(ProjectionElem::Downcast(v))
+            cond_place.project(self.interner(), ProjectionElem::Downcast(v))
         } else {
             *cond_place
         };
@@ -707,7 +711,7 @@ impl<'db> MirLowerCtx<'_, 'db> {
         mode: MatchingMode,
     ) -> Result<'db, (BasicBlockId, Option<BasicBlockId>)> {
         for (proj, arg) in args {
-            let cond_place = cond_place.project(proj);
+            let cond_place = cond_place.project(self.interner(), proj);
             (current, current_else) =
                 self.pattern_match_inner(current, current_else, cond_place, arg, mode)?;
         }

@@ -479,6 +479,12 @@ impl<'db> RestoringInterner<'db> {
     }
 }
 
+impl<'db> super::Uncollects<'db> for RestoringInterner<'db> {
+    fn uncollected(self) -> salsa::Uncollected<'db> {
+        RestoringInterner::uncollected(self)
+    }
+}
+
 impl RestoringInterner<'_> {
     /// Runs `f` with the interner to restore with, or gives `None` when no database is attached.
     pub(crate) fn scope<R>(f: impl for<'db> FnOnce(RestoringInterner<'db>) -> R) -> Option<R> {
@@ -637,7 +643,7 @@ impl SavedTy {
                 Self::Ref(region, ty, m) => TyKind::Ref(region.to(i), ty.to(i)?, m.to()),
                 Self::Tuple(tys) => {
                     let tys = tys.iter().map(|ty| ty.to(i)).collect::<Restore<Vec<Ty<'db>>>>()?;
-                    TyKind::Tuple(Tys::new_from_slice(&tys))
+                    TyKind::Tuple(Tys::new_from_slice(i, &tys))
                 }
                 Self::Param(id, index) => TyKind::Param(ParamTy { id: *id, index: *index }),
                 Self::Foreign(id) => TyKind::Foreign(TypeAliasIdWrapper(*id)),
@@ -686,8 +692,8 @@ impl SavedTy {
                         .collect::<Restore<Vec<Ty<'db>>>>()?;
                     TyKind::FnPtr(
                         Binder::bind_with_vars(
-                            FnSigTys { inputs_and_output: Tys::new_from_slice(&tys) },
-                            SavedBoundVar::vars(&sig.vars),
+                            FnSigTys { inputs_and_output: Tys::new_from_slice(i, &tys) },
+                            SavedBoundVar::vars(&sig.vars, i),
                         ),
                         FnHeader { fn_sig_kind: sig.kind.to() },
                     )
@@ -696,13 +702,13 @@ impl SavedTy {
                     let predicates =
                         predicates.iter().map(|it| it.to(i)).collect::<Restore<Vec<_>>>()?;
                     TyKind::Dynamic(
-                        BoundExistentialPredicates::new_from_slice(&predicates),
+                        BoundExistentialPredicates::new_from_slice(i, &predicates),
                         region.to(i),
                     )
                 }
                 Self::Pat(ty, pattern) => TyKind::Pat(ty.to(i)?, pattern.to(i)?),
                 Self::UnsafeBinder(vars, ty) => TyKind::UnsafeBinder(
-                    Binder::bind_with_vars(ty.to(i)?, SavedBoundVar::vars(vars)).into(),
+                    Binder::bind_with_vars(ty.to(i)?, SavedBoundVar::vars(vars, i)).into(),
                 ),
                 Self::Error => TyKind::Error(ErrorGuaranteed),
             },
@@ -763,9 +769,9 @@ impl SavedBoundVar {
         vars.as_slice().iter().map(Self::of).collect()
     }
 
-    fn vars<'db>(vars: &[Self]) -> BoundVarKinds<'db> {
+    fn vars<'db>(vars: &[Self], i: RestoringInterner<'db>) -> BoundVarKinds<'db> {
         let vars: Vec<BoundVariableKind<'db>> = vars.iter().map(Self::to).collect();
-        BoundVarKinds::new_from_slice(&vars)
+        BoundVarKinds::new_from_slice(i, &vars)
     }
 
     fn of(var: &BoundVariableKind<'_>) -> Option<Self> {
@@ -834,7 +840,7 @@ impl SavedExistential {
                 ExistentialPredicate::AutoTrait(TraitIdWrapper(*id))
             }
         };
-        Ok(Binder::bind_with_vars(predicate, SavedBoundVar::vars(&self.vars)))
+        Ok(Binder::bind_with_vars(predicate, SavedBoundVar::vars(&self.vars, i)))
     }
 }
 
@@ -877,7 +883,7 @@ impl SavedPattern {
                 Self::Or(patterns) => {
                     let patterns =
                         patterns.iter().map(|it| it.to(i)).collect::<Restore<Vec<_>>>()?;
-                    PatternKind::Or(PatList::new_from_slice(&patterns))
+                    PatternKind::Or(PatList::new_from_slice(i, &patterns))
                 }
                 Self::NotNull => PatternKind::NotNull,
             },
@@ -956,7 +962,7 @@ impl SavedArg {
 
     fn args<'db>(args: &[Self], i: RestoringInterner<'db>) -> Restore<GenericArgs<'db>> {
         let args = args.iter().map(|arg| arg.to(i)).collect::<Restore<Vec<GenericArg<'db>>>>()?;
-        Ok(GenericArgs::new_from_slice(&args))
+        Ok(GenericArgs::new_from_slice(i, &args))
     }
 
     fn of(arg: GenericArg<'_>) -> Option<Self> {
@@ -1092,7 +1098,7 @@ impl SavedConst {
                                 .iter()
                                 .map(|it| it.to(i))
                                 .collect::<Restore<Vec<Const<'db>>>>()?;
-                            ValTreeKind::Branch(Consts::new_from_slice(&fields))
+                            ValTreeKind::Branch(Consts::new_from_slice(i, &fields))
                         }
                     },
                 )),
@@ -1167,7 +1173,7 @@ impl<'de, 'db> Deserialize<'de> for Tys<'db> {
         let saved = Vec::<SavedTy>::deserialize(deserializer)?;
         RestoringInterner::scope_or_error(|i| {
             let tys = saved.iter().map(|ty| ty.to(i)).collect::<Restore<Vec<Ty<'_>>>>()?;
-            Ok(Tys::new_from_slice(&tys).alive(evidence.uncollected()))
+            Ok(Tys::new_from_slice(i, &tys).alive(evidence.uncollected()))
         })
     }
 }

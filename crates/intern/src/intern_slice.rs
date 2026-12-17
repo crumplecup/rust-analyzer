@@ -45,10 +45,31 @@ pub struct InternedSlice<T: SliceInternable> {
 }
 
 impl<T: SliceInternable> InternedSlice<T> {
+    /// A value that is kept for good: the count that it is given is never lowered, so nothing frees it.
+    #[inline]
+    pub fn from_header_and_slice_leaked(
+        header: T::Header,
+        slice: &[T::SliceType],
+    ) -> InternedSliceRef<'static, T> {
+        // SAFETY: The count that `leak` takes is taken before this returns, and is never lowered.
+        let evidence = unsafe { salsa::Held::counted() };
+        Self::insert_gc(header, slice, evidence).to_owned().leak()
+    }
+
     #[inline]
     pub fn from_header_and_slice<'a>(
         header: T::Header,
         slice: &[T::SliceType],
+        evidence: salsa::Uncollected<'a>,
+    ) -> InternedSliceRef<'a, T> {
+        Self::insert_gc(header, slice, salsa::Held::of(evidence))
+    }
+
+    #[inline]
+    fn insert_gc<'a>(
+        header: T::Header,
+        slice: &[T::SliceType],
+        held: salsa::Held<'a>,
     ) -> InternedSliceRef<'a, T> {
         const { assert!(T::USE_GC) };
 
@@ -82,6 +103,7 @@ impl<T: SliceInternable> InternedSlice<T> {
                 // INVARIANT: We create it from a `ThinArc`.
                 ptr: NonNull::new_unchecked(ThinArc::as_ptr(&bucket.as_ref().0).cast_mut()),
                 _marker: PhantomData,
+                held,
             }
         }
     }
@@ -118,21 +140,22 @@ impl<T: SliceInternable> InternedSlice<T> {
             // INVARIANT: We create it from a `ThinArc`.
             ptr: unsafe { NonNull::new_unchecked(self.ptr().cast_mut()) },
             _marker: PhantomData,
+            // SAFETY: `self` holds a count of the value for as long as it is borrowed, which only a collection
+            // lowers, and a collection keeps what a counted value reaches.
+            held: unsafe { salsa::Held::counted() },
         }
     }
 
     /// As [`Interned::as_ref_alive`](crate::Interned::as_ref_alive): this value for as long as `evidence`
     /// says that interned values are alive.
     #[inline]
-    pub fn as_ref_alive<'db>(
-        &self,
-        _evidence: salsa::Uncollected<'db>,
-    ) -> InternedSliceRef<'db, T> {
+    pub fn as_ref_alive<'db>(&self, evidence: salsa::Uncollected<'db>) -> InternedSliceRef<'db, T> {
         InternedSliceRef {
             // SAFETY: As in `as_ref`. `self` holds a count of the value, so only a collection frees it,
             // and `Uncollected<'db>` says that none runs for `'db`.
             ptr: unsafe { NonNull::new_unchecked(self.ptr().cast_mut()) },
             _marker: PhantomData,
+            held: salsa::Held::of(evidence),
         }
     }
 
@@ -144,6 +167,9 @@ impl<T: SliceInternable> InternedSlice<T> {
             // SAFETY: As in `as_ref`. `kept` is never dropped, so the value is alive for the rest of the program.
             ptr: unsafe { NonNull::new_unchecked(kept.ptr().cast_mut()) },
             _marker: PhantomData,
+            // SAFETY: The count that `kept` holds is never lowered, and a collection keeps what a counted value
+            // reaches.
+            held: unsafe { salsa::Held::counted() },
         }
     }
 }
@@ -194,7 +220,6 @@ where
     }
 }
 
-#[repr(transparent)]
 pub struct InternedSliceRef<'a, T> {
     /// # Invariant
     ///
@@ -202,6 +227,8 @@ pub struct InternedSliceRef<'a, T> {
     /// except that can't be `Copy`, so we store a raw pointer instead.
     ptr: NonNull<c_void>,
     _marker: PhantomData<&'a T>,
+    /// The evidence that the value is alive for `'a`, which is what the lifetime says: it has no size.
+    held: salsa::Held<'a>,
 }
 
 // SAFETY: This is essentially a `ThinArc`, implemented as a raw pointer because there is no `ThinArcBorrowed`.
@@ -214,6 +241,12 @@ impl<'a, T: SliceInternable> InternedSliceRef<'a, T> {
     #[inline]
     pub fn address(self) -> usize {
         self.as_raw().addr()
+    }
+
+    /// The evidence that the value is alive for `'a`.
+    #[inline]
+    pub fn held(self) -> salsa::Held<'a> {
+        self.held
     }
 
     #[inline(always)]
@@ -255,11 +288,11 @@ impl<'a, T: SliceInternable> InternedSliceRef<'a, T> {
     /// This value for as long as `evidence` says that interned values are alive, whatever lifetime it is of now.
     /// The lifetime is not what keeps a value alive (a collection does not look at it), `evidence` is.
     #[inline]
-    pub fn alive<'b>(self, _evidence: salsa::Uncollected<'b>) -> InternedSliceRef<'b, T> {
+    pub fn alive<'b>(self, evidence: salsa::Uncollected<'b>) -> InternedSliceRef<'b, T> {
         const { assert!(T::USE_GC) };
-        // SAFETY: Only a collection frees an interned value of this kind, and `Uncollected<'b>` says that none runs
-        // for `'b`; the handle is a pointer that is the same for every lifetime.
-        unsafe { std::mem::transmute::<InternedSliceRef<'a, T>, InternedSliceRef<'b, T>>(self) }
+        // Only a collection frees an interned value of this kind, and `Uncollected<'b>` says that none runs for
+        // `'b`: it is the evidence of any value, and the handle is a pointer that is the same for every lifetime.
+        InternedSliceRef { ptr: self.ptr, _marker: PhantomData, held: salsa::Held::of(evidence) }
     }
 }
 

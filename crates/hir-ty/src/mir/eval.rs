@@ -414,17 +414,19 @@ struct DropFlags<'db> {
 }
 
 impl<'db> DropFlags<'db> {
-    fn add_place(&mut self, p: Place<'db>) {
-        if p.iterate_over_parents().any(|it| self.need_drop.contains(&it)) {
+    fn add_place(&mut self, interner: DbInterner<'db>, p: Place<'db>) {
+        if p.iterate_over_parents(interner).any(|it| self.need_drop.contains(&it)) {
             return;
         }
         self.need_drop.retain(|it| !p.is_parent(*it));
         self.need_drop.insert(p);
     }
 
-    fn remove_place(&mut self, p: Place<'db>) -> bool {
+    fn remove_place(&mut self, interner: DbInterner<'db>, p: Place<'db>) -> bool {
         // FIXME: replace parents with parts
-        if let Some(parent) = p.iterate_over_parents().find(|it| self.need_drop.contains(it)) {
+        if let Some(parent) =
+            p.iterate_over_parents(interner).find(|it| self.need_drop.contains(it))
+        {
             self.need_drop.remove(&parent);
             return true;
         }
@@ -824,7 +826,7 @@ impl<'db> Evaluator<'db> {
                                 let addr = self.place_addr(l, locals)?;
                                 let result = self.eval_rvalue(r, locals)?;
                                 self.copy_from_interval_or_owned(addr, result)?;
-                                locals.drop_flags.add_place(*l);
+                                locals.drop_flags.add_place(self.interner(), *l);
                             }
                             StatementKind::Deinit(_) => not_supported!("de-init statement"),
                             StatementKind::StorageLive(_)
@@ -877,7 +879,7 @@ impl<'db> Evaluator<'db> {
                                 )?,
                                 it => not_supported!("unknown function type {it:?}"),
                             };
-                            locals.drop_flags.add_place(*destination);
+                            locals.drop_flags.add_place(self.interner(), *destination);
                             if let Some(stack_frame) = stack_frame {
                                 self.code_stack.push(my_stack_frame);
                                 current_block_idx = stack_frame.locals.body.start_block;
@@ -958,7 +960,7 @@ impl<'db> Evaluator<'db> {
     ) -> Result<'db, ()> {
         let mut remain_args = body.param_locals.len();
         for ((l, interval), value) in locals.ptr.iter().skip(1).zip(args) {
-            locals.drop_flags.add_place(l.into());
+            locals.drop_flags.add_place(self.interner(), l.into());
             match value {
                 IntervalOrOwned::Owned(value) => interval.write_from_bytes(self, &value)?,
                 IntervalOrOwned::Borrowed(value) => interval.write_from_interval(self, value)?,
@@ -1786,7 +1788,7 @@ impl<'db> Evaluator<'db> {
     ) -> Result<'db, Interval> {
         Ok(match &it.kind {
             OperandKind::Copy(p) | OperandKind::Move(p) => {
-                locals.drop_flags.remove_place(*p);
+                locals.drop_flags.remove_place(self.interner(), *p);
                 self.eval_place(p, locals)?
             }
             OperandKind::Static(st) => {
@@ -2746,6 +2748,7 @@ impl<'db> Evaluator<'db> {
                     ty,
                 };
                 let generics_for_target = GenericArgs::new_from_iter(
+                    self.interner(),
                     generic_args
                         .iter()
                         .enumerate()
@@ -2837,7 +2840,7 @@ impl<'db> Evaluator<'db> {
             TyKind::Closure(closure, subst) => self.exec_closure(
                 closure.0,
                 func_data,
-                GenericArgs::new_from_slice(subst.as_closure().parent_args()),
+                GenericArgs::new_from_slice(self.interner(), subst.as_closure().parent_args()),
                 destination,
                 &args[1..],
                 locals,
@@ -2929,7 +2932,7 @@ impl<'db> Evaluator<'db> {
         span: MirSpan,
     ) -> Result<'db, ()> {
         let (addr, ty, metadata) = self.place_addr_and_ty_and_metadata(place, locals)?;
-        if !locals.drop_flags.remove_place(*place) {
+        if !locals.drop_flags.remove_place(self.interner(), *place) {
             return Ok(());
         }
         let metadata = match metadata {
@@ -2953,7 +2956,7 @@ impl<'db> Evaluator<'db> {
             return Ok(());
         };
 
-        let generic_args = GenericArgs::new_from_slice(&[ty.into()]);
+        let generic_args = GenericArgs::new_from_slice(self.interner(), &[ty.into()]);
         let (drop_impl, drop_args) = self.db.lookup_impl_method(
             ParamEnvAndCrate { param_env: self.param_env.param_env, krate: self.crate_id },
             drop_fn,
@@ -3088,7 +3091,7 @@ pub fn render_const_using_debug_impl<'db>(
     let debug_fmt_fn_ptr = evaluator.vtable_map.id(Ty::new_fn_def(
         evaluator.interner(),
         CallableDefId::FunctionId(debug_fmt_fn).into(),
-        GenericArgs::new_from_slice(&[ty.into()]),
+        GenericArgs::new_from_slice(db, &[ty.into()]),
     ));
     evaluator.write_memory(argument.offset(ptr_size), &debug_fmt_fn_ptr.to_le_bytes())?;
     // Since Rust 1.93 `core::fmt::Arguments` is two words wide:

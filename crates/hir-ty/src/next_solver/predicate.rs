@@ -21,7 +21,7 @@ use crate::next_solver::{
 };
 
 use super::relife::{Handle, SliceHandle};
-use super::{Binder, BoundVarKinds, DbInterner, Region, Ty};
+use super::{Binder, BoundVarKinds, DbInterner, Region, Ty, Uncollects};
 
 pub type BoundExistentialPredicate<'db> = Binder<'db, ExistentialPredicate<'db>>;
 
@@ -152,6 +152,7 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for BoundExistentialPre
             return Err(TypeError::ExistentialMismatch(ExpectedFound::new(a, b)));
         }
 
+        let cx = relation.cx();
         let v = std::iter::zip(a_v, b_v).map(
             |(ep_a, ep_b): (
                 Binder<'_, ty::ExistentialPredicate<_>>,
@@ -178,7 +179,7 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for BoundExistentialPre
             },
         );
 
-        BoundExistentialPredicates::new_from_iter(v)
+        BoundExistentialPredicates::new_from_iter(cx, v)
     }
 }
 
@@ -288,19 +289,29 @@ impl<'db> Clauses<'db> {
     }
 
     #[inline]
-    pub fn new_from_slice(slice: &[Clause<'db>]) -> Self {
+    pub fn new_from_slice(interner: impl Uncollects<'db>, slice: &[Clause<'db>]) -> Self {
         if slice.is_empty() {
             // Common case: avoid looking up the empty slice.
             Self::empty()
         } else {
-            Self::new_from_slice_no_empty_check(slice)
+            Self::new_from_slice_no_empty_check(interner, slice)
         }
     }
 
-    /// Same as [`Self::new_from_slice()`] but won't use the global empty slice `slice.is_empty()`, because someone
+    /// Same as [`Self::new_from_slice(interner, )`] but won't use the global empty slice `slice.is_empty()`, because someone
     /// needs to intern the global slice as well.
     #[inline]
-    pub(crate) fn new_from_slice_no_empty_check(slice: &[Clause<'db>]) -> Self {
+    pub(crate) fn new_from_slice_no_empty_check(
+        interner: impl Uncollects<'db>,
+        slice: &[Clause<'db>],
+    ) -> Self {
+        let (flags, slice) = Self::stored_of(slice);
+        Self {
+            interned: InternedSlice::from_header_and_slice(flags, slice, interner.uncollected()),
+        }
+    }
+
+    fn stored_of<'s>(slice: &'s [Clause<'db>]) -> (ClausesCachedTypeInfo, &'s [Clause<'static>]) {
         let slice = <Self as SliceHandle<'db, Clause<'db>, Clause<'static>>>::erase(slice);
         let flags = FlagComputation::<DbInterner<'db>>::for_clauses(slice);
         let flags = ClausesCachedTypeInfo(WithCachedTypeInfo {
@@ -308,16 +319,26 @@ impl<'db> Clauses<'db> {
             flags: flags.flags,
             outer_exclusive_binder: flags.outer_exclusive_binder,
         });
-        Self { interned: InternedSlice::from_header_and_slice(flags, slice) }
+        (flags, slice)
+    }
+
+    /// A value that is kept for good, for what lives in a static.
+    pub(in crate::next_solver) fn new_leaked_from_slice(
+        slice: &[Clause<'static>],
+    ) -> Clauses<'static> {
+        let (flags, slice) = Clauses::<'static>::stored_of(slice);
+        Clauses { interned: InternedSlice::from_header_and_slice_leaked(flags, slice) }
     }
 
     #[inline]
-    pub fn new_from_iter<I, T>(args: I) -> T::Output
+    pub fn new_from_iter<I, T>(interner: impl Uncollects<'db>, args: I) -> T::Output
     where
         I: IntoIterator<Item = T>,
         T: CollectAndApply<Clause<'db>, Self>,
     {
-        CollectAndApply::collect_and_apply(args.into_iter(), Self::new_from_slice)
+        CollectAndApply::collect_and_apply(args.into_iter(), |slice| {
+            Self::new_from_slice(interner, slice)
+        })
     }
 
     #[inline]
@@ -389,14 +410,14 @@ impl<'db> rustc_type_ir::TypeSuperFoldable<DbInterner<'db>> for Clauses<'db> {
         self,
         folder: &mut F,
     ) -> Result<Self, F::Error> {
-        Clauses::new_from_iter(self.iter().map(|clause| clause.try_fold_with(folder)))
+        Clauses::new_from_iter(folder.cx(), self.iter().map(|clause| clause.try_fold_with(folder)))
     }
 
     fn super_fold_with<F: rustc_type_ir::TypeFolder<DbInterner<'db>>>(
         self,
         folder: &mut F,
     ) -> Self {
-        Clauses::new_from_iter(self.iter().map(|clause| clause.fold_with(folder)))
+        Clauses::new_from_iter(folder.cx(), self.iter().map(|clause| clause.fold_with(folder)))
     }
 }
 
@@ -931,7 +952,7 @@ impl<'db> rustc_type_ir::inherent::Clause<DbInterner<'db>> for Clause<'db> {
             .skip_norm_wip();
         // 3) ['x] + ['b] -> ['x, 'b]
         let bound_vars =
-            BoundVarKinds::new_from_iter(trait_bound_vars.iter().chain(pred_bound_vars.iter()));
+            BoundVarKinds::new_from_iter(cx, trait_bound_vars.iter().chain(pred_bound_vars.iter()));
 
         let predicate: Predicate<'db> =
             ty::Binder::bind_with_vars(PredicateKind::Clause(new), bound_vars).upcast(cx);

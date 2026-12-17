@@ -68,7 +68,7 @@ fn variances_of_query<'db>(db: &'db dyn HirDatabase, def: GenericDefId) -> Varia
         Context { generics, variances: vec![Variance::Bivariant; count].into_boxed_slice(), db }
             .solve();
 
-    VariancesOf::new_from_slice(&variances)
+    VariancesOf::new_from_slice(db, &variances)
 }
 
 pub(crate) fn variances_of_cycle_fn<'db>(
@@ -110,7 +110,7 @@ pub(crate) fn variances_of_cycle_initial<'db>(
     let generics = generics(db, def);
     let count = generics.len(true);
 
-    VariancesOf::new_from_iter(std::iter::repeat_n(Variance::Bivariant, count))
+    VariancesOf::new_from_iter(db, std::iter::repeat_n(Variance::Bivariant, count))
 }
 
 struct Context<'db> {

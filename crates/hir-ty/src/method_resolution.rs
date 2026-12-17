@@ -443,7 +443,7 @@ pub fn is_dyn_method<'db>(
     let trait_ref = TraitRef::new_from_args(
         interner,
         trait_id.into(),
-        GenericArgs::new_from_slice(&fn_subst[..trait_params]),
+        GenericArgs::new_from_slice(interner, &fn_subst[..trait_params]),
     );
     let self_ty = trait_ref.self_ty();
     if let TyKind::Dynamic(d, _) = self_ty.kind() {
@@ -478,7 +478,7 @@ pub(crate) fn lookup_impl_method_query<'db>(
     let trait_ref = TraitRef::new_from_args(
         interner,
         trait_id.into(),
-        GenericArgs::new_from_slice(&fn_subst[..trait_params]),
+        GenericArgs::new_from_slice(interner, &fn_subst[..trait_params]),
     );
 
     let name = &FunctionSignature::of(db, func).name;
@@ -499,7 +499,10 @@ pub(crate) fn lookup_impl_method_query<'db>(
 
     (
         impl_fn,
-        GenericArgs::new_from_iter(impl_subst.iter().chain(fn_subst.iter().skip(trait_params))),
+        GenericArgs::new_from_iter(
+            interner,
+            impl_subst.iter().chain(fn_subst.iter().skip(trait_params)),
+        ),
     )
 }
 

@@ -631,6 +631,7 @@ impl<'db> Ty<'db> {
                     );
                     FnSig {
                         inputs_and_output: Tys::new_from_iter(
+                            interner,
                             sig.tupled_inputs_ty
                                 .tuple_fields()
                                 .iter()
@@ -1253,7 +1254,7 @@ impl<'db> rustc_type_ir::inherent::Ty<DbInterner<'db>> for Ty<'db> {
     }
 
     fn new_tup(interner: DbInterner<'db>, tys: &[<DbInterner<'db> as Interner>::Ty]) -> Self {
-        Ty::new(interner, TyKind::Tuple(Tys::new_from_slice(tys)))
+        Ty::new(interner, TyKind::Tuple(Tys::new_from_slice(interner, tys)))
     }
 
     fn new_tup_from_iter<It, T>(interner: DbInterner<'db>, iter: It) -> T::Output

@@ -101,31 +101,44 @@ macro_rules! interned_slice {
             }
 
             #[inline]
-            pub fn new_from_slice(slice: &[$ty_db]) -> Self {
+            pub fn new_from_slice(interner: impl $crate::next_solver::Uncollects<'db>, slice: &[$ty_db]) -> Self {
                 if slice.is_empty() {
                     // Common case: avoid looking up the empty slice.
                     Self::empty()
                 } else {
-                    Self::new_from_slice_no_empty_check(slice)
+                    Self::new_from_slice_no_empty_check(interner, slice)
                 }
             }
 
-            /// Same as [`Self::new_from_slice()`] but won't use the global empty slice `slice.is_empty()`, because someone
+            /// Same as [`Self::new_from_slice(interner, )`] but won't use the global empty slice `slice.is_empty()`, because someone
             /// needs to intern the global slice as well.
             #[inline]
-            pub(crate) fn new_from_slice_no_empty_check(slice: &[$ty_db]) -> Self {
+            pub(crate) fn new_from_slice_no_empty_check(interner: impl $crate::next_solver::Uncollects<'db>, slice: &[$ty_db]) -> Self {
                 let slice = <Self as $crate::next_solver::relife::SliceHandle<'db, $ty_db, $ty_static>>::erase(slice);
-                Self { interned: ::intern::InternedSlice::from_header_and_slice((), slice) }
+                Self {
+                    interned: ::intern::InternedSlice::from_header_and_slice(
+                        (),
+                        slice,
+                        $crate::next_solver::Uncollects::uncollected(interner),
+                    ),
+                }
+            }
+
+            /// A value that is kept for good, for what lives in a static.
+            pub(crate) fn new_leaked_from_slice(slice: &[$ty_static]) -> $name<'static> {
+                $name {
+                    interned: ::intern::InternedSlice::from_header_and_slice_leaked((), slice),
+                }
             }
 
             #[inline]
-            pub fn new_from_iter<I, T>(args: I) -> T::Output
+            pub fn new_from_iter<I, T>(interner: impl $crate::next_solver::Uncollects<'db>, args: I) -> T::Output
             where
                 I: IntoIterator<Item = T>,
                 T: ::rustc_type_ir::CollectAndApply<$ty_db, Self>,
             {
                 ::rustc_type_ir::CollectAndApply::collect_and_apply(args.into_iter(), |g| {
-                    Self::new_from_slice(g)
+                    Self::new_from_slice(interner, g)
                 })
             }
 
@@ -256,13 +269,13 @@ macro_rules! impl_foldable_for_interned_slice {
                 self,
                 folder: &mut F,
             ) -> Result<Self, F::Error> {
-                Self::new_from_iter(self.iter().map(|it| it.try_fold_with(folder)))
+                Self::new_from_iter(folder.cx(), self.iter().map(|it| it.try_fold_with(folder)))
             }
             fn fold_with<F: rustc_type_ir::TypeFolder<DbInterner<'db>>>(
                 self,
                 folder: &mut F,
             ) -> Self {
-                Self::new_from_iter(self.iter().map(|it| it.fold_with(folder)))
+                Self::new_from_iter(folder.cx(), self.iter().map(|it| it.fold_with(folder)))
             }
         }
     };
@@ -319,6 +332,34 @@ impl<'db> DbInterner<'db> {
     #[inline]
     pub fn uncollected(self) -> salsa::Uncollected<'db> {
         salsa::Uncollected::of_database(self.db)
+    }
+}
+
+/// What has the evidence that no collection of the interned values runs for `'db`: an interner, a borrow of
+/// the database, or the evidence itself. What makes a handle of `'db` takes one, so that no handle is made for a
+/// lifetime that nothing says is alive.
+pub trait Uncollects<'db>: Copy {
+    fn uncollected(self) -> salsa::Uncollected<'db>;
+}
+
+impl<'db> Uncollects<'db> for salsa::Uncollected<'db> {
+    #[inline]
+    fn uncollected(self) -> salsa::Uncollected<'db> {
+        self
+    }
+}
+
+impl<'db> Uncollects<'db> for DbInterner<'db> {
+    #[inline]
+    fn uncollected(self) -> salsa::Uncollected<'db> {
+        DbInterner::uncollected(self)
+    }
+}
+
+impl<'db> Uncollects<'db> for &'db dyn HirDatabase {
+    #[inline]
+    fn uncollected(self) -> salsa::Uncollected<'db> {
+        salsa::Uncollected::of_database(self)
     }
 }
 
@@ -421,7 +462,7 @@ impl<'db> rustc_type_ir::inherent::BoundVarKinds<DbInterner<'db>> for BoundVarKi
         _cx: DbInterner<'db>,
         iter: impl IntoIterator<Item = BoundVariableKind<'db>>,
     ) -> Self {
-        Self::new_from_iter(iter)
+        Self::new_from_iter(_cx, iter)
     }
 }
 
@@ -895,6 +936,7 @@ impl<'db> rustc_type_ir::relate::Relate<DbInterner<'db>> for Pattern<'db> {
                     return Err(TypeError::Mismatch);
                 }
                 let pats = PatList::new_from_iter(
+                    relation.cx(),
                     std::iter::zip(a.iter(), b.iter()).map(|(a, b)| relation.relate(a, b)),
                 )?;
                 Ok(Pattern::new(relation.cx().uncollected(), PatternKind::Or(pats)))
@@ -953,7 +995,7 @@ impl<'db> Interner for DbInterner<'db> {
         self,
         data: &[(OpaqueTypeKey<'db>, Self::Ty)],
     ) -> Self::PredefinedOpaques {
-        PredefinedOpaques::new_from_slice(data)
+        PredefinedOpaques::new_from_slice(self, data)
     }
 
     type CanonicalVarKinds = CanonicalVarKinds<'db>;
@@ -962,7 +1004,7 @@ impl<'db> Interner for DbInterner<'db> {
         self,
         kinds: &[rustc_type_ir::CanonicalVarKind<Self>],
     ) -> Self::CanonicalVarKinds {
-        CanonicalVarKinds::new_from_slice(kinds)
+        CanonicalVarKinds::new_from_slice(self, kinds)
     }
 
     type ExternalConstraints = ExternalConstraints<'db>;
@@ -1019,7 +1061,7 @@ impl<'db> Interner for DbInterner<'db> {
     type Features = Features;
 
     fn mk_args(self, args: &[Self::GenericArg]) -> Self::GenericArgs {
-        GenericArgs::new_from_slice(args)
+        GenericArgs::new_from_slice(self, args)
     }
 
     fn mk_args_from_iter<I, T>(self, args: I) -> T::Output
@@ -1027,7 +1069,7 @@ impl<'db> Interner for DbInterner<'db> {
         I: Iterator<Item = T>,
         T: rustc_type_ir::CollectAndApply<Self::GenericArg, Self::GenericArgs>,
     {
-        GenericArgs::new_from_iter(args)
+        GenericArgs::new_from_iter(self, args)
     }
 
     type UnsizingParams = UnsizingParams;
@@ -1089,6 +1131,7 @@ impl<'db> Interner for DbInterner<'db> {
                 // We compute them based on the only `Ty` level info in rustc,
                 // move `variances_of_opaque` into `rustc_next_trait_solver` for reuse.
                 return VariancesOf::new_from_iter(
+                    self,
                     (0..self.generics_of(def_id).count()).map(|_| Variance::Invariant),
                 );
             }
@@ -1206,7 +1249,7 @@ impl<'db> Interner for DbInterner<'db> {
         I: Iterator<Item = T>,
         T: rustc_type_ir::CollectAndApply<Self::Ty, Self::Tys>,
     {
-        Tys::new_from_iter(args)
+        Tys::new_from_iter(self, args)
     }
 
     fn projection_parent(self, def_id: Self::TraitAssocTermId) -> Self::TraitId {
@@ -1843,7 +1886,7 @@ impl<'db> Interner for DbInterner<'db> {
         let mut map = Default::default();
         let delegate = Anonymize { interner: self, map: &mut map };
         let inner = self.replace_escaping_bound_vars_uncached(value.skip_binder(), delegate);
-        let bound_vars = BoundVarKinds::new_from_iter(map.into_values());
+        let bound_vars = BoundVarKinds::new_from_iter(self, map.into_values());
         Binder::bind_with_vars(inner, bound_vars)
     }
 
@@ -1853,7 +1896,7 @@ impl<'db> Interner for DbInterner<'db> {
         };
         let mut result = Vec::new();
         crate::opaques::opaque_types_defined_by(self.db, def_id, &mut result);
-        SolverDefIds::new_from_slice(&result)
+        SolverDefIds::new_from_slice(self, &result)
     }
 
     fn opaque_types_and_coroutines_defined_by(self, def_id: Self::LocalDefId) -> Self::LocalDefIds {
@@ -1872,7 +1915,7 @@ impl<'db> Interner for DbInterner<'db> {
         CoroutinesVisitor { db: self.db, owner: def_id, store, coroutines: &mut result }
             .on_expr(root_expr);
 
-        return SolverDefIds::new_from_slice(&result);
+        return SolverDefIds::new_from_slice(self, &result);
 
         struct CoroutinesVisitor<'a, 'db> {
             db: &'db dyn HirDatabase,
@@ -2157,6 +2200,7 @@ impl<'db> DbInterner<'db> {
     {
         FnSig {
             inputs_and_output: Tys::new_from_iter(
+                self,
                 inputs.into_iter().chain(std::iter::once(output)),
             ),
             fn_sig_kind: FnSigKind::new(abi, safety, c_variadic),
