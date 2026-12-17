@@ -176,10 +176,6 @@ impl<T: SliceInternable> InternedSlice<T> {
 }
 
 /// Compares interned `Ref`s using pointer equality.
-// SAFETY: An `InternedSlice` holds a strong count of its value, which nothing lowers but its drop and the collection
-// (which frees only a value whose count is the table's alone).
-unsafe impl<T: SliceInternable> salsa::Counted for InternedSlice<T> {}
-
 impl<T: SliceInternable> PartialEq for InternedSlice<T> {
     // NOTE: No `?Sized` because `ptr_eq` doesn't work right with trait objects.
 

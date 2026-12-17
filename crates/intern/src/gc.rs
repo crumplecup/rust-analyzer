@@ -7,12 +7,23 @@
 use std::{hash::Hash, marker::PhantomData, ops::ControlFlow};
 
 use dashmap::DashMap;
-use hashbrown::raw::RawTable;
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use rustc_hash::{FxBuildHasher, FxHashSet};
 use triomphe::{Arc, ThinArc};
 
 use crate::{Internable, InternedRef, InternedSliceRef, SliceInternable};
+
+// The proof that a value is alive while it is held is the rule of `mark` below, and is made here for both kinds of
+// handle: a value whose strong count is more than the table's is a root (`strong_count > 1`), and the walk from a root
+// marks everything it reaches. `sweep` removes only what `mark` did not reach. The tests of this module hold a value
+// and collect, to show the rule (`simple_gc`, and `gc_visit` for what a held value reaches).
+
+// SAFETY: An `Interned` holds a strong count, which is a root of `InternedStorage::mark`, and `sweep` keeps what
+// `mark` reaches.
+unsafe impl<T: Internable> salsa::Counted for crate::Interned<T> {}
+
+// SAFETY: As for `Interned`, with `InternedSliceStorage::mark`.
+unsafe impl<T: SliceInternable> salsa::Counted for crate::InternedSlice<T> {}
 
 trait Storage {
     fn len(&self) -> usize;
@@ -209,31 +220,8 @@ impl GarbageCollector {
         storage: &DashMap<T, (), FxBuildHasher>,
         get_addr: impl Fn(&T) -> usize + Send + Sync,
     ) {
-        // Miri doesn't support rayon.
-        if cfg!(miri) {
-            storage.shards().iter().for_each(|shard| {
-                self.retain_only_alive(&mut *shard.write(), |item| get_addr(&item.0))
-            });
-        } else {
-            storage.shards().par_iter().for_each(|shard| {
-                self.retain_only_alive(&mut *shard.write(), |item| get_addr(&item.0))
-            });
-        }
-    }
-
-    #[inline]
-    fn retain_only_alive<T>(&self, map: &mut RawTable<T>, mut get_addr: impl FnMut(&T) -> usize) {
-        // This code was copied from DashMap's retain() - which we can't use because we want to run in parallel.
-        unsafe {
-            // Here we only use `iter` as a temporary, preventing use-after-free
-            for bucket in map.iter() {
-                let item = bucket.as_mut();
-                let addr = get_addr(item);
-                if !self.alive.contains(&addr) {
-                    map.erase(bucket);
-                }
-            }
-        }
+        // The storages are swept in parallel with each other, so this is serial within one.
+        storage.retain(|item, ()| self.alive.contains(&get_addr(item)));
     }
 }
 

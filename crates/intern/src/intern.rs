@@ -162,10 +162,6 @@ impl<T: Internable> Interned<T> {
     }
 }
 
-// SAFETY: An `Interned` holds a strong count of its value, which nothing lowers but its drop and the collection
-// (which frees only a value whose count is the table's alone).
-unsafe impl<T: Internable> salsa::Counted for Interned<T> {}
-
 impl<T: Internable> Drop for Interned<T> {
     #[inline]
     fn drop(&mut self) {
