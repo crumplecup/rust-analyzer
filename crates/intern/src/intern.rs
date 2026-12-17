@@ -75,19 +75,20 @@ impl<T: Internable> Interned<T> {
     /// A value that is kept for good: the count that it is given is never lowered, so nothing frees it.
     #[inline]
     pub fn new_leaked(obj: T) -> InternedRef<'static, T> {
-        // SAFETY: The count that `leak` takes is taken before this returns, and is never lowered, so it is held
-        // for as long as the evidence is.
-        let evidence = unsafe { salsa::Held::counted() };
-        Self::insert_gc(obj, evidence).to_owned().leak()
+        // The evidence is a count that is leaked, so held for good.
+        Self::insert_gc(obj, |arc| {
+            let kept: &'static Interned<T> = Box::leak(Box::new(Interned { arc: arc.clone() }));
+            salsa::Held::counting(kept)
+        })
     }
 
     #[inline]
     pub fn new_gc<'a>(obj: T, evidence: salsa::Uncollected<'a>) -> InternedRef<'a, T> {
-        Self::insert_gc(obj, salsa::Held::of(evidence))
+        Self::insert_gc(obj, |_| salsa::Held::of(evidence))
     }
 
     #[inline]
-    fn insert_gc<'a>(obj: T, held: salsa::Held<'a>) -> InternedRef<'a, T> {
+    fn insert_gc<'a>(obj: T, held: impl FnOnce(&Arc<T>) -> salsa::Held<'a>) -> InternedRef<'a, T> {
         const { assert!(T::USE_GC) };
 
         let storage = T::storage().get();
@@ -110,7 +111,9 @@ impl<T: Internable> Interned<T> {
             },
         };
         // SAFETY: We just retrieved/inserted this bucket.
-        unsafe { InternedRef { arc: Arc::borrow_arc(&bucket.as_ref().0), held } }
+        let arc = unsafe { &bucket.as_ref().0 };
+        let held = held(arc);
+        InternedRef { arc: Arc::borrow_arc(arc), held }
     }
 
     #[inline]
@@ -137,12 +140,7 @@ impl<T: Internable> Interned<T> {
 
     #[inline]
     pub fn as_ref(&self) -> InternedRef<'_, T> {
-        InternedRef {
-            arc: self.arc.borrow_arc(),
-            // SAFETY: `self` holds a count of the value for as long as it is borrowed, which only a collection
-            // lowers, and a collection keeps what a counted value reaches.
-            held: unsafe { salsa::Held::counted() },
-        }
+        InternedRef { arc: self.arc.borrow_arc(), held: salsa::Held::counting(self) }
     }
 
     /// This value for as long as `evidence` says that interned values are alive, which can be longer than
@@ -159,18 +157,14 @@ impl<T: Internable> Interned<T> {
     /// This value for good: the count that `self` holds is never lowered, so nothing frees it.
     #[inline]
     pub fn leak(self) -> InternedRef<'static, T> {
-        let kept = std::mem::ManuallyDrop::new(self);
-        let arc: *const Arc<T> = &kept.arc;
-        // SAFETY: `kept` is never dropped, so the count it holds is not lowered and the value is alive for
-        // the rest of the program; its `Arc` is never freed either, so the pointer stays valid.
-        InternedRef {
-            arc: unsafe { &*arc }.borrow_arc(),
-            // SAFETY: The count that `kept` holds is never lowered, and a collection keeps what a counted value
-            // reaches.
-            held: unsafe { salsa::Held::counted() },
-        }
+        let kept: &'static Interned<T> = Box::leak(Box::new(self));
+        InternedRef { arc: kept.arc.borrow_arc(), held: salsa::Held::counting(kept) }
     }
 }
+
+// SAFETY: An `Interned` holds a strong count of its value, which nothing lowers but its drop and the collection
+// (which frees only a value whose count is the table's alone).
+unsafe impl<T: Internable> salsa::Counted for Interned<T> {}
 
 impl<T: Internable> Drop for Interned<T> {
     #[inline]

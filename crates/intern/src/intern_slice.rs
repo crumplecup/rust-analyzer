@@ -51,9 +51,12 @@ impl<T: SliceInternable> InternedSlice<T> {
         header: T::Header,
         slice: &[T::SliceType],
     ) -> InternedSliceRef<'static, T> {
-        // SAFETY: The count that `leak` takes is taken before this returns, and is never lowered.
-        let evidence = unsafe { salsa::Held::counted() };
-        Self::insert_gc(header, slice, evidence).to_owned().leak()
+        // The evidence is a count that is leaked, so held for good.
+        Self::insert_gc(header, slice, |arc| {
+            let kept: &'static InternedSlice<T> =
+                Box::leak(Box::new(InternedSlice { arc: arc.clone() }));
+            salsa::Held::counting(kept)
+        })
     }
 
     #[inline]
@@ -62,14 +65,14 @@ impl<T: SliceInternable> InternedSlice<T> {
         slice: &[T::SliceType],
         evidence: salsa::Uncollected<'a>,
     ) -> InternedSliceRef<'a, T> {
-        Self::insert_gc(header, slice, salsa::Held::of(evidence))
+        Self::insert_gc(header, slice, |_| salsa::Held::of(evidence))
     }
 
     #[inline]
     fn insert_gc<'a>(
         header: T::Header,
         slice: &[T::SliceType],
-        held: salsa::Held<'a>,
+        held: impl FnOnce(&ThinArc<T::Header, T::SliceType>) -> salsa::Held<'a>,
     ) -> InternedSliceRef<'a, T> {
         const { assert!(T::USE_GC) };
 
@@ -97,11 +100,13 @@ impl<T: SliceInternable> InternedSlice<T> {
             },
         };
         // SAFETY: We just retrieved/inserted this bucket.
-        // `NonNull::new_unchecked()` is safe because the pointer originates from a `ThinArc`.
+        let arc = unsafe { &bucket.as_ref().0 };
+        let held = held(arc);
+        // SAFETY: `NonNull::new_unchecked()` is safe because the pointer originates from a `ThinArc`.
         unsafe {
             InternedSliceRef {
                 // INVARIANT: We create it from a `ThinArc`.
-                ptr: NonNull::new_unchecked(ThinArc::as_ptr(&bucket.as_ref().0).cast_mut()),
+                ptr: NonNull::new_unchecked(ThinArc::as_ptr(arc).cast_mut()),
                 _marker: PhantomData,
                 held,
             }
@@ -140,9 +145,7 @@ impl<T: SliceInternable> InternedSlice<T> {
             // INVARIANT: We create it from a `ThinArc`.
             ptr: unsafe { NonNull::new_unchecked(self.ptr().cast_mut()) },
             _marker: PhantomData,
-            // SAFETY: `self` holds a count of the value for as long as it is borrowed, which only a collection
-            // lowers, and a collection keeps what a counted value reaches.
-            held: unsafe { salsa::Held::counted() },
+            held: salsa::Held::counting(self),
         }
     }
 
@@ -162,19 +165,21 @@ impl<T: SliceInternable> InternedSlice<T> {
     /// This value for good: the count that `self` holds is never lowered, so nothing frees it.
     #[inline]
     pub fn leak(self) -> InternedSliceRef<'static, T> {
-        let kept = std::mem::ManuallyDrop::new(self);
+        let kept: &'static InternedSlice<T> = Box::leak(Box::new(self));
         InternedSliceRef {
-            // SAFETY: As in `as_ref`. `kept` is never dropped, so the value is alive for the rest of the program.
+            // SAFETY: As in `as_ref`. `kept` is leaked, so the value is alive for the rest of the program.
             ptr: unsafe { NonNull::new_unchecked(kept.ptr().cast_mut()) },
             _marker: PhantomData,
-            // SAFETY: The count that `kept` holds is never lowered, and a collection keeps what a counted value
-            // reaches.
-            held: unsafe { salsa::Held::counted() },
+            held: salsa::Held::counting(kept),
         }
     }
 }
 
 /// Compares interned `Ref`s using pointer equality.
+// SAFETY: An `InternedSlice` holds a strong count of its value, which nothing lowers but its drop and the collection
+// (which frees only a value whose count is the table's alone).
+unsafe impl<T: SliceInternable> salsa::Counted for InternedSlice<T> {}
+
 impl<T: SliceInternable> PartialEq for InternedSlice<T> {
     // NOTE: No `?Sized` because `ptr_eq` doesn't work right with trait objects.
 
