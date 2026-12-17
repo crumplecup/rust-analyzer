@@ -1627,7 +1627,7 @@ struct BoundTyDef<'db> {
 #[derive(salsa::Immutable)]
 #[immutable(remote = "BoundTyKind<'db>")]
 #[allow(dead_code)]
-enum BoundTyKindDef<'db> {
+pub(super) enum BoundTyKindDef<'db> {
     Anon,
     Param(SolverDefId<'db>),
 }
@@ -1635,7 +1635,7 @@ enum BoundTyKindDef<'db> {
 #[derive(salsa::Immutable)]
 #[immutable(remote = "PlaceholderType<'db>", rest)]
 #[allow(dead_code)]
-struct PlaceholderTypeDef<'db> {
+pub(super) struct PlaceholderTypeDef<'db> {
     #[immutable(plain)]
     universe: rustc_type_ir::UniverseIndex,
     #[immutable(with = "BoundTyDef::immutable_of")]

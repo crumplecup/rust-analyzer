@@ -31,7 +31,23 @@ pub(crate) use payload;
 /// `x`, which the compiler accepts only if it is so.
 macro_rules! element {
     ($name:ident <$l:lifetime> = $ty:ty) => {
+        $crate::next_solver::relife::element!(@ $name<$l> = $ty; {
+            <<$name as salsa::Family>::At<'a> as salsa::frozen::Immutable>::immutable()
+        });
+    };
+    // An element that holds no lifetime: nothing of a shorter one can be written into it.
+    ($name:ident <$l:lifetime> = $ty:ty, static_type) => {
+        $crate::next_solver::relife::element!(@ $name<$l> = $ty; { salsa::frozen::static_type::<$ty>() });
+    };
+    (@ $name:ident <$l:lifetime> = $ty:ty; $evidence:block) => {
         $crate::next_solver::relife::payload!($name<$l> = $ty);
+
+        impl salsa::Frozen for $name {
+            #[inline]
+            fn frozen<'a>() -> salsa::NoInteriorMutability<<Self as salsa::Family>::At<'a>> {
+                $evidence
+            }
+        }
 
         impl salsa::Covariant for $name {
             #[inline]
@@ -58,7 +74,7 @@ where
     for<'a> <Self::Payload as Family>::At<'a>: GenericTypeVisitable<salsa::Marker> + 'a,
 {
     /// The payload, as a family of the lifetime that the interner's values are named with.
-    type Payload: Family;
+    type Payload: Family + salsa::Frozen;
 
     /// The payload as it is stored.
     fn stored(&self) -> &<Self::Payload as Family>::At<'static>;
@@ -89,7 +105,7 @@ where
     for<'a> <Self::Element as Family>::At<'a>: GenericTypeVisitable<salsa::Marker> + 'a,
 {
     /// An element, as a family of the lifetime that the interner's values are named with.
-    type Element: Family;
+    type Element: Family + salsa::Frozen;
 
     /// The elements as they are stored.
     fn stored(self) -> &'db [<Self::Element as Family>::At<'static>];

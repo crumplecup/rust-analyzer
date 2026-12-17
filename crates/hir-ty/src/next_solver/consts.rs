@@ -487,7 +487,7 @@ struct BoundConstDef<'db> {
 #[derive(salsa::Immutable)]
 #[immutable(remote = "rustc_type_ir::PlaceholderConst<DbInterner<'db>>", rest)]
 #[allow(dead_code)]
-struct PlaceholderConstDef<'db> {
+pub(super) struct PlaceholderConstDef<'db> {
     #[immutable(plain)]
     universe: rustc_type_ir::UniverseIndex,
     #[immutable(with = "BoundConstDef::immutable_of")]

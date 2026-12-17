@@ -19,7 +19,7 @@ interned_slice!(
     predefined_opaques,
     PredefinedOpaque<'db>,
     PredefinedOpaque<'static>,
-    invariant,
+    invariant(predefined_opaque_evidence),
 );
 impl_foldable_for_interned_slice!(PredefinedOpaques);
 
@@ -125,7 +125,7 @@ enum OldRegionConstraintDef<'db> {
 #[derive(salsa::Immutable)]
 #[immutable(remote = "rustc_type_ir::OutlivesPredicate<DbInterner<'db>, super::GenericArg<'db>>")]
 #[allow(dead_code)]
-struct ArgOutlivesDef<'db>(super::GenericArg<'db>, super::Region<'db>);
+pub(super) struct ArgOutlivesDef<'db>(super::GenericArg<'db>, super::Region<'db>);
 
 #[derive(salsa::Immutable)]
 #[immutable(remote = "rustc_type_ir::RegionEqPredicate<DbInterner<'db>>")]
@@ -150,7 +150,7 @@ enum RegionConstraintDef<'db> {
 #[derive(salsa::Immutable)]
 #[immutable(remote = "OpaqueTypeKey<'db>")]
 #[allow(dead_code)]
-struct OpaqueTypeKeyDef<'db> {
+pub(super) struct OpaqueTypeKeyDef<'db> {
     def_id: super::OpaqueTyIdWrapper<'db>,
     args: super::GenericArgs<'db>,
 }
@@ -273,4 +273,11 @@ impl<'db> rustc_type_ir::TypeFoldable<DbInterner<'db>> for ExternalConstraints<'
             },
         )
     }
+}
+
+fn predefined_opaque_evidence<'db>() -> salsa::NoInteriorMutability<PredefinedOpaque<'db>> {
+    salsa::frozen::pair(
+        OpaqueTypeKeyDef::immutable_of(),
+        <Ty<'db> as salsa::frozen::Immutable>::immutable(),
+    )
 }

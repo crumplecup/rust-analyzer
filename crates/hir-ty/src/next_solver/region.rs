@@ -365,7 +365,7 @@ interned_slice!(
     region_assumptions,
     GenericArgOutlivesPredicate<'db>,
     GenericArgOutlivesPredicate<'static>,
-    invariant,
+    invariant(generic_arg_outlives_evidence),
 );
 impl_foldable_for_interned_slice!(RegionAssumptions);
 
@@ -424,4 +424,9 @@ impl salsa::Frozen for RegionPayload {
     fn frozen<'a>() -> salsa::NoInteriorMutability<RegionKind<'a>> {
         RegionKindDef::immutable_of()
     }
+}
+
+fn generic_arg_outlives_evidence<'db>()
+-> salsa::NoInteriorMutability<GenericArgOutlivesPredicate<'db>> {
+    super::opaques::ArgOutlivesDef::immutable_of()
 }

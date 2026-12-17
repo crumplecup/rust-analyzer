@@ -69,9 +69,9 @@ use super::{
 /// The reading of the elements of an interned slice: a coercion where they are covariant in the lifetime, which the
 /// compiler checks (it rejects `covariant` for one that is not), and with the handle's evidence where they are not.
 macro_rules! slice_handle {
-    (covariant; $name:ident, $ty_db:ty, $ty_static:ty) => {
+    (covariant $(, $static:ident)?; $name:ident, $ty_db:ty, $ty_static:ty) => {
         const _: () = {
-    $crate::next_solver::relife::element!(ElementOf<'db> = $ty_db);
+    $crate::next_solver::relife::element!(ElementOf<'db> = $ty_db $(, $static)?);
 
             impl<'db> $crate::next_solver::relife::SliceHandle<'db> for $name<'db> {
                 type Element = ElementOf;
@@ -88,9 +88,16 @@ macro_rules! slice_handle {
             }
         };
     };
-    (invariant; $name:ident, $ty_db:ty, $ty_static:ty) => {
+    (invariant($evidence:path); $name:ident, $ty_db:ty, $ty_static:ty) => {
         const _: () = {
     $crate::next_solver::relife::payload!(ElementOf<'db> = $ty_db);
+
+            impl salsa::Frozen for ElementOf {
+                #[inline]
+                fn frozen<'a>() -> salsa::NoInteriorMutability<<Self as salsa::Family>::At<'a>> {
+                    $evidence()
+                }
+            }
 
             impl<'db> $crate::next_solver::relife::SliceHandle<'db> for $name<'db> {
                 type Element = ElementOf;
@@ -112,13 +119,16 @@ macro_rules! slice_handle {
 pub(crate) use slice_handle;
 
 macro_rules! interned_slice {
-    ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty, invariant $(,)?) => {
-        $crate::next_solver::interner::interned_slice!(@ invariant; $storage, $name, $default_types_field, $ty_db, $ty_static);
+    ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty, invariant($evidence:path) $(,)?) => {
+        $crate::next_solver::interner::interned_slice!(@ [invariant($evidence)]; $storage, $name, $default_types_field, $ty_db, $ty_static);
+    };
+    ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty, static_type $(,)?) => {
+        $crate::next_solver::interner::interned_slice!(@ [covariant, static_type]; $storage, $name, $default_types_field, $ty_db, $ty_static);
     };
     ($storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty $(,)?) => {
-        $crate::next_solver::interner::interned_slice!(@ covariant; $storage, $name, $default_types_field, $ty_db, $ty_static);
+        $crate::next_solver::interner::interned_slice!(@ [covariant]; $storage, $name, $default_types_field, $ty_db, $ty_static);
     };
-    (@ $kind:ident; $storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty) => {
+    (@ [$($kind:tt)+]; $storage:ident, $name:ident, $default_types_field:ident, $ty_db:ty, $ty_static:ty) => {
         const _: () = {
             #[allow(unused_lifetimes)]
             fn _ensure_correct_types<'db: 'static>(v: $ty_db) -> $ty_static { v }
@@ -137,7 +147,7 @@ macro_rules! interned_slice {
             }
         }
 
-        $crate::next_solver::interner::slice_handle!($kind; $name, $ty_db, $ty_static);
+        $crate::next_solver::interner::slice_handle!($($kind)+; $name, $ty_db, $ty_static);
 
         impl<'db> $name<'db> {
             #[inline]
@@ -498,7 +508,7 @@ interned_slice!(
     bound_var_kinds,
     BoundVariableKind<'db>,
     BoundVariableKind<'static>,
-    invariant,
+    invariant(bound_variable_kind_evidence),
 );
 
 pub type BoundVariableKind<'db> = rustc_type_ir::BoundVariableKind<DbInterner<'db>>;
@@ -518,7 +528,7 @@ interned_slice!(
     canonical_vars,
     CanonicalVarKind<'db>,
     CanonicalVarKind<'static>,
-    invariant,
+    invariant(canonical_var_kind_evidence),
 );
 
 pub struct DepNodeIndex;
@@ -529,7 +539,7 @@ pub struct Tracked<T: fmt::Debug + Clone>(T);
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct AllocId;
 
-interned_slice!(VariancesOfStorage, VariancesOf, variances, Variance, Variance);
+interned_slice!(VariancesOfStorage, VariancesOf, variances, Variance, Variance, static_type);
 
 bitflags::bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2543,4 +2553,52 @@ pub use intern::GcReport;
 /// what the database keeps. See [`intern::collect_garbage`], which makes it safe: `exclusive` is the proof.
 pub fn collect_ty_garbage(exclusive: &mut salsa::Exclusive<'_>) -> GcReport {
     intern::collect_garbage(exclusive)
+}
+
+fn bound_variable_kind_evidence<'db>() -> salsa::NoInteriorMutability<BoundVariableKind<'db>> {
+    BoundVariableKindDef::immutable_of()
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "BoundVariableKind<'db>")]
+#[allow(dead_code)]
+enum BoundVariableKindDef<'db> {
+    Ty(#[immutable(with = "super::ty::BoundTyKindDef::immutable_of")] super::BoundTyKind<'db>),
+    Region(
+        #[immutable(with = "super::region::BoundRegionKindDef::immutable_of")]
+        super::BoundRegionKind<'db>,
+    ),
+    Const,
+}
+
+fn canonical_var_kind_evidence<'db>() -> salsa::NoInteriorMutability<CanonicalVarKind<'db>> {
+    CanonicalVarKindDef::immutable_of()
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "CanonicalVarKind<'db>")]
+#[allow(dead_code)]
+enum CanonicalVarKindDef<'db> {
+    Ty {
+        #[immutable(plain)]
+        ui: rustc_type_ir::UniverseIndex,
+        #[immutable(plain)]
+        sub_root: rustc_type_ir::BoundVar,
+    },
+    Int,
+    Float,
+    PlaceholderTy(
+        #[immutable(with = "super::ty::PlaceholderTypeDef::immutable_of")]
+        super::PlaceholderType<'db>,
+    ),
+    Region(#[immutable(plain)] rustc_type_ir::UniverseIndex),
+    PlaceholderRegion(
+        #[immutable(with = "super::region::PlaceholderRegionDef::immutable_of")]
+        super::PlaceholderRegion<'db>,
+    ),
+    Const(#[immutable(plain)] rustc_type_ir::UniverseIndex),
+    PlaceholderConst(
+        #[immutable(with = "super::consts::PlaceholderConstDef::immutable_of")]
+        rustc_type_ir::PlaceholderConst<DbInterner<'db>>,
+    ),
 }

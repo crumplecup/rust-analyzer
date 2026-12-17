@@ -82,7 +82,7 @@ interned_slice!(
     bound_existential_predicates,
     BoundExistentialPredicate<'db>,
     BoundExistentialPredicate<'static>,
-    invariant,
+    invariant(bound_existential_predicate_evidence),
 );
 impl_foldable_for_interned_slice!(BoundExistentialPredicates);
 
@@ -1132,3 +1132,36 @@ struct RegionOutlivesDef<'db>(Region<'db>, Region<'db>);
 #[immutable(remote = "ty::OutlivesPredicate<DbInterner<'db>, Ty<'db>>")]
 #[allow(dead_code)]
 struct TypeOutlivesDef<'db>(Ty<'db>, Region<'db>);
+
+fn bound_existential_predicate_evidence<'db>()
+-> salsa::NoInteriorMutability<BoundExistentialPredicate<'db>> {
+    binder_evidence(ExistentialPredicateDef::immutable_of())
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ExistentialPredicate<'db>")]
+#[allow(dead_code)]
+enum ExistentialPredicateDef<'db> {
+    Trait(#[immutable(with = "ExistentialTraitRefDef::immutable_of")] ExistentialTraitRef<'db>),
+    Projection(
+        #[immutable(with = "ExistentialProjectionDef::immutable_of")] ExistentialProjection<'db>,
+    ),
+    AutoTrait(TraitIdWrapper),
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ExistentialTraitRef<'db>", rest)]
+#[allow(dead_code)]
+struct ExistentialTraitRefDef<'db> {
+    def_id: TraitIdWrapper,
+    args: GenericArgs<'db>,
+}
+
+#[derive(salsa::Immutable)]
+#[immutable(remote = "ExistentialProjection<'db>", rest)]
+#[allow(dead_code)]
+struct ExistentialProjectionDef<'db> {
+    def_id: super::TraitAssocTermId,
+    args: GenericArgs<'db>,
+    term: Term<'db>,
+}
